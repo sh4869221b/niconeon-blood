@@ -157,6 +157,7 @@ struct App {
     p:Playback=Playback {}
     images:Images=Images {}
     opening:Opening=Opening {}
+    flow:CommentFlow=CommentFlow {}
     next_theme:u64=0
     next_clock:u64=0
     last_frame:u64=0
@@ -203,6 +204,7 @@ fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     cancel_open(mut app)
     if app.m.media=="" {return}
     save_state(mut app)
+    end_lookup(mut app.flow)
     release_session(mut app.p)
     release_processor(mut app.g)
     app.m.media=""
@@ -235,6 +237,7 @@ fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.m.popup=Popup {}
     if app.m.config.close_start { app.m.lib.prefs.show=false }
     if app.m.config.auto_full && !app.m.full { full_mode(app.s.hwnd,mut app.m,mut app.s,true,true) }
+    begin_comments(mut app)
     app.start_pending=true
     app.p.stats.trace=env("BLOOD_TRACE")=="1"
     app.last_picture=0
@@ -285,6 +288,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         if !standalone_bitmap(mut app.g,app.p.v.cpu.bgra) {return false}
     }
     app.last_picture=app.p.v.uploaded
+    if ready {refresh_heat(mut app,f.footer.w-36.0)}
     begin_screen(mut app.s,app.g)
     box(app.s.paint,f.viewport,app.s.palette.video)
     hit(mut app.s,VIDEO_FACE,f.viewport,"",false)
@@ -310,6 +314,8 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
 }
 fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
     cancel_open(mut app)
+    stop_lookup(mut app.flow)
+    reap(mut app.flow.stale,true)
     drop_packet(finish_open(mut app.opening))
     save_state(mut app)
     release_session(mut app.p)
@@ -374,6 +380,7 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
                (app.p.stats.started==0 && now-began>=app.m.timeout*1000+5000) {break}
         }
         service_open(mut app)
+        service_comments(mut app)
         advance_player(mut app)
         if app.m.full && now>=app.next_clock {
             let time:[u16;8]=[0;8]

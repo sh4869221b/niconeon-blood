@@ -1,0 +1,145 @@
+namespace player
+
+const SIDECAR:u64=1
+const MANUAL_FILE:u64=2
+const PUBLIC:u64=3
+const CACHE:u64=4
+const STORE:u64=5
+const SAVE_HISTORY:u64=6
+const JOB_LIMIT:u64=67108864
+const OP_CANCELLED:str="更新をキャンセルしました"
+@derive(std.Json)
+struct CommentQuery {
+    op:u64
+    profile:str
+    video:str
+    file:str=""
+    rows:Vec<Comment>=[]
+}
+@derive(Copy)
+struct Job {thread:u64=0,cancel:u64=0,block:u64=0}
+
+/// Work blocks contain handles plus a bounded, serialized copy. Ownership
+/// of the result passes back exclusively when WaitForSingleObject succeeds.
+fn submit(worker:u64,payload:[u8]) -> Job needs {Win,std.Unsafe} {
+    if payload.len()==0 || payload.len()>JOB_LIMIT {return Job {}}
+    let block=Win.alloc(64,24+payload.len())
+    if block==0 {return Job {}}
+    let cancel=Win.create_event(0,1,0,0)
+    if cancel==0 {let _=Win.free(block);return Job {}}
+    let header=std.ffi.MutPtr.from_raw<u64>(block)
+    header.write(cancel)
+    header.write_at(1,payload.len())
+    Win.copy_in(block+24,payload,payload.len())
+    let thread=Win.thread(0,0,worker,block,0,0)
+    if thread==0 {let _=Win.shut(cancel);let _=Win.free(block);return Job {}}
+    Job {thread,cancel,block}
+}
+fn input_copy(block:u64) -> Vec<u8> needs {Win,std.Unsafe} {
+    let n=std.ffi.Ptr.from_raw<u64>(block).read_at(1)
+    if n==0 || n>JOB_LIMIT {return []}
+    let bytes=Vec.filled<u8>(n,0)
+    Win.copy_out(mut bytes,block+24,n)
+    move bytes
+}
+fn publish_result(block:u64,data:[u8]) needs {Win,std.Unsafe} {
+    let header=std.ffi.MutPtr.from_raw<u64>(block)
+    if cancelled(header.read()) || data.len()==0 || data.len()>JOB_LIMIT {return}
+    let ptr=Win.alloc(0,data.len())
+    if ptr==0 {return}
+    Win.copy_in(ptr,data,data.len())
+    header.write_at(1,data.len())
+    header.write_at(2,ptr)
+}
+fn ready_job(job:Job) -> bool needs {Win} {job.thread!=0 && Win.wait(job.thread,0)==0}
+fn collect(job:Job,discard:bool) -> Vec<u8> needs {Win,std.Unsafe} {
+    if job.thread==0 {return []}
+    if discard {let _=Win.signal(job.cancel)}
+    if Win.wait(job.thread,0xffffffff)!=0 {return []}
+    let _=Win.shut(job.thread)
+    let _=Win.shut(job.cancel)
+    let header=std.ffi.Ptr.from_raw<u64>(job.block)
+    let n=header.read_at(1)
+    let ptr=header.read_at(2)
+    let _=Win.free(job.block)
+    if ptr==0 {return []}
+    defer {let _=Win.free(ptr)}
+    if discard || n>JOB_LIMIT {return []}
+    let bytes=Vec.filled<u8>(n,0)
+    Win.copy_out(mut bytes,ptr,n)
+    move bytes
+}
+fn retire(mut old:Vec<Job>,mut job:Job) needs {Win} {
+    if job.thread==0 {return}
+    let _=Win.signal(job.cancel)
+    old.push(job)
+    job=Job {}
+}
+fn reap(mut old:Vec<Job>,all:bool) needs {Win,std.Unsafe} {
+    if old.len()==0 {return}
+    let live:Vec<Job>=[]
+    for job in old {
+        if all || ready_job(job) {let _=collect(job,true)}
+        else {live.push(job)}
+    }
+    old=move live
+}
+fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {Win} {
+    if !std.text.ascii_lower_str(q.file).ends_with(".json") {return CommentData {error:"ローカルの JSON ファイルを選んでください"}}
+    let data=read_bytes(q.file,MAX_SIDECAR,false)
+    if !data.exists {return CommentData {missing:true,error:"コメントファイルが見つかりません"}}
+    if !data.valid {return CommentData {error:"コメントファイルを読み取れません。上限は 16 MiB です"}}
+    if cancelled(stop) {return CommentData {}}
+    let batch=parse_sidecar(data.data,q.video,q.file) ?? Batch {error:BAD_FILE}
+    if cancelled(stop) {return CommentData {}}
+    bind_batch(mut batch,s,true)
+}
+fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
+    if cancelled(stop) {return CommentData {}}
+    let s=signer(q.profile)
+    defer {close_signer(mut s)}
+    if q.op==SIDECAR || q.op==MANUAL_FILE {return file_comments(q,s,stop)}
+    if !valid_id(q.video) {return CommentData {error:"動画IDを指定してください"}}
+    if q.op==PUBLIC {
+        let batch=guest_batch(q.video,stop)
+        if cancelled(stop) {return CommentData {}}
+        return bind_batch(mut batch,s,false)
+    }
+    let history=q.op==HISTORY_SHOW || q.op==HISTORY_ADD || q.op==HISTORY_REFRESH || q.op==SAVE_HISTORY
+    let base=cache_read(q.profile,q.video,history,s)
+    if cancelled(stop) {return CommentData {}}
+    if q.op==STORE {
+        if !cache_write(mut base,q.video,false,q.rows,s,stop) {
+            return CommentData {error:if !base.data.ok && !base.data.missing {CACHE_BAD} else {CACHE_FAILED}}
+        }
+        return CommentData {ok:true,saved:true}
+    }
+    if q.op==HISTORY_REFRESH {
+        if !base.data.ok {return base.data.clone()}
+        let batch=guest_batch(q.video,stop)
+        let fresh=bind_batch(mut batch,s,false)
+        if fresh.error!="" {return CommentData {error:fresh.error.clone()}}
+        if !fresh.complete {return CommentData {error:"取得範囲を確認できないため履歴を更新しませんでした"}}
+        if fresh.rows.len()==0 {return base.data.clone()}
+        return append_history(mut base,q.video,fresh.rows,s,stop)
+    }
+    if q.op==HISTORY_ADD || q.op==SAVE_HISTORY {return append_history(mut base,q.video,q.rows,s,stop)}
+    base.data.clone()
+}
+@c_fn("bn_fetch")
+pub fn worker(p:u64) -> u32 {
+    provide {std.Unsafe} {provide {Win} {
+        let stop=std.ffi.Ptr.from_raw<u64>(p).read()
+        let q=std.json.decode_bytes<CommentQuery>(input_copy(p)) ?? CommentQuery {op:0,profile:"",video:""}
+        if q.op==0 || cancelled(stop) {return 1u32}
+        let result=query_comments(q,stop)
+        if !cancelled(stop) {publish_result(p,std.json.encode(result))}
+        0u32
+    }}
+}
+fn send_query(q:CommentQuery) -> Job needs {Win,Callbacks,std.Unsafe} {
+    submit(Callbacks.worker_fn().raw(),std.json.encode(q))
+}
+fn receive_comments(job:Job) -> CommentData needs {Win,std.Unsafe} {
+    std.json.decode_bytes<CommentData>(collect(job,false)) ?? CommentData {error:"コメントを処理できませんでした"}
+}

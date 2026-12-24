@@ -9,7 +9,10 @@ fn stopped(cancel: u64, start: u64) -> bool needs { Win } {
 
 /// Synchronous WinHTTP on one background thread. No redirects, cookies,
 /// automatic authentication, certificate overrides, or file/URL arguments.
-fn request(session: u64, host: str, path: str, body: str, cancel: u64, start: u64) -> Vec<u8> needs { Win } {
+fn request(session:u64,host:str,path:str,body:str,cancel:u64,start:u64) -> Vec<u8> needs {Win} {
+    request_bytes(session,host,path,body,cancel,start,MAX_REPLY,true)
+}
+fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u64,limit:u64,utf8:bool) -> Vec<u8> needs {Win} {
     if stopped(cancel,start) { return [] }
     let conn = Win.connect(session,wide(host),443,0)
     if conn == 0 { log("http=connect code=${Win.last_error()}"); return [] }
@@ -33,6 +36,9 @@ fn request(session: u64, host: str, path: str, body: str, cancel: u64, start: u6
     if Win.headers(req,0x20000013,0,mut status,mut size,0) == 0 || status[0] != 200 { log("http=status code=${status[0]}"); return [] }
     size[0] = 4
     if Win.headers(req,53,0,mut status,mut size,0) != 0 || Win.last_error() != 12150 { log("http=partial"); return [] }
+    size[0]=4
+    let expected=if Win.headers(req,0x20000005,0,mut status,mut size,0)!=0 {status[0].to_u64()} else {0u64}
+    if expected>limit {return []}
     let buf = Vec.filled<u8>(65536,0)
     let result: Vec<u8> = []
     loop {
@@ -41,92 +47,32 @@ fn request(session: u64, host: str, path: str, body: str, cancel: u64, start: u6
         if Win.read(req,mut buf,65536,mut n) == 0 { return [] }
         if n[0] == 0 { break }
         let len = n[0].to_u64()
-        if len + result.len() > MAX_REPLY { return [] }
+        if len + result.len() > limit { return [] }
         result.push_bytes(buf[0..len])
     }
-    if (std.bytes.to_str(result) ?? "") == "" { return [] }
+    if expected!=0 && expected!=result.len() {return []}
+    if utf8 && (std.bytes.to_str(result) ?? "") == "" { return [] }
     move result
 }
 
-fn fetch(id: str, cancel: u64) -> Vec<Comment> needs { Win } {
-    if id == "" || id != video_id(id) { return [] }
+fn guest_batch(id:str,cancel:u64) -> Batch needs { Win } {
+    let bad=Batch {error:"公開コメントを取得できませんでした"}
+    if id == "" || id != video_id(id) { return bad }
     let start = Win.ticks()
     let session = Win.open(wide("BloodNiconeon/local-player"),0,0,0,0)
-    if session == 0 { return [] }
+    if session == 0 { return bad }
     defer { let _ = Win.close(session) }
-    if Win.timeouts(session,3000,4000,5000,6000) == 0 { return [] }
+    if Win.timeouts(session,3000,4000,5000,6000) == 0 { return bad }
     let wall: [u64;1] = [0]
     Win.wall(mut wall)
     let ms = wall[0]/10000 - 11644473600000u64
     let path = "/api/watch/v3_guest/$id?actionTrackId=AAAAAAAAAA_$ms"
     let watch = request(session,"www.nicovideo.jp",path,"",cancel,start)
-    if watch.len() == 0 { return [] }
+    if watch.len() == 0 { return bad }
     let plan = plan_for(watch,id) ?? Plan {}
-    if plan.host == "" || stopped(cancel,start) { log("http=watch-invalid"); return [] }
+    if plan.host == "" || stopped(cancel,start) { log("http=watch-invalid"); return bad }
     let reply = request(session,plan.host,"/v1/threads",plan.body,cancel,start)
-    if reply.len() == 0 { return [] }
-    try { parse_threads(reply,mut plan.targets)? } catch { std.json.Bad { .. } => { log("http=thread-json"); [] } }
+    if reply.len() == 0 { return bad }
+    try { response_batch(reply,id,mut plan.targets)? } catch { std.json.Bad { .. } => { log("http=thread-json"); bad } }
 }
 
-/// This thread receives only the extracted ASCII ID. No pointer into a
-/// Blood-managed vector crosses a thread boundary. Wait before reading results.
-@c_fn("bn_fetch")
-pub fn worker(p: u64) -> u32 {
-    provide { std.Unsafe } { provide { Win } {
-        let header = std.ffi.MutPtr.from_raw<u64>(p)
-        let cancel = header.read()
-        let n = header.read_at(1)
-        let bytes = Vec.filled<u8>(n,0)
-        Win.copy_out(mut bytes,p+24,n)
-        let id = std.bytes.to_str(bytes) ?? ""
-        let rows = fetch(id,cancel)
-        if rows.len() == 0 || Win.wait(cancel,0) != 258 { return 0u32 }
-        let data = std.bytes.of_str(std.json.encode(rows))
-        if data.len() > MAX_REPLY*2 { return 0u32 }
-        let mem = Win.alloc(0,data.len())
-        if mem == 0 { return 0u32 }
-        Win.copy_in(mem,data,data.len())
-        header.write_at(1,data.len())
-        header.write_at(2,mem)
-        0u32
-    }}
-}
-
-@derive(Copy)
-struct Job { thread: u64 = 0, cancel: u64 = 0, block: u64 = 0 }
-
-fn start_fetch(id: str) -> Job needs { Win, Callbacks, std.Unsafe } {
-    if id == "" || id.len() > 22 { return Job {} }
-    let block = Win.alloc(64,48)
-    if block == 0 { return Job {} }
-    let cancel = Win.create_event(0,1,0,0)
-    if cancel == 0 { let _ = Win.free(block); return Job {} }
-    let header = std.ffi.MutPtr.from_raw<u64>(block)
-    header.write(cancel)
-    header.write_at(1,id.len())
-    Win.copy_in(block+24,std.bytes.of_str(id),id.len())
-    let thread = Win.thread(0,0,Callbacks.worker_fn().raw(),block,0,0)
-    if thread == 0 {
-        let _ = Win.shut(cancel)
-        let _ = Win.free(block)
-        return Job {}
-    }
-    Job { thread, cancel, block }
-}
-fn finish_fetch(job: Job, discard: bool) -> Vec<Comment> needs { Win, std.Unsafe } {
-    if job.thread == 0 { return [] }
-    if discard { let _ = Win.signal(job.cancel) }
-    if Win.wait(job.thread,0xffffffff) != 0 { return [] }
-    let _ = Win.shut(job.thread)
-    let _ = Win.shut(job.cancel)
-    let header = std.ffi.Ptr.from_raw<u64>(job.block)
-    let n = header.read_at(1)
-    let mem = header.read_at(2)
-    let _ = Win.free(job.block)
-    if mem == 0 { return [] }
-    defer { let _ = Win.free(mem) }
-    if discard || n > MAX_REPLY*2 { return [] }
-    let bytes = Vec.filled<u8>(n,0)
-    Win.copy_out(mut bytes,mem,n)
-    std.json.decode_bytes<Vec<Comment>>(bytes) ?? []
-}

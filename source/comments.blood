@@ -3,7 +3,12 @@ namespace player
 fn digit(n: u8) -> bool { n >= 48 && n <= 57 }
 fn alnum(n: u8) -> bool { digit(n) || (n >= 97 && n <= 122) }
 
-fn video_id(path: str) -> str {
+fn video_id(path:str) -> str {
+    let result=filename_id(path)
+    if result=="!" {return ""}
+    result
+}
+fn filename_id(path: str) -> str {
     let lower = std.text.ascii_lower_str(path)
     let b: [u8] = lower
     let start: u64 = 0
@@ -20,7 +25,7 @@ fn video_id(path: str) -> str {
             while j < b.len() && digit(b[j]) { j += 1 }
             if j-i <= 22 && (j == b.len() || !alnum(b[j])) {
                 let id = std.bytes.to_str(b[i..j]) ?? ""
-                if found != "" && found != id { return "" }
+                if found != "" && found != id { return "!" }
                 found = id
             }
             i = j
@@ -34,8 +39,14 @@ struct Comment {
     ms: u64
     body: str
     mode: u64 = 0
-    size: u32 = 28
+    size: u32 = 26
     rgb: u32 = 0xffffff
+    invisible:bool=false
+    poster:str=""
+    origin:str=""
+    posted:u64=0
+    main:bool=false
+    order:u64=0
 }
 struct ThreadKey { id: str, fork: str, seen: bool = false }
 struct Plan { host: str = "", body: str = "", targets: Vec<ThreadKey> = [] }
@@ -48,22 +59,29 @@ fn public_server(url: str) -> str {
 }
 
 fn plan_for(src: [u8], id: str) -> Plan fails { std.json.Bad } {
-    let root = std.json.Cursor.new(src)
-    if root.field("meta")?.field("status")?.as_u64()? != 200 { return Plan {} }
+    if !valid_id(id) || src.len()>MAX_REPLY {return Plan {}}
+    let stream=std.json.Cursor.new(src)
+    let root=match stream.next_doc()? {.None=>return Plan {},.Some(x)=>x}
+    let meta=root.field("meta")?
+    if !unique_fields(root)? || !unique_fields(meta)? || meta.field("status")?.as_u64()? != 200 { return Plan {} }
     let data = root.field("data")?
-    if data.field("video")?.field("id")?.as_str()? != id { return Plan {} }
-    let nv = data.field("comment")?.field("nvComment")?
+    let video=data.field("video")?
+    let comment=data.field("comment")?
+    if !unique_fields(data)? || !unique_fields(video)? || !unique_fields(comment)? || video.field("id")?.as_str()? != id { return Plan {} }
+    let nv = comment.field("nvComment")?
+    if !unique_fields(nv)? {return Plan {}}
     let host = public_server(nv.field("server")?.as_str()?)
     let key = nv.field("threadKey")?.as_str()?
     if host == "" || key == "" { return Plan {} }
     let params = nv.field("params")?
+    if key.len()>16384 || !unique_fields(params)? {return Plan {}}
     let list = params.field("targets")?
     let targets: Vec<ThreadKey> = []
     loop {
         let t = match list.next_elem()? { .None => break, .Some(x) => x }
         let tid = t.field("id")?.as_str()?
         let fork = t.field("fork")?.as_str()?
-        if tid == "" || fork == "" || targets.len() >= 128 { return Plan {} }
+        if !unique_fields(t)? || !ascii_id(tid) || !ascii_id(fork) || targets.len() >= 128 { return Plan {} }
         for old in targets {
             if old.id == tid && old.fork == fork { return Plan {} }
         }
@@ -84,6 +102,7 @@ fn plan_for(src: [u8], id: str) -> Plan fails { std.json.Bad } {
     out.push_str("},\"threadKey\":")
     out.push_str(std.json.encode(key))
     out.push_str(",\"additionals\":{}}")
+    if !stream.at_end() {return Plan {}}
     Plan { host, body: out.to_str(), targets: move targets }
 }
 

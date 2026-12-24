@@ -1,0 +1,226 @@
+namespace player
+
+struct CommentFlow {
+    job:Job=Job {}
+    write:Job=Job {}
+    stale:Vec<Job>=[]
+    op:u64=0
+    source:u64=0
+    probe:bool=false
+    auto:bool=false
+    want_online:bool=false
+    blocked:bool=false
+    seed:bool=false
+    id_from_file:bool=false
+    detail:str=""
+    saved:str=""
+    warning:str=""
+    since:u64=0
+    revision:u64=0
+    last_heat_width:u64=0
+}
+fn stop_lookup(mut flow:CommentFlow) needs {Win} {
+    retire(mut flow.stale,mut flow.job)
+    retire(mut flow.stale,mut flow.write)
+    flow.op=0
+    flow.want_online=false
+    flow.probe=false
+}
+fn end_lookup(mut flow:CommentFlow) needs {Win} {
+    stop_lookup(mut flow)
+    let old=flow.stale.clone()
+    let rev=flow.revision+1
+    flow=CommentFlow {stale:old,revision:rev}
+}
+fn clear_rows(mut m:Model) {
+    m.rows.clear()
+    m.all.clear()
+    m.heat=Heatmap {}
+    m.overlay_revision+=1
+    m.source=""
+}
+fn apply_filters(mut app:App) {
+    app.m.rows.clear()
+    for r in app.m.all {
+        if r.invisible || formatted(r.body,true)=="" {continue}
+        app.m.rows.push(r.clone())
+    }
+    app.m.overlay_revision+=1
+    app.flow.revision+=1
+    app.flow.last_heat_width=0
+    app.s.dirty=true
+}
+fn refresh_heat(mut app:App,width:f32) {
+    let w=maxf(width,1.0).to_u64()
+    let ms=app.p.t.length/10000
+    if w==app.flow.last_heat_width && ms==app.m.heat.length {return}
+    app.m.heat=histogram(app.m.rows,ms,width)
+    app.flow.last_heat_width=w
+}
+fn refresh_badge(mut app:App) {
+    let tag=if app.m.source!="" {app.m.source.clone()} else if app.p.audio_ok {"動画のみ"} else {"音声なし"}
+    if app.flow.source!=0 {
+        let n=app.m.rows.len()
+        let count=app.m.all.len()
+        let amount=if n==count {"$n 件"} else {"$n / $count 件"}
+        tag="$tag  $amount"
+    }
+    if app.m.config.offline {tag="$tag   ·   オフライン"}
+    if !app.m.config.comments {tag="$tag   ·   弾幕オフ"}
+    if app.flow.detail!="" {tag="$tag   ·   ${app.flow.detail}"}
+    if app.flow.warning!="" {tag="$tag   ·   ${app.flow.warning}"}
+    if app.flow.saved!="" {tag="$tag   ·   ${app.flow.saved}"}
+    app.m.status=tag
+    app.s.dirty=true
+}
+fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {
+    valid_id(id) && !hidden && !offline && !sidecar_failed
+}
+fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
+    retire(mut app.flow.stale,mut app.flow.job)
+    if app.flow.stale.len()>6 {
+        app.flow.want_online=false
+        app.flow.detail="処理中の通信が終了してから再試行してください"
+        refresh_badge(mut app)
+        return
+    }
+    if (op==PUBLIC || op==HISTORY_REFRESH) && app.m.config.offline {return}
+    let q=CommentQuery {op,profile:app.m.profile.clone(),video:app.m.video_id.clone(),file:file.clone()}
+    if op==HISTORY_ADD {q.rows=app.m.all.clone()}
+    app.flow.op=op
+    app.flow.since=Win.ticks()
+    app.flow.job=send_query(q)
+    app.flow.detail=match op {
+        SIDECAR=>"同名ファイルを確認中…",MANUAL_FILE=>"ファイルを読み込み中…",
+        CACHE=>"保存分を確認中…", PUBLIC=>"公開コメントを取得中…",
+        HISTORY_SHOW=>"履歴を読み込み中…",_=>"履歴を更新中…"
+    }
+    if app.flow.job.thread==0 {
+        app.flow.op=0
+        app.flow.want_online=false
+        app.flow.detail="コメント処理を開始できませんでした"
+    }
+    refresh_badge(mut app)
+}
+fn begin_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+    end_lookup(mut app.flow)
+    clear_rows(mut app.m)
+    app.flow.id_from_file=valid_id(app.m.video_id)
+    app.flow.auto=true
+    app.flow.probe=true
+    let file="${stem(app.m.media)}.comments.json"
+    start_lookup(mut app,SIDECAR,file)
+}
+fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
+    if app.m.media=="" || app.m.demo || !valid_id(id) {return}
+    end_lookup(mut app.flow)
+    if id!=app.m.video_id {clear_rows(mut app.m)}
+    app.m.video_id=id.clone()
+    app.flow.want_online=!app.m.config.offline
+    app.m.notice=""
+    start_lookup(mut app,CACHE,"")
+}
+fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
+    let source=match op {
+        SIDECAR=>if result.matched {"同名ファイル · ID一致"} else {"同名ファイル · ID未照合"},
+        MANUAL_FILE=>if result.matched {"ファイル · ID一致"} else {"ファイル · ID未照合"},
+        CACHE=>"保存分", PUBLIC=>if result.complete {"公開コメント"} else {"公開コメント · 一部"},
+        HISTORY_ADD | HISTORY_REFRESH | SAVE_HISTORY=>"履歴 · +${result.added} 件",_=>"履歴"
+    }
+    if op!=CACHE || !app.flow.blocked {app.flow.warning=result.warning.clone()}
+    app.flow.source=op
+    app.flow.seed=op==PUBLIC && result.complete && history_valid(result.rows)
+    app.flow.saved=""
+    app.m.source=source
+    app.m.all=result.rows.clone()
+    apply_filters(mut app)
+    if op==PUBLIC && result.complete && !app.m.config.offline {
+        let q=CommentQuery {op:STORE,profile:app.m.profile.clone(),video:app.m.video_id.clone(),rows:app.m.all.clone()}
+        retire(mut app.flow.stale,mut app.flow.write)
+        app.flow.write=send_query(q)
+        if app.flow.write.thread==0 {app.flow.saved=CACHE_FAILED}
+    }
+}
+fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
+    app.flow.detail=""
+    if op==SIDECAR {
+        app.flow.probe=false
+        if !result.ok {
+            app.flow.blocked=!result.missing
+            if !result.missing {app.flow.warning="同名ファイル   ${result.error}"}
+            if valid_id(app.m.video_id) {
+                app.flow.want_online=!app.m.config.offline && !app.flow.blocked
+                start_lookup(mut app,CACHE,"")
+            } else {refresh_badge(mut app)}
+            return
+        }
+    }
+    if result.ok {
+        install_rows(mut app,op,mut result)
+    } else if op==CACHE {
+        if !app.flow.blocked && (!result.missing || app.m.config.offline) {app.flow.warning=result.error.clone()}
+    } else {
+        app.flow.warning=result.error.clone()
+        if op==PUBLIC && app.flow.source==CACHE {app.flow.warning="${result.error}。保存分を表示しています"}
+    }
+    refresh_badge(mut app)
+}
+fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+    reap(mut app.flow.stale,false)
+    if ready_job(app.flow.write) {
+        let result=receive_comments(app.flow.write)
+        app.flow.write=Job {}
+        if !result.ok {app.flow.saved=result.error.clone();refresh_badge(mut app)}
+    }
+    if ready_job(app.flow.job) {
+        let op=app.flow.op
+        let result=receive_comments(app.flow.job)
+        app.flow.job=Job {}
+        app.flow.op=0
+        resolved_lookup(mut app,op,mut result)
+    }
+    if app.flow.job.thread==0 && app.flow.want_online &&
+        can_fetch(app.m.video_id,!app.m.config.comments,app.m.config.offline,app.flow.blocked) {
+        app.flow.want_online=false
+        start_lookup(mut app,PUBLIC,"")
+    }
+}
+fn online_changed(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+    let flow=app.flow
+    let local=flow.source==SIDECAR || flow.source==MANUAL_FILE || flow.op==SIDECAR || flow.op==MANUAL_FILE
+    let history=flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
+    if app.m.config.offline {
+        retire(mut app.flow.stale,mut app.flow.write)
+        app.flow.want_online=false
+        if app.flow.op==PUBLIC || app.flow.op==HISTORY_REFRESH {
+            retire(mut app.flow.stale,mut app.flow.job)
+            app.flow.op=0
+            app.flow.detail=""
+        }
+        if !local && !history && app.flow.source==0 && app.flow.job.thread==0 && valid_id(app.m.video_id) {
+            start_lookup(mut app,CACHE,"")
+        }
+    } else if !local && !history && !app.flow.blocked && valid_id(app.m.video_id) {app.flow.want_online=true}
+    refresh_badge(mut app)
+}
+fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
+    if id==CANCEL_FETCH {
+        stop_lookup(mut app.flow)
+        app.flow.detail=OP_CANCELLED
+        refresh_badge(mut app)
+        return
+    }
+    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || app.flow.job.thread!=0 {return}
+    if id==HISTORY_ADD && !app.flow.seed {return}
+    if id==HISTORY_REFRESH && app.m.config.offline {return}
+    app.flow.auto=false
+    app.flow.want_online=false
+    start_lookup(mut app,id,"")
+}
+test "invalid local files, offline or hidden overlays never initiate guest fetch" {
+    assert !can_fetch("sm9",false,false,true)
+    assert !can_fetch("sm9",true,false,false)
+    assert !can_fetch("sm9",false,true,false)
+    assert !can_fetch("https://example.org",false,false,false)
+    assert can_fetch("sm9",false,false,false)
+}

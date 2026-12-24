@@ -137,6 +137,28 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if id==QUIT {app.m.done=true;return}
+    if id==HISTORY_SHOW || id==HISTORY_REFRESH || id==HISTORY_ADD || id==CANCEL_FETCH {
+        history_command(mut app,id)
+        return
+    }
+    if id==FETCH {
+        let previous=app.m.video_id.clone()
+        load_by_id(mut app,previous)
+        return
+    }
+    if id==OPEN_COMMENTS {
+        if !ready || app.m.demo {return}
+        let resume=!app.p.t.paused && !app.p.t.ended
+        if resume {pause(mut app.p,true)}
+        let file=choose_media(app.s.hwnd,true)
+        if resume {pause(mut app.p,false)}
+        if file!="" {
+            stop_lookup(mut app.flow)
+            app.flow.auto=false
+            start_lookup(mut app,MANUAL_FILE,file)
+        }
+        return
+    }
     if id==OPEN || id==FOLDER {
         let resume=ready && !app.p.t.paused && !app.p.t.ended
         if resume {pause(mut app.p,true)}
@@ -214,8 +236,8 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         let v=if id==NORMAL {100u64} else if id==DOUBLE {200u64} else {id-RATE_ID}
         set_rate(mut app,v)
         return
-    } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1}
-    else if id==OFFLINE {app.m.config.offline=!app.m.config.offline}
+    } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
+    else if id==OFFLINE {app.m.config.offline=!app.m.config.offline;online_changed(mut app)}
     else if id==DENSITY {app.m.config.density=!app.m.config.density}
     else if id==901 {app.m.notice="";return}
     else {app.request=id;return}
