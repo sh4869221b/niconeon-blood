@@ -1,0 +1,230 @@
+namespace player
+
+const BAD_HANDLE: u64 = 0xffffffffffffffff
+const BAD_ATTR: u32 = 0xffffffff
+const REPARSE: u32 = 0x400
+const DIRECTORY: u32 = 16
+
+fn utf16z(data: [u16]) -> str {
+    let n: u64 = 0
+    while n < data.len() && data[n] != 0 { n += 1 }
+    std.utf16.utf16_to_utf8_lossy(data[0..n])
+}
+
+fn from_wide(p: u64) -> str needs { Win } {
+    if p == 0 { return "" }
+    let n = Win.length(p).to_u64()
+    if n == 0 || n > 32767 { return "" }
+    let data = Vec.filled<u16>(n,0)
+    Win.load_wide(mut data,p,n*2)
+    std.utf16.utf16_to_utf8_lossy(data)
+}
+
+fn slash_at(name: str) -> u64 {
+    let n = name.len()
+    while n > 0 && name.byte(n-1) != 92 && name.byte(n-1) != 47 { n -= 1 }
+    n
+}
+fn basename(path: str) -> str { path[slash_at(path)..path.len()].clone() }
+fn parent_dir(path: str) -> str {
+    let n = slash_at(path)
+    if n == 0 { return "" }
+    if n <= 3 { return path[0..n].clone() }
+    path[0..n-1].clone()
+}
+fn join_path(dir: str, name: str) -> str {
+    if dir.ends_with("\\") { return "$dir$name" }
+    "$dir\\$name"
+}
+fn stem(name: str) -> str {
+    let n = name.len()
+    let start = slash_at(name)
+    while n > start {
+        n -= 1
+        if name.byte(n) == 46 { return name[0..n].clone() }
+    }
+    name.clone()
+}
+
+fn local_absolute(p: str) -> bool {
+    if p.len() < 3 || p.byte(1) != 58 || p.byte(2) != 92 || p.contains("\0") || p.contains("/") { return false }
+    let letter = p.byte(0) | 32
+    if letter < 97 || letter > 122 || p[2..p.len()].contains(":") { return false }
+    if p.len() == 3 { return true }
+    for part in p[3..p.len()].clone().split("\\") {
+        if part == "" || part.ends_with(".") || part.ends_with(" ") || part.contains("?") || part.contains("*") { return false }
+    }
+    true
+}
+
+fn drive_local(path: str) -> bool needs { Win } {
+    if !local_absolute(path) { return false }
+    let kind = Win.drive(wide(path[0..3]))
+    kind == 2 || kind == 3 || kind == 6
+}
+
+/// Never resolve a link or junction to discover what it points at.
+fn normal_dir(dir: str, create: bool) -> bool needs { Win } {
+    if !drive_local(dir) { return false }
+    if dir.len() == 3 { return true }
+    let current = dir[0..3].clone()
+    for part in dir[3..dir.len()].clone().split("\\") {
+        current = join_path(current,part)
+        let path = wide(current)
+        let attrs = Win.attrs_file(path)
+        if attrs == BAD_ATTR && create && Win.last_error() == 2 {
+            let _ = Win.mkdir(path,0)
+            attrs = Win.attrs_file(path)
+        }
+        if attrs == BAD_ATTR || (attrs & (DIRECTORY | REPARSE)) != DIRECTORY { return false }
+    }
+    true
+}
+fn absolute(s: str) -> str needs { Win } {
+    if s == "" || s.starts_with("\\\\") || s.starts_with("//") || s.contains("://") || s.contains("\0") { return "" }
+    let buffer = Vec.filled<u16>(32768,0)
+    let n = Win.fullpath(wide(s),32768,mut buffer,0).to_u64()
+    if n < 3 || n >= 32768 { return "" }
+    let path = std.utf16.utf16_to_utf8_lossy(buffer[0..n])
+    if !local_absolute(path) { return "" }
+    path
+}
+fn app_dir() -> str needs { Win } {
+    let buf = Vec.filled<u16>(32768,0)
+    let n = Win.exe_path(0,mut buf,32768).to_u64()
+    if n == 0 || n >= 32768 { return "" }
+    parent_dir(utf16z(buf))
+}
+
+@derive(Copy, std.Json)
+struct Identity { volume: u32 = 0, index: u64 = 0, created: u64 = 0 }
+fn same_id(a: Identity, b: Identity) -> bool {
+    a.index != 0 && a.volume == b.volume && a.index == b.index && a.created == b.created
+}
+fn identity(info: [u32]) -> Identity {
+    Identity { volume: info[7], index: pair(info[12],info[11]), created: pair(info[1],info[2]) }
+}
+fn get_id(path: str, directory: bool) -> Identity needs { Win } {
+    let h = Win.create_file(wide(path),0x80,7,0,3,0x02200000,0)
+    if h == BAD_HANDLE { return Identity {} }
+    defer { let _ = Win.shut(h) }
+    let info: [u32;13] = [0;13]
+    if Win.file_info(h,mut info)==0 || (info[0]&REPARSE)!=0 || ((info[0]&DIRECTORY)!=0)!=directory { return Identity {} }
+    identity(info)
+}
+
+struct ReadResult { exists: bool = false, valid: bool = false, data: Vec<u8> = [] }
+fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { Win } {
+    if !local_absolute(path) || !normal_dir(parent_dir(path),false) { return ReadResult { exists:true } }
+    let h = Win.create_file(wide(path),0x80000000,1,0,3,0x00200000,0)
+    if h == BAD_HANDLE {
+        let error = Win.last_error()
+        return ReadResult { exists: error != 2 && error != 3 }
+    }
+    defer { let _ = Win.shut(h) }
+    let info: [u32;13] = [0;13]
+    if Win.file_info(h,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=0 || (private_file && info[10]!=1) {
+        return ReadResult { exists:true }
+    }
+    let n = pair(info[9],info[8])
+    if n == 0 || n > limit || n >= 0xffffffff { return ReadResult { exists:true } }
+    let data = Vec.filled<u8>(n+1,0)
+    let read: [u32;1] = [0]
+    if Win.file_read(h,mut data,(n+1).to_u32(),mut read,0)==0 || read[0].to_u64()!=n {
+        return ReadResult { exists:true }
+    }
+    data.truncate(n)
+    ReadResult { exists:true, valid:true, data:move data }
+}
+
+fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
+    if data.len()==0 || data.len()>67108864 || !local_absolute(path) || !normal_dir(parent_dir(path),false) { return false }
+    let tmp = "$path.${Win.proc_id()}.${Win.ticks()}.tmp"
+    let h = Win.create_file(wide(tmp),0x40010000,0,0,1,0x80,0)
+    if h == BAD_HANDLE { return false }
+    let wrote: [u32;1] = [0]
+    let ready = Win.write(h,data,data.len().to_u32(),mut wrote,0)!=0 && wrote[0].to_u64()==data.len() && Win.flush(h)!=0
+    if !ready { let _ = Win.file_disposition(h,4,[1],1) }
+    let _ = Win.shut(h)
+    if !ready { return false }
+    let flags = if replace { 9u32 } else { 8u32 }
+    Win.rename(wide(tmp),wide(path),flags)!=0
+}
+
+struct Document {
+    path: str = ""
+    raw: str = ""
+    writable: bool = false
+    limit: u64 = 65536
+}
+fn open_doc(path: str, limit: u64) -> Document needs { Win } {
+    let r = read_bytes(path,limit,true)
+    let raw = std.bytes.to_str(r.data) ?? ""
+    let ok = !r.exists || (r.valid && raw!="")
+    Document { path:path.clone(), raw, writable:ok, limit }
+}
+
+/// Save only if the document is still the one this process loaded.
+fn save_doc(mut doc: Document, value: str) -> bool needs { Win } {
+    if !doc.writable || value.len()==0 || value.len()>doc.limit { return false }
+    if value==doc.raw { return true }
+    let current = open_doc(doc.path,doc.limit)
+    if !current.writable || current.raw!=doc.raw { return false }
+    if !atomic_write(doc.path,value,doc.raw!="") { return false }
+    doc.raw = value.clone()
+    true
+}
+
+struct Launch {
+    profile: str = ""
+    media: str = ""
+    explicit: bool = false
+    invalid: bool = false
+}
+fn parse_args(args: [str]) -> Launch {
+    let q = Launch {}
+    let n: u64 = 0
+    if args.len() > 0 && args[0] == "--profile-dir" {
+        q.explicit = true
+        if args.len() < 2 || !local_absolute(args[1]) || args[1].len()<=3 { q.invalid=true; return q }
+        q.profile = args[1].clone()
+        n = 2
+    }
+    if n < args.len() {
+        if args.len() != n+1 || args[n].starts_with("--") { q.invalid=true; return q }
+        q.media = args[n].clone()
+    }
+    q
+}
+fn launch() -> Launch needs { Win, std.Unsafe } {
+    let count: [u32;1] = [0]
+    let argv = Win.argv(Win.command(),mut count)
+    if argv==0 { return Launch { invalid:true } }
+    defer { let _ = Win.free(argv) }
+    let args: Vec<str> = []
+    for i in 1..count[0].to_u64() {
+        args.push(from_wide(std.ffi.Ptr.from_raw<u64>(argv).read_at(i)))
+    }
+    let q = parse_args(args)
+    if q.invalid { return q }
+    let root = env("LOCALAPPDATA")
+    if !q.explicit { q.profile=root.clone() }
+    else if std.text.ascii_lower_str(q.profile)==std.text.ascii_lower_str(root) { q.invalid=true; return q }
+    q.profile = join_path(q.profile,"NiconeonBlood")
+    if !normal_dir(q.profile,true) { q.invalid=true; return q }
+    if q.media == "" { q.media=env("BLOOD_POC_VIDEO") }
+    q
+}
+
+test "keep trial profiles and Windows paths local, unambiguous and separate" {
+    let q = parse_args(["--profile-dir",r"D:\試用 A",r"C:\日本語 [sm9].mp4"])
+    assert !q.invalid && q.explicit && q.profile == r"D:\試用 A"
+    assert parent_dir(q.media)==r"C:\"
+    assert stem(q.media)==r"C:\日本語 [sm9]"
+    assert basename(q.media)=="日本語 [sm9].mp4"
+    assert parse_args(["--profile-dir"]).invalid
+    assert parse_args(["--profile-dir",r"D:\"]).invalid
+    for p in [r"C:\a\..\b",r"\\server\video",r"\\?\C:\file",r"C:\a:ads","https://example.org",r"C:\a. ",r"bad"] {
+        assert !local_absolute(p)
+    }
+}

@@ -29,6 +29,30 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn message(arg0: u64, @ptr arg1: [u16], @ptr arg2: [u16], arg3: u32) -> i32 = "MessageBoxW"
+    fn co_create(arg0: Guid, arg1: u64, arg2: u32, arg3: Guid, @ptr mut arg4: [u64]) -> i32 = "CoCreateInstance"
+    fn shell_item(@ptr arg0: [u16], arg1: u64, arg2: Guid, @ptr mut arg3: [u64]) -> i32 = "SHCreateItemFromParsingName"
+    fn hash(arg0: u64, @ptr arg1: [u8], arg2: u32, @ptr arg3: [u8], arg4: u32, @ptr mut arg5: [u8], arg6: u32) -> i32 = "BCryptHash"
+    fn hash_close(arg0: u64, arg1: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash_open(@ptr mut arg0: [u64], @ptr arg1: [u16], arg2: u64, arg3: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn random(arg0: u64, @ptr mut arg1: [u8], arg2: u32, arg3: u32) -> i32 = "BCryptGenRandom"
+    fn local_filetime(@ptr arg0: [u64], @ptr mut arg1: [u64]) -> i32 = "FileTimeToLocalFileTime"
+    fn filetime(@ptr arg0: [u64], @ptr mut arg1: [u16]) -> i32 = "FileTimeToSystemTime"
+    fn local_time(@ptr mut arg0: [u16]) = "GetLocalTime"
+    fn proc_id() -> u32 = "GetCurrentProcessId"
+    fn end_find(arg0: u64) -> i32 = "FindClose"
+    fn next_file(arg0: u64, @ptr mut arg1: [u16]) -> i32 = "FindNextFileW"
+    fn first_file(@ptr arg0: [u16], @ptr mut arg1: [u16]) -> u64 = "FindFirstFileW"
+    fn file_disposition(arg0: u64, arg1: u32, @ptr arg2: [u8], arg3: u32) -> i32 = "SetFileInformationByHandle"
+    fn exe_path(arg0: u64, @ptr mut arg1: [u16], arg2: u32) -> u32 = "GetModuleFileNameW"
+    fn volume_info(@ptr arg0: [u16], arg1: u64, arg2: u32, arg3: u64, arg4: u64, arg5: u64, @ptr mut arg6: [u16], arg7: u32) -> i32 = "GetVolumeInformationW"
+    fn drive(@ptr arg0: [u16]) -> u32 = "GetDriveTypeW"
+    fn mkdir(@ptr arg0: [u16], arg1: u64) -> i32 = "CreateDirectoryW"
+    fn rename(@ptr arg0: [u16], @ptr arg1: [u16], arg2: u32) -> i32 = "MoveFileExW"
+    fn flush(arg0: u64) -> i32 = "FlushFileBuffers"
+    fn file_read(arg0: u64, @ptr mut arg1: [u8], arg2: u32, @ptr mut arg3: [u32], arg4: u64) -> i32 = "ReadFile"
+    fn file_info(arg0: u64, @ptr mut arg1: [u32]) -> i32 = "GetFileInformationByHandle"
+    fn create_file(@ptr arg0: [u16], arg1: u32, arg2: u32, arg3: u64, arg4: u32, arg5: u32, arg6: u64) -> u64 = "CreateFileW"
     fn co(arg0: u64, arg1: u32) -> i32 = "CoInitializeEx"
     fn unco() = "CoUninitialize"
     fn create_audio(@ptr mut arg0: [u64], arg1: u32, arg2: u32) -> i32 = "XAudio2Create"
@@ -104,6 +128,9 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn dialog(arg0: u64, arg1: u64, arg2: u64) -> i32
+    @indirect fn recycle(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u32, @ptr mut arg5: [u64]) -> i32
+    @indirect fn bind(arg0: u64, arg1: u64, arg2: u64, arg3: Guid, arg4: Guid, @ptr mut arg5: [u64]) -> i32
     @indirect fn volume(fp: u64, p: u64, gain: f32, op: u32) -> i32
     @indirect fn update(fp: u64, p: u64, dst: u64, sub: u32, rect: u64, @ptr data: [u32], pitch: u32, depth: u32)
     @indirect fn fonts(fp: u64, p: u64, @ptr mut out: [u64], check_updates: i32) -> i32
