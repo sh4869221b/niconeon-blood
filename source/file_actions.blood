@@ -1,0 +1,135 @@
+namespace player
+
+const IID_SHELL_ITEM: Guid = Guid { a:0x42eee71843826d1e,b:0xfe7bc361e2a155bc }
+const BHID_TRANSFER: Guid = Guid { a:0x4932f753d5e346a1,b:0x98240e80744503b4 }
+const IID_TRANSFER_SOURCE: Guid = Guid { a:0x45c6bde900adb003,b:0x08e153939fd0298e }
+const CLSID_FILE_OPEN: Guid = Guid { a:0x4ddee88adc1c5a9c,b:0xf7ae202af860a1a5 }
+const IID_FILE_OPEN: Guid = Guid { a:0x4768d4add57c7288,b:0x60d93295969d02be }
+
+fn shell_path(item: u64) -> str needs { Win,Com,std.Unsafe } {
+    let addr: [u64;1]=[0]
+    if Com.out_index(slot(item,5),item,0x80058000,mut addr)!=0 || addr[0]==0 { return "" }
+    defer { Win.free_wave(addr[0]) }
+    from_wide(addr[0])
+}
+
+fn pick_folder(hwnd: u64) -> str needs { Win,Com,std.Unsafe } {
+    let p: [u64;1]=[0]
+    if Win.co_create(CLSID_FILE_OPEN,0,1,IID_FILE_OPEN,mut p)!=0 || p[0]==0 { return "" }
+    let dlg=p[0]
+    defer { release(dlg) }
+    // FOS_PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST | NOCHANGEDIR
+    if Com.toggle(slot(dlg,9),dlg,0x868)!=0 || Com.dialog(slot(dlg,3),dlg,hwnd)!=0 { return "" }
+    if Com.out(slot(dlg,20),dlg,mut p)!=0 || p[0]==0 { return "" }
+    let item=p[0]
+    defer { release(item) }
+    shell_path(item)
+}
+
+fn ntfs_drive(path: str) -> bool needs { Win } {
+    if !local_absolute(path) { return false }
+    let root=wide(path[0..3])
+    let fs: [u16;64]=[0;64]
+    Win.drive(root)==3 && Win.volume_info(root,0,0,0,0,0,mut fs,64)!=0 && utf16z(fs)=="NTFS"
+}
+fn canonical_name(h: u64) -> str needs { Win } {
+    let buf=Vec.filled<u16>(32768,0)
+    let n=Win.final_path(h,mut buf,32768,0).to_u64()
+    if n<7 || n>=32768 { return "" }
+    let value=utf16z(buf)
+    if !value.starts_with("\\\\?\\") { return "" }
+    value[4..value.len()].clone()
+}
+fn matches_entry(h: u64,path: str,e: Entry) -> bool needs { Win } {
+    let info: [u32;13]=[0;13]
+    if e.dir || Win.file_info(h,mut info)==0 || info[10]!=1 || (info[0] & (REPARSE|DIRECTORY))!=0 { return false }
+    same_id(e.id,identity(info)) && pair(info[9],info[8])==e.bytes &&
+        pair(info[5],info[6])==e.modified && canonical_name(h)==path
+}
+fn open_item(path: str) -> u64 needs { Win } {
+    let p: [u64;1]=[0]
+    if Win.shell_item(wide(path),0,IID_SHELL_ITEM,mut p)!=0 { return 0 }
+    p[0]
+}
+
+const REMOVE_CHANGED: str = "項目が変更されたか、安全に確認できません"
+const BIN_ERROR: str = "ごみ箱を使えません。完全削除は行いません"
+const VERIFY_BIN: str = "移動を確認できません。元の場所とごみ箱を確認してください"
+
+/// RecycleItem is the sole Shell operation. A continuation, unavailable
+/// recycle bin, or failure returns an error without requesting deletion.
+fn recycle_file(path: str,e: Entry) -> str needs { Win,Com,std.Unsafe } {
+    let h=Win.create_file(wide(path),0x80,7,0,3,0x00200000,0)
+    if h==BAD_HANDLE { return REMOVE_CHANGED }
+    defer { let _=Win.shut(h) }
+    if !matches_entry(h,path,e) { return REMOVE_CHANGED }
+    let bin=open_item("::{645FF040-5081-101B-9F08-00AA002F954E}")
+    if bin==0 { return BIN_ERROR }
+    defer { release(bin) }
+    let item=open_item(path)
+    if item==0 { return REMOVE_CHANGED }
+    defer { release(item) }
+    let p: [u64;1]=[0]
+    if shell_path(item)!=path || Com.out(slot(item,4),item,mut p)!=0 || p[0]==0 { return REMOVE_CHANGED }
+    let folder=p[0]
+    defer { release(folder) }
+    if shell_path(folder)!=parent_dir(path) || Com.bind(slot(folder,3),folder,0,BHID_TRANSFER,IID_TRANSFER_SOURCE,mut p)!=0 || p[0]==0 { return BIN_ERROR }
+    let transfer=p[0]
+    defer { release(transfer) }
+    let check=Win.create_file(wide(path),0x10080,3,0,3,0x00200000,0)
+    if check==BAD_HANDLE { return REMOVE_CHANGED }
+    let same=matches_entry(check,path,e) && matches_entry(h,path,e)
+    if Win.shut(check)==0 || !same { return REMOVE_CHANGED }
+    p[0]=0
+    let hr=Com.recycle(slot(transfer,8),transfer,item,bin,0,mut p)
+    let moved=p[0]
+    defer { release(moved) }
+    if hr!=0 && hr!=0x00270008 { return BIN_ERROR }
+    if moved==0 { return VERIFY_BIN }
+    let dst=shell_path(moved)
+    let expected=join_path(path[0..3],"$$RECYCLE.BIN\\")
+    if !std.text.ascii_lower_str(dst).starts_with(std.text.ascii_lower_str(expected)) ||
+       !same_id(get_id(dst,false),e.id) || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { return VERIFY_BIN }
+    ""
+}
+/// Only reachable from the distinct, confirmed Shift+Delete action.
+fn permanent_file(path: str,e: Entry) -> str needs { Win } {
+    let h=Win.create_file(wide(path),0x10080,0,0,3,0x00200000,0)
+    if h==BAD_HANDLE { return REMOVE_CHANGED }
+    if !matches_entry(h,path,e) { let _=Win.shut(h); return REMOVE_CHANGED }
+    let done=Win.file_disposition(h,4,[1],1)!=0
+    let closed=Win.shut(h)!=0
+    if !done || !closed || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { return "完全削除を確認できません" }
+    ""
+}
+
+fn confirmed_remove(dir: str, parent: Identity, e: Entry, permanent: bool) -> str needs { Win,Com,std.Unsafe } {
+    if e.dir || e.id.index==0 || !ntfs_drive(dir) || !normal_dir(dir,false) || e.name!=basename(e.name) { return REMOVE_CHANGED }
+    let path=join_path(dir,e.name)
+    if !local_absolute(path) || wide(path).len()>260 { return REMOVE_CHANGED }
+    // Prevent renaming any ancestor while validating and acting on the item.
+    let pins: Vec<u64>=[]
+    defer { release_pins(pins) }
+    let part=dir[0..3].clone()
+    loop {
+        let handle=Win.create_file(wide(part),0x81,3,0,3,0x02200000,0)
+        if handle==BAD_HANDLE { return REMOVE_CHANGED }
+        pins.push(handle)
+        let info: [u32;13]=[0;13]
+        if Win.file_info(handle,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=DIRECTORY { return REMOVE_CHANGED }
+        if part==dir {
+            if !same_id(parent,identity(info)) { return REMOVE_CHANGED }
+            break
+        }
+        let n=part.len()+1
+        while n<dir.len() && dir.byte(n)!=92 { n+=1 }
+        part=dir[0..n].clone()
+    }
+    if permanent { return permanent_file(path,e) }
+    recycle_file(path,e)
+}
+
+
+fn release_pins(pins: [u64]) needs { Win } {
+    for h in pins { let _=Win.shut(h) }
+}

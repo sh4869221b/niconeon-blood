@@ -1,0 +1,244 @@
+namespace player
+
+struct Entry {
+    name: str
+    folded: str = ""
+    title: Vec<str> = []
+    video: str = ""
+    dir: bool = false
+    id: Identity = Identity {}
+    bytes: u64 = 0
+    modified: u64 = 0
+    selected: bool = false
+}
+struct Library {
+    prefs: PanelPrefs = PanelPrefs {}
+    dir_id: Identity = Identity {}
+    rows: Vec<Entry> = []
+    visible: Vec<u64> = []
+    filter: str = ""
+    cursor: u64 = 0
+    anchor: u64 = 0
+    top: u64 = 0
+    page: u64 = 10
+    count: u64 = 0
+    loaded: bool = false
+    error: str = ""
+    revision: u64 = 0
+}
+fn at(lib: Library, pos: u64) -> view Entry from { lib } {
+    lib.rows[lib.visible[pos]]
+}
+fn row_path(lib: Library, pos: u64) -> str {
+    if pos>=lib.visible.len() { return "" }
+    join_path(lib.prefs.folder,at(lib,pos).name)
+}
+fn compare_entry(a: Entry,b: Entry,key: u64,down: bool) -> Ordering {
+    if a.dir!=b.dir { return if a.dir { .Less } else { .Greater } }
+    let order = if key==1 { a.modified.cmp(b.modified) } else if key==2 { a.bytes.cmp(b.bytes) } else { a.folded.cmp(b.folded) }
+    order=order.then(a.folded.cmp(b.folded)).then(a.name.cmp(b.name))
+    if down { return order.reverse() }
+    order
+}
+fn last_top(n: u64, page: u64) -> u64 { if n>page { n-page } else { 0 } }
+fn clamp_top(mut lib: Library) {
+    lib.top=std.num.min(lib.top,last_top(lib.visible.len(),lib.page))
+}
+fn reveal(mut lib: Library) {
+    if lib.cursor<lib.top { lib.top=lib.cursor }
+    if lib.cursor>=lib.top+lib.page { lib.top=lib.cursor+1-lib.page }
+    clamp_top(mut lib)
+}
+fn rebuild_library(mut lib: Library, focus: str, first: str) {
+    let key = lib.prefs.sort
+    let down = lib.prefs.descending
+    let filter = std.text.ascii_lower_str(lib.filter.trim())
+    lib.rows.sort_by(|a: Entry, b: Entry| -> Ordering { compare_entry(a,b,key,down) })
+    lib.visible.clear()
+    lib.cursor=0
+    lib.top=0
+    lib.count=0
+    for i in 0..lib.rows.len() {
+        if filter!="" && !lib.rows[i].folded.contains(filter) { lib.rows[i].selected=false; continue }
+        if lib.rows[i].name==focus { lib.cursor=lib.visible.len() }
+        if lib.rows[i].name==first { lib.top=lib.visible.len() }
+        if lib.rows[i].selected { lib.count+=1 }
+        lib.visible.push(i)
+    }
+    lib.anchor=lib.cursor
+    clamp_top(mut lib)
+    lib.revision+=1
+}
+fn sort_library(mut lib: Library, order: u64, desc: bool) {
+    let focus = if lib.cursor<lib.visible.len() { at(lib,lib.cursor).name.clone() } else { "" }
+    let first = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
+    lib.prefs.sort=order
+    lib.prefs.descending=desc
+    rebuild_library(mut lib,focus,first)
+}
+fn read_u32_at(data: [u16], pos: u64) -> u32 {
+    data[pos].to_u32() | (data[pos+1].to_u32()<<16)
+}
+
+fn enumerate(mut lib: Library) needs { Win } {
+    let dir=lib.prefs.folder.clone()
+    if !normal_dir(dir,false) { lib.error="フォルダーを確認できません。移動先を選んでください"; return }
+    lib.dir_id=get_id(dir,true)
+    // WIN32_FIND_DATAW (592 bytes). Never traverse reparse points.
+    let data: [u16;296] = [0;296]
+    let h=Win.first_file(wide(join_path(dir,"*")),mut data)
+    if h==BAD_HANDLE {
+        if Win.last_error()!=2 { lib.error="フォルダーを開けません" }
+        return
+    }
+    defer { let _ = Win.end_find(h) }
+    loop {
+        let flags=read_u32_at(data,0)
+        let name=utf16z(data[22..282])
+        if name!="." && name!=".." && name!="" && (flags & (REPARSE|6))==0 {
+            let folder=(flags & DIRECTORY)!=0
+            let video=if !folder && video_name(name) {video_id(name)} else {""}
+            let title=if !folder {split_video(name)} else {Vec.new<str>()}
+            let bytes=if folder {0u64} else {pair(read_u32_at(data,16),read_u32_at(data,14))}
+            let modified=pair(read_u32_at(data,10),read_u32_at(data,12))
+            let id=get_id(join_path(dir,name),folder)
+            let folded=std.text.ascii_lower_str(name)
+            lib.rows.push(Entry {name,folded,title:move title,video,dir:folder,id,bytes,modified})
+        }
+        if Win.next_file(h,mut data)==0 {
+            if Win.last_error()!=18 { lib.error="一覧の読み取りが中断されました" }
+            break
+        }
+    }
+}
+fn read_folder(mut lib: Library, path: str, restore: bool) needs { Win } {
+    lib.prefs.folder=path.clone()
+    lib.rows.clear()
+    lib.filter=""
+    lib.error=""
+    lib.loaded=true
+    enumerate(mut lib)
+    if restore {
+        let first=lib.prefs.top.clone()
+        let target=lib.prefs.selected.clone()
+        let focus=""
+        for row in mut lib.rows {
+            if row.name==target && !row.dir && same_id(row.id,lib.prefs.id) {
+                row.selected=true
+                focus=target.clone()
+                break
+            }
+        }
+        rebuild_library(mut lib,focus,first)
+    } else { rebuild_library(mut lib,"","") }
+}
+fn snapshot_library(mut lib: Library) {
+    if !lib.loaded || lib.error!="" { return }
+    lib.prefs.top = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
+    lib.prefs.selected=""
+    lib.prefs.id=Identity {}
+    if lib.count==1 {
+        for row in lib.rows {
+            if row.selected && !row.dir {
+                lib.prefs.selected=row.name.clone()
+                lib.prefs.id=row.id
+                break
+            }
+        }
+    }
+}
+fn read_saved_library(mut lib: Library, media: str) needs { Win } {
+    if lib.loaded { return }
+    let folder=lib.prefs.folder.clone()
+    if folder=="" { folder=if media!="" {parent_dir(media)} else {app_dir()} }
+    read_folder(mut lib,folder,true)
+}
+
+fn select_row(mut lib: Library, pos: u64, shift: bool, ctrl: bool, cursor_only: bool) {
+    if pos>=lib.visible.len() { return }
+    lib.cursor=pos
+    if !shift { lib.anchor=pos }
+    let lo=std.num.min(pos,lib.anchor)
+    let hi=std.num.max(pos,lib.anchor)
+    if !cursor_only {
+        lib.count=0
+        for j in 0..lib.visible.len() {
+            let i=lib.visible[j]
+            let prior=lib.rows[i].selected
+            let selected = if shift { (lo<=j && j<=hi) || (ctrl && prior) }
+                else if ctrl { prior!=(j==pos) } else { j==pos }
+            lib.rows[i].selected=selected
+            if selected { lib.count+=1 }
+        }
+    }
+    reveal(mut lib)
+}
+fn select_all(mut lib: Library) {
+    for i in lib.visible { lib.rows[i].selected=true }
+    lib.count=lib.visible.len()
+}
+fn page_move(cursor: u64, first: u64, page: u64, n: u64, key: u64) -> u64 {
+    if n==0 { return 0 }
+    let last=std.num.min(first+page-1,n-1)
+    match key {
+        36=>0,35=>n-1,
+        38=>if cursor==0 {0} else {cursor-1},
+        40=>std.num.min(n-1,cursor+1),
+        33=>if cursor>first {first} else if cursor>=page {cursor-page} else {0},
+        34=>if cursor<last {last} else {std.num.min(n-1,cursor+page)},
+        _=>cursor
+    }
+}
+fn selected_pos(lib: Library) -> u64 {
+    if lib.count==1 {
+        for i in 0..lib.visible.len() { if at(lib,i).selected { return i } }
+    }
+    lib.visible.len()
+}
+fn files_only(lib: Library) -> bool {
+    if lib.count==0 { return false }
+    for row in lib.rows { if row.selected && row.dir { return false } }
+    true
+}
+fn size_label(bytes: u64) -> str {
+    if bytes>=1073741824 { return "${bytes/1073741824}.${bytes*10/1073741824%10} GB" }
+    if bytes>=1048576 { return "${bytes/1048576} MB" }
+    if bytes>=1024 { return "${bytes/1024} KB" }
+    "$bytes B"
+}
+fn date_label(time: [u16]) -> str {
+    "${time[0]}/${two(time[1].to_u64())}/${two(time[3].to_u64())}  ${two(time[4].to_u64())}:${two(time[5].to_u64())}"
+}
+fn date_modified(t: u64) -> str needs { Win } {
+    let data: [u16;8] = [0;8]
+    let local: [u64;1] = [0]
+    if Win.local_filetime([t],mut local)==0 || Win.filetime(local,mut data)==0 { return "" }
+    date_label(data)
+}
+
+test "selection follows entries across sort, shift shrinks, ctrl moves, filtering narrows" {
+    let lib=Library { page:2 }
+    for s in ["a","c","d","b"] {
+        lib.rows.push(Entry {name:s.clone(),folded:s.clone(),dir:s=="d",id:Identity {index:2}})
+    }
+    rebuild_library(mut lib,"","")
+    assert at(lib,0).dir && at(lib,1).name=="a"
+    select_row(mut lib,1,false,false,false)
+    select_row(mut lib,3,true,false,false)
+    assert lib.count==3 && lib.top==2
+    select_row(mut lib,2,true,false,false)
+    assert lib.count==2
+    select_row(mut lib,3,false,true,true)
+    assert lib.count==2 && !at(lib,3).selected
+    select_row(mut lib,1,false,true,false)
+    assert lib.count==1 && at(lib,selected_pos(lib)).name=="b" && files_only(lib)
+    sort_library(mut lib,0,true)
+    assert at(lib,0).dir && at(lib,lib.cursor).name=="a" && at(lib,selected_pos(lib)).name=="b"
+    select_all(mut lib)
+    assert !files_only(lib)
+    lib.filter="B"
+    rebuild_library(mut lib,"","")
+    assert lib.visible.len()==1 && at(lib,0).name=="b" && lib.count==1
+    assert page_move(1,0,5,12,34)==4 && page_move(4,0,5,12,34)==9
+    assert page_move(5,5,5,12,33)==0
+}

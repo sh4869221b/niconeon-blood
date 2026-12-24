@@ -3,6 +3,7 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "GetFinalPathNameByHandleW",
         "MessageBoxW",
         "CoCreateInstance",
         "SHCreateItemFromParsingName",

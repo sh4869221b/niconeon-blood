@@ -29,6 +29,7 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn final_path(arg0: u64, @ptr mut arg1: [u16], arg2: u32, arg3: u32) -> u32 = "GetFinalPathNameByHandleW"
     fn message(arg0: u64, @ptr arg1: [u16], @ptr arg2: [u16], arg3: u32) -> i32 = "MessageBoxW"
     fn co_create(arg0: Guid, arg1: u64, arg2: u32, arg3: Guid, @ptr mut arg4: [u64]) -> i32 = "CoCreateInstance"
     fn shell_item(@ptr arg0: [u16], arg1: u64, arg2: Guid, @ptr mut arg3: [u64]) -> i32 = "SHCreateItemFromParsingName"

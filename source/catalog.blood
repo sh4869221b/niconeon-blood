@@ -1,0 +1,146 @@
+namespace player
+
+fn digits(s: str) -> bool {
+    if s.len()==0 { return false }
+    for i in 0..s.len() { if !digit(s.byte(i)) { return false } }
+    true
+}
+fn valid_id(s: str) -> bool {
+    if s.len()<3 || s.len()>22 || !(s.starts_with("sm") || s.starts_with("so") || s.starts_with("nm")) { return false }
+    s.byte(2)!=48 && digits(s[2..s.len()])
+}
+fn video_name(s: str) -> bool {
+    let name = std.text.ascii_lower_str(s)
+    for ext in [".mp4",".m4v",".mov",".mkv",".wmv",".avi",".webm"] {
+        if name.ends_with(ext) { return true }
+    }
+    false
+}
+fn valid_date(s: str) -> bool {
+    if s.len()!=8 || !digits(s) { return false }
+    let y = std.text.parse_u64(s[0..4]) ?? 0
+    let m = std.text.parse_u64(s[4..6]) ?? 0
+    let d = std.text.parse_u64(s[6..8]) ?? 0
+    let lengths: [u64;12] = [31,28,31,30,31,30,31,31,30,31,30,31]
+    if y==0 || m==0 || m>12 || d==0 { return false }
+    if m==2 && d==29 { return y%4==0 && (y%100!=0 || y%400==0) }
+    d<=lengths[m-1]
+}
+fn valid_duration(s: str) -> bool {
+    let t = s.replace("：",":").replace("－","-")
+    let parts = t.split(if t.contains(":") { ":" } else { "-" })
+    if parts.len()>3 { return false }
+    for i in 0..parts.len() {
+        let item = parts[i]
+        if !digits(item) { return false }
+        if parts.len()==3 && i==0 { continue }
+        if item.len()>2 || (std.text.parse_u64(item) ?? 60)>=60 { return false }
+    }
+    true
+}
+
+/// Find the delimiter immediately after the date. U+FF5C in the title
+/// is content. The first three separators and the last are structural.
+/// Never reconstruct a filesystem path from these display-only strings.
+fn split_video(name: str) -> Vec<str> {
+    if !video_name(name) { return [] }
+    let title = stem(name)
+    if title.len()<=8 || !title.is_char_boundary(8) || !valid_date(title[0..8]) { return [] }
+    let rest = title[8..title.len()].trim()
+    for sep in ["｜","|","üb","│","∣","￨","¦"] {
+        if !rest.starts_with(sep) { continue }
+        let fields = title.split(sep)
+        let n = fields.len()
+        if n<5 || (n!=5 && sep!="｜") { return [] }
+        let video = fields[1].trim()
+        let author = fields[2].trim()
+        let text = std.text.join(fields.slice(3,n-1),sep).trim()
+        let time = fields[n-1].trim()
+        if !valid_id(video) || author=="" || text=="" || !valid_duration(time) { return [] }
+        return [fields[0].trim(),video,author,text,time]
+    }
+    []
+}
+fn col_name(i: u64) -> str {
+    match i { 0=>"投稿日",1=>"動画ID",2=>"投稿者名",3=>"動画名",4=>"時間",_=>"ファイル名" }
+}
+fn column_on(mask: u64, i: u64) -> bool { (mask & (1u64 << i)) != 0 }
+fn visible_cols(mask: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..5u64 { if column_on(mask,i) { out.push(i) } }
+    out
+}
+fn resize_columns(mut weights: Vec<u64>, left: u64, right: u64, pos: u64, span: u64) {
+    if weights.len()!=5 || left>=right || right>=5 || span<2 { return }
+    let total = weights[left]+weights[right]
+    let n = std.num.clamp((std.num.min(pos,span)*total+span/2)/span,1u64,total-1)
+    weights[left]=n
+    weights[right]=total-n
+}
+
+fn text_units(c: u32) -> u64 {
+    if c<128 { return 1 }
+    if (c>=0x300 && c<=0x36f) || (c>=0xfe00 && c<=0xfe0f) || c==0x200d { return 0 }
+    2
+}
+fn text_width(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n+=text_units(c) }
+    n
+}
+fn ellipsis(s: str, units: u64) -> str {
+    if text_width(s)<=units { return s.clone() }
+    if units<=2 { return "…" }
+    let budget = units-2
+    let prefix = budget/2
+    for marker in ["Part ","part ","PART ","第"] {
+        let n = s.find(marker) ?? s.len()
+        if n==s.len() { continue }
+        let suffix = text_width(s[n..s.len()])
+        if suffix+2<=budget { prefix=std.num.min(prefix,budget-suffix) }
+    }
+    let a: u64 = 0
+    let used: u64 = 0
+    for c in s.chars() {
+        if used+text_units(c)>prefix { break }
+        used+=text_units(c)
+        a+=if c<128 {1u64} else if c<2048 {2u64} else if c<65536 {3u64} else {4u64}
+    }
+    let b=s.len()
+    while b>a {
+        let pos = s.floor_char_boundary(b-1)
+        let w = text_width(s[pos..b])
+        if used+w>budget { break }
+        used+=w
+        b=pos
+    }
+    let left=s[0..a].clone()
+    let right=s[b..s.len()].clone()
+    "$left…$right"
+}
+
+test "first three and last fullwidth delimiters keep symbols inside Japanese titles" {
+    let name = "20240229｜sm987｜ 星空制作部 ｜雲の旅｜後編｜第12話｜1-04-02.mp4"
+    let columns = split_video(name)
+    assert columns.len()==5 && columns[3]=="雲の旅｜後編｜第12話" && columns[2]=="星空制作部" && columns[4]=="1-04-02"
+    assert basename(name)==name
+    for sep in ["｜","|","üb","│","∣","￨","¦"] {
+        let s=std.text.join(["20260102","so8","投稿者","テスト","1：04：02.M4V"],sep)
+        assert split_video(s).len()==5
+    }
+    assert split_video("20260229｜sm9｜人｜動画｜3-12.mp4").len()==0
+    assert split_video("20261102|sm9|人|動画|分割|3-12.mp4").len()==0
+    assert split_video("20261102｜sm9｜人｜動画｜0-60-0.mp4").len()==0
+    assert split_video("日本語ファイル名.mp4").len()==0
+    assert valid_duration("2-3-4") && !valid_duration("1-04:15")
+}
+
+test "middle elision preserves Japanese suffix, hidden columns keep their weights" {
+    let s=ellipsis("あいうえおかきくけこさしすせそ Part 12",15)
+    assert s.ends_with("Part 12") && s.starts_with("あ") && text_width(s)<=15
+    assert ellipsis("日本語の長い長い長い動画名 第12話",14).ends_with("第12話")
+    let p = PanelPrefs {}
+    assert visible_cols(p.columns).len()==3
+    resize_columns(mut p.weights,0,3,3,4)
+    assert p.weights[0]==120 && p.weights[3]==40 && p.weights[2]==60
+}
