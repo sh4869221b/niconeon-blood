@@ -42,7 +42,7 @@ fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
-    log("event=$event elapsed_ms=$elapsed speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.cues.len()} visible_max=${p.stats.visible_max}")
+    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.cues.len()} visible_max=${p.stats.visible_max}")
 }
 
 fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
@@ -251,7 +251,7 @@ fn play(hwnd: u64, path: str, mut g: Graphics) -> Event needs { Win, Callbacks, 
         if !p.t.paused && !p.t.ended {
             tick(mut p)
             if !frame(mut p.v,mut g,p.t.media) { return Event {} }
-            if p.v.eof && p.v.pending == 0 && !p.t.by_audio && (p.t.length == 0 || p.t.media >= p.t.length) {
+            if reached_end(p.t,p.v.eof,p.v.pending!=0) {
                 p.t.ended = true
                 update_title(p)
             }

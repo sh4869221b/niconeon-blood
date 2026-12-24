@@ -53,7 +53,9 @@ def check(path, expect_end, expect_switch):
         if event == 'tick' and active:
             ticks += 1
             require(n['media_ms'] == n['comment_ms'], 'comment clock')
-            require(n['media_ms'] == n['audio_ms'], 'audio clock (use aligned test tracks)')
+            end = n.get('length_ms', 0)
+            expected = min(n['audio_ms'], end) if end else n['audio_ms']
+            require(n['media_ms'] == expected, 'audio clock (use aligned test tracks)')
             max_lag = max(max_lag,abs(n['media_ms']-n['video_ms']))
         if event in ('speed','seek'):
             require(active and n['played'] == 0 and n['queued'] > 0, 'new voice not primed')

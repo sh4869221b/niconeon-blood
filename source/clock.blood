@@ -60,3 +60,21 @@ test "silent clock continuity speed pause resume seek and audio handoff" {
     assert seek_target(t.media,0,true) == SECOND*9
     assert seek_target(t.media,SECOND*6,true) == SECOND*6-SECOND/10
 }
+
+/// A decoded last PTS can lie just past the container duration. The clock
+/// cannot advance beyond the duration to release such a pending sample.
+/// Always drain the audible queue, even in the presence of AAC padding.
+fn reached_end(t: Timeline, eof: bool, pending: bool) -> bool {
+    if t.by_audio { return false }
+    if t.length > 0 { return t.media>=t.length }
+    eof && !pending
+}
+test "end is reachable with a future sample, but only after audio drains" {
+    let t = Timeline { length: SECOND, media: SECOND, by_audio:true }
+    assert !reached_end(t,false,true)
+    t.by_audio = false
+    assert reached_end(t,false,true)
+    t.length = 0
+    assert !reached_end(t,true,true)
+    assert reached_end(t,true,false)
+}
