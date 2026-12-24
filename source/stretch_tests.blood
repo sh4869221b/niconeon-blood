@@ -28,7 +28,7 @@ test "same join on both channels and no bias on equal samples" {
 }
 
 test "short final hop rounds output up and caps the source clock" {
-    let a = Audio { rate: 48000, align: 4, fmt: shape(48000,4,2), speed: 2 }
+    let a = Audio { rate: 48000, align: 4, fmt: shape(48000,4,2), speed: 200 }
     a.raw = Vec.filled<u8>(11*4,0)
     a.decoded = 11
     assert next_take(a) == 0
@@ -44,7 +44,7 @@ test "short final hop rounds output up and caps the source clock" {
 }
 
 test "unplayed PCM is retained across speed changes and discarded on seek" {
-    let a = Audio { rate: 48000, align: 2, speed: 2, fmt: shape(48000,2,2) }
+    let a = Audio { rate: 48000, align: 2, speed: 200, fmt: shape(48000,2,2) }
     a.base = SECOND
     a.first = 8
     a.decoded = 18
@@ -60,7 +60,7 @@ test "unplayed PCM is retained across speed changes and discarded on seek" {
     assert a.raw.len() == 12 && a.raw[0] == 8 && a.raw[11] == 19
     assert a.decoded == 6 && a.rendered == 0 && a.submitted == 0 && a.played == 0
     assert a.stretch.tail.len() == 0 && a.eof
-    a.speed = 1
+    a.speed = 100
     let n = next_take(a)
     render_pcm(mut a,n)
     assert a.submitted == 6
@@ -73,11 +73,35 @@ test "clock and accounting across sample rates without rounded block drift" {
     for rate in [8000u64,11025u64,44100u64,48000u64,96000u64,192000u64] {
         let fmt = shape(rate,4,2)
         assert fmt.hop > fmt.radius && fmt.step >= 1
-        let a = Audio { rate, fmt, align: 4, speed: 2, base: SECOND*3 }
+        let a = Audio { rate, fmt, align: 4, speed: 200, base: SECOND*3 }
         a.played = rate*3600
         a.rendered = a.played*2
         assert audio_time(a) == SECOND*7203
-        a.speed = 1
+        a.speed = 100
         assert audio_time(a) == SECOND*3603
     }
+}
+
+test "non-integer speed at 11025 Hz carries rounding across packet boundaries" {
+    for speed in [50u64,51u64,75u64,100u64,115u64,125u64,150u64,175u64,199u64,200u64] {
+        let a = Audio { rate: 11025, align: 1, fmt: shape(11025,1,1), speed }
+        a.decoded = 1181
+        a.raw = Vec.filled<u8>(a.decoded,128)
+        a.eof = true
+        while !source_done(a) {
+            let n = next_take(a)
+            assert n > 0
+            render_pcm(mut a,n)
+            a.played = a.submitted
+            assert consumed(a) == a.rendered
+            for b in a.stretch.out { assert b == 128 }
+        }
+        assert a.submitted == (a.decoded*100+speed-1)/speed
+    }
+}
+test "one-frame clip can be stretched safely" {
+    let a = Audio { rate: 48000, align: 2, fmt: shape(48000,2,2), speed: 50, raw: [12,34], decoded: 1, eof: true }
+    render_pcm(mut a,1)
+    assert a.submitted == 2
+    assert a.stretch.out[2] == 12
 }

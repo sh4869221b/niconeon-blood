@@ -161,3 +161,24 @@ fn synthesize_hop(pcm: [u8], center: u64, take: u64, fmt: PcmShape, mut w: Stret
         w.tail.push_bytes(pcm[end..next])
     }
 }
+
+/// Keep rate error below one input sample across successive hops. Even
+/// when fewer than 20 ms remain at the end, produce the exact output
+/// length. At slow rates the last window may reuse the end of the input.
+fn variable_hop(pcm: [u8], center: u64, frames: u64, fmt: PcmShape, mut w: Stretch) {
+    let count = pcm.len()/fmt.stride
+    let length = std.num.min(count,frames)
+    let nominal = std.num.min(center,count-length)
+    let at = find_join(pcm,nominal,length,fmt,mut w)
+    let end = (at+length)*fmt.stride
+    w.out.clear()
+    w.out.push_bytes(pcm[at*fmt.stride..end])
+    while w.out.len() < frames*fmt.stride {
+        let bytes = std.num.min(length*fmt.stride,frames*fmt.stride-w.out.len())
+        w.out.push_bytes(pcm[end-bytes..end])
+    }
+    if w.tail.len() > 0 { crossfade(mut w.out,w.tail,fmt,frames) }
+    w.tail.clear()
+    let next = end+(fmt.hop-fmt.radius)*fmt.stride
+    if next <= pcm.len() { w.tail.push_bytes(pcm[end..next]) }
+}

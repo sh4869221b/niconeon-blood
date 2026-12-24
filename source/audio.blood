@@ -12,7 +12,9 @@ struct Audio {
     align: u64 = 0
     voice: u64 = 0
     fmt: PcmShape = PcmShape {}
-    speed: u64 = 1
+    speed: u64 = 100
+    volume: u64 = 50
+    muted: bool = false
     // Source PCM retained until audible consumption. first, decoded and
     // rendered are input frames, submitted and played are output frames.
     raw: Vec<u8> = []
@@ -74,6 +76,7 @@ fn open_voice(mut a: Audio, time: u64, speed: u64) -> bool needs { Win, Com, std
     let p: [u64;1] = [0]
     if failed(Com.voice(slot(a.engine,5),a.engine,mut p,a.wave,0,1.0,0,0,0),"source-voice") { return false }
     a.voice = p[0]
+    if !apply_volume(a) { return false }
     a.base = time
     a.speed = speed
     a.epochs += 1
@@ -108,7 +111,7 @@ fn audio_init(mut a: Audio, path: str, speed: u64) -> bool needs { Win, Com, std
 fn frames_at(t: u64, rate: u64) -> u64 { (t*rate + SECOND/2)/SECOND }
 fn ticks_at(frames: u64, rate: u64) -> u64 { frames*SECOND/rate }
 fn consumed(a: Audio) -> u64 {
-    let n = a.played*a.speed
+    let n = a.played*a.speed/100
     if n > a.rendered { return a.rendered }
     n
 }
@@ -194,16 +197,22 @@ fn decode_pcm(mut a: Audio, sample: Sample) -> bool needs { Win, Com, std.Unsafe
 
 /// The final partial hop is held until EOS, independent of MF packet sizes.
 fn next_take(a: Audio) -> u64 {
-    let full = a.fmt.hop*a.speed
+    let full = ((a.submitted+a.fmt.hop)*a.speed)/100-a.rendered
     let available = a.decoded-a.rendered
-    if available >= full { return full }
+    // A slow or fractional hop may overlap the *next* packet. Preserve
+    // enough lookahead for the search radius and the next overlap.
+    if available >= full && (a.speed == 100 || available >= a.fmt.hop*2 || a.eof) { return full }
     if a.eof { return available }
     0
 }
 fn render_pcm(mut a: Audio, take: u64) {
     let start = a.rendered-a.first
-    if a.speed == 2 {
+    if a.speed == 200 {
         synthesize_hop(a.raw,start,take,a.fmt,mut a.stretch)
+    } else if a.speed != 100 {
+        let end = a.rendered+take
+        let output = if a.eof && end == a.decoded { (end*100+a.speed-1)/a.speed-a.submitted } else { a.fmt.hop }
+        variable_hop(a.raw,start,output,a.fmt,mut a.stretch)
     } else {
         a.stretch.out.clear()
         a.stretch.out.push_bytes(a.raw[start*a.align..(start+take)*a.align])
@@ -311,4 +320,10 @@ fn prime_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
     }
     log("error=audio-preroll")
     false
+}
+
+fn apply_volume(a: Audio) -> bool needs { Com, std.Unsafe } {
+    if a.voice == 0 { return true }
+    let gain: f32 = if a.muted { 0.0 } else { a.volume.to_f32()/100.0 }
+    Com.volume(slot(a.voice,12),a.voice,gain,0) >= 0
 }

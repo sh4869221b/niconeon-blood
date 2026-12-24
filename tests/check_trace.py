@@ -31,9 +31,9 @@ def check(path, expect_end, expect_switch):
         require(0 <= n['played'] <= n['submitted_out'], 'output count')
         require(0 <= n['input_used'] <= n['rendered_in'] <= n['pcm_in'], 'source count')
         if active or event == 'end':
-            speed = n['speed']
-            require(n['submitted_out'] == (n['rendered_in']+speed-1)//speed, 'ratio')
-            require(n['input_used'] == min(n['played']*speed,n['rendered_in']), 'played frames')
+            pct = n.get('rate_pct', n.get('speed', 1) * 100)
+            require(abs(n['submitted_out']*pct - n['rendered_in']*100) < max(100, pct), 'ratio')
+            require(n['input_used'] == min(n['played']*pct//100,n['rendered_in']), 'played frames')
             pos = n['base_ms'] + n['input_used']*1000//rate
             require(0 <= n['audio_ms']-pos <= 1, 'clock conversion')
         is_seek = n['epoch'] != epoch and n['epoch'] in seek_epochs
@@ -67,7 +67,7 @@ def check(path, expect_end, expect_switch):
                     and n['queued'] == 0, 'incomplete drain')
             if ends == 1 and switches == 0 and seeks == 0:
                 ratio = n['media_ms']/n['elapsed_ms']
-                require(abs(ratio / n['speed'] - 1) <= 0.03, 'end-to-end speed')
+                require(abs(ratio / (pct / 100) - 1) <= 0.03, 'end-to-end speed')
                 print(f'{path.name} first end: {ratio:.4f}x, {n["pcm_in"]} in, {n["played"]} out')
         if event == 'close':
             closes += 1

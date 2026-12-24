@@ -27,7 +27,7 @@ struct Playback {
 fn update_title(p: Playback) needs { Win } {
     let sound = if p.audio_ok { "音声" } else { "音声なし" }
     let mode = if p.t.ended { "終了" } else if p.t.paused { "停止" } else { "再生" }
-    title(p.hw,"$mode ${p.t.speed}x  $sound  ${p.t.media/SECOND}s  コメント ${p.overlay.cues.len()}")
+    title(p.hw,"$mode ${speed_text(p.t.speed)}x  $sound  ${p.t.media/SECOND}s  コメント ${p.overlay.cues.len()}")
 }
 
 fn p95(stats: Stats) -> u64 {
@@ -42,7 +42,7 @@ fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
-    log("event=$event elapsed_ms=$elapsed speed=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.cues.len()} visible_max=${p.stats.visible_max}")
+    log("event=$event elapsed_ms=$elapsed speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.cues.len()} visible_max=${p.stats.visible_max}")
 }
 
 fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
@@ -204,7 +204,7 @@ fn play(hwnd: u64, path: str, mut g: Graphics) -> Event needs { Win, Callbacks, 
     title(hwnd,"読み込み中")
     if !init_video(mut p.v,mut g,path) { return Event {} }
     p.t.length = duration(p.v.reader)
-    if env("BLOOD_POC_SPEED") == "2" { p.t.speed = 2 }
+    if env("BLOOD_POC_SPEED") == "2" { p.t.speed = 200 }
     let timeout = std.text.parse_u64(env("BLOOD_POC_SECONDS")) ?? 0u64
     p.stats.trace = env("BLOOD_TRACE") == "1"
     if !present(g,mut p.overlay,0) { return Event {} }
@@ -239,8 +239,8 @@ fn play(hwnd: u64, path: str, mut g: Graphics) -> Event needs { Win, Callbacks, 
                 pause(mut p,paused)
             }
         }
-        if ev.action == NORMAL { change_rate(mut p,1) }
-        if ev.action == DOUBLE { change_rate(mut p,2) }
+        if ev.action == NORMAL { change_rate(mut p,100) }
+        if ev.action == DOUBLE { change_rate(mut p,200) }
         if ev.action == BACK || ev.action == FORWARD {
             let target = seek_target(p.t.media,p.t.length,ev.action == FORWARD)
             if !seek(mut p,mut g,target) { return Event {} }

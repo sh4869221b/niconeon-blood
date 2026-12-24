@@ -3,7 +3,7 @@ namespace player
 /// Media Foundation units, 100 ns. The voice counts output frames. The player maps
 /// them to source frames at the current speed. Wall time is used only without audio or after audio EOF.
 struct Timeline {
-    speed: u64 = 1
+    speed: u64 = 100
     anchor: u64 = 0
     anchor_ns: u64 = 0
     media: u64 = 0
@@ -23,7 +23,7 @@ fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
     if t.by_audio {
         t.media = sample_time
     } else {
-        t.media = t.anchor + ((wall-t.anchor_ns)/100)*t.speed
+        t.media = t.anchor + ((wall-t.anchor_ns)/100)*t.speed/100
     }
     if t.length > 0 && t.media > t.length { t.media = t.length }
 }
@@ -46,7 +46,7 @@ test "silent clock continuity speed pause resume seek and audio handoff" {
     advance(mut t,1000000100,0)
     assert t.media == SECOND
     anchor(mut t,SECOND,1000000100)
-    t.speed = 2
+    t.speed = 200
     advance(mut t,2000000100,0)
     assert t.media == SECOND*3
     t.paused = true

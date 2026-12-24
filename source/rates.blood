@@ -1,0 +1,38 @@
+namespace player
+
+fn two(n: u64) -> str {
+    if n < 10 { return "0$n" }
+    "$n"
+}
+fn speed_text(pct: u64) -> str {
+    if pct%100 == 0 { return "${pct/100}" }
+    if pct%10 == 0 { return "${pct/100}.${pct%100/10}" }
+    "${pct/100}.${two(pct%100)}"
+}
+fn rate_percent(text: str) -> u64 {
+    let parts = text.trim().split(".")
+    if parts.len() > 2 || parts[0].len() > 1 { return 0 }
+    let n: u64 = 0
+    if parts[0] != "" { n = std.text.parse_u64(parts[0]) ?? 9 }
+    n *= 100
+    if parts.len() == 2 {
+        if parts[1].len() < 1 || parts[1].len() > 2 { return 0 }
+        let value = std.text.parse_u64(parts[1]) ?? 999
+        n += if parts[1].len() == 1 { value*10 } else { value }
+    }
+    if n < 50 || n > 200 { return 0 }
+    n
+}
+fn nearest_normal(values: [u64]) -> u64 {
+    let best = values[0]
+    for v in values {
+        if distance(v,100) < distance(best,100) { best = v }
+    }
+    best
+}
+test "percent presets avoid float rounding and select slower ties" {
+    for n in 50..201u64 { assert rate_percent(speed_text(n)) == n }
+    for raw in ["0.49","1.","1.000","2.01","", "0.5.1", "-1"] { assert rate_percent(raw)==0 }
+    assert rate_percent(".5")==50
+    assert nearest_normal([75u64,125u64,200u64])==75
+}
