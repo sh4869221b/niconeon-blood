@@ -131,12 +131,18 @@ fn label(mut s:Screen,r:Rect,text:str,size:f32,color:u32) needs { Com,std.Unsafe
 }
 fn fit_label(mut s:Screen,r:Rect,text:str,size:f32,color:u32,bold:bool) needs { Com,std.Unsafe } {
     if r.w<=0.0 { return }
-    let units=(r.w*1.92/size).to_u64()
-    let value=ellipsis(text,units)
-    for i in 0..6u64 {
-        if text_glyph(mut s,value,size,bold).w<=r.w || units<=3 { break }
-        units-=1
-        value=ellipsis(text,units)
+    if text_glyph(mut s,text,size,bold).w<=r.w {
+        draw_text(mut s,r,text,size,color,0,bold)
+        return
+    }
+    let lo=2u64
+    let hi=text_width(text)
+    let value="…"
+    while lo<hi {
+        let mid=(lo+hi+1)/2
+        let shorter=ellipsis(text,mid)
+        if text_glyph(mut s,shorter,size,bold).w<=r.w {lo=mid;value=shorter}
+        else {hi=mid-1}
     }
     draw_text(mut s,r,value,size,color,0,bold)
 }
@@ -221,11 +227,31 @@ fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
     }
     if text=="" { return }
     let t=s.palette
-    let width=minf(s.width-12.0,text_glyph(mut s,text,13.0,false).w+22.0)
-    let r=rect(boundf(s.x+10.0,6.0,s.width-width-6.0),if s.y+60.0<s.height {s.y+21.0} else {s.y-42.0},width,32.0)
+    let width=minf(minf(s.width-12.0,680.0),text_glyph(mut s,text,13.0,false).w+22.0)
+    let lines:Vec<str>=[]
+    let first:u64=0
+    let room=boundf((s.height-48.0)/20.0,1.0,16.0).to_u64()
+    while first<text.len() && lines.len()<room {
+        let n=text.len()-first
+        let end=first+std.num.min(n,600u64)
+        end=text.floor_char_boundary(end)
+        while end>first && text_glyph(mut s,text[first..end],13.0,false).w>width-16.0 {
+            let size=text_glyph(mut s,text[first..end],13.0,false).w
+            let len=std.num.min(end-first-1,((end-first).to_f32()*(width-16.0)/size).to_u64())
+            end=text.floor_char_boundary(first+len)
+        }
+        if end<=first {break}
+        lines.push(text[first..end].clone())
+        first=end
+    }
+    let height=lines.len().to_f32()*20.0+12.0
+    let y=if s.y+height+26.0<s.height {s.y+21.0} else {maxf(4.0,s.y-height-9.0)}
+    let r=rect(boundf(s.x+10.0,6.0,s.width-width-6.0),y,width,height)
     pill(s.paint,r,6.0,t.bar)
     outline(s.paint,r,6.0,1.0,t.line)
-    fit_label(mut s,inset(r,7.0),text,13.0,t.text,false)
+    for j in 0..lines.len() {
+        label(mut s,rect(r.x+8.0,r.y+6.0+j.to_f32()*20.0,width-16.0,20.0),lines[j],13.0,t.text)
+    }
 }
 
 test "hit order, edge boundaries and cyclic tab navigation" {

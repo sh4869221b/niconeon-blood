@@ -1,0 +1,238 @@
+namespace player
+
+/// A candidate owns a separate reader and first decoded sample. No pointer
+/// into a Blood vector lives in the worker block. The window thread alone
+/// uploads pixels, manages D2D objects and publishes the active session.
+@derive(Copy)
+struct OpenPacket {
+    manager:u64=0
+    path:u64=0
+    stop:u64=0
+    pin:u64=0
+    reader:u64=0
+    first:u64=0
+    pts:u64=0
+    eof:bool=false
+    audio:u64=0
+    length:u64=0
+    id:Identity=Identity {}
+}
+struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false, since:u64=0 }
+fn drop_packet(q:OpenPacket) needs { Win,Com,std.Unsafe } {
+    release(q.first)
+    release(q.reader)
+    release(q.audio)
+    if q.pin!=0 && q.pin!=BAD_HANDLE { let _=Win.shut(q.pin) }
+}
+fn read_first(mut q:OpenPacket,path:str) -> bool needs { Win,Com,std.Unsafe } {
+    q.pin=Win.create_file(wide(path),0x80000000,1,0,3,0x00200000,0)
+    if q.pin==BAD_HANDLE { return false }
+    let info:[u32;13]=[0;13]
+    if Win.file_info(q.pin,mut info)==0 || (info[0] & (REPARSE|DIRECTORY))!=0 || pair(info[9],info[8])==0 { return false }
+    q.id=identity(info)
+    q.reader=reader_for(path,q.manager,VIDEO)
+    if q.reader==0 { return false }
+    for i in 0..64u64 {
+        if Win.wait(q.stop,0)!=258 { return false }
+        let sample=read_sample(q.reader,VIDEO)
+        if sample.error { return false }
+        if sample.ptr!=0 {
+            q.first=sample.ptr
+            q.pts=sample.pts
+            q.eof=sample.end
+            break
+        }
+        if sample.end { return false }
+    }
+    if q.first==0 || Win.wait(q.stop,0)!=258 { return false }
+    q.length=duration(q.reader)
+    q.audio=reader_for(path,0,AUDIO)
+    true
+}
+@c_fn("bn_open")
+pub fn open_worker(block:u64) -> u32 {
+    provide { std.Unsafe } { provide { Win,Com } {
+        if Win.co(0,0)<0 { return 1u32 }
+        defer { Win.unco() }
+        let ptr=std.ffi.MutPtr.from_raw<OpenPacket>(block)
+        let q=ptr.read()
+        let path=from_wide(q.path)
+        if !read_first(mut q,path) {
+            drop_packet(q)
+            return 1u32
+        }
+        ptr.write(q)
+        0u32
+    }}
+}
+fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win,Callbacks,std.Unsafe } {
+    let name=wide(path)
+    let offset=std.mem.size_of<OpenPacket>()
+    let block=Win.alloc(64,offset+name.len()*2)
+    if block==0 { return Opening {} }
+    let cancel=Win.create_event(0,1,0,0)
+    if cancel==0 { let _=Win.free(block); return Opening {} }
+    let packet=OpenPacket {manager,path:block+offset,stop:cancel}
+    let ptr=std.ffi.MutPtr.from_raw<OpenPacket>(block)
+    ptr.write(packet)
+    Win.copy_wide(packet.path,name,name.len()*2)
+    let thread=Win.thread(0,0,Callbacks.open_fn().raw(),block,0,0)
+    if thread==0 { let _=Win.free(block); let _=Win.shut(cancel); return Opening {} }
+    Opening {task:Job {thread,cancel,block},generation,gpu:manager!=0,since:Win.ticks()}
+}
+fn finish_open(mut pending:Opening) -> OpenPacket needs { Win,std.Unsafe } {
+    let job=pending.task
+    if job.thread==0 { return OpenPacket {} }
+    let _=Win.signal(job.cancel)
+    if Win.wait(job.thread,0xffffffff)!=0 { return OpenPacket {} }
+    let _=Win.shut(job.thread)
+    let _=Win.shut(job.cancel)
+    let packet=std.ffi.Ptr.from_raw<OpenPacket>(job.block).read()
+    let _=Win.free(job.block)
+    pending=Opening {}
+    packet
+}
+
+fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
+    if p.stats.started!=0 {report(p,"close")}
+    close_audio(mut p.a)
+    release(p.v.pending)
+    release(p.v.reader)
+    clear_overlay(mut p.overlay)
+    if p.pin!=0 { let _=Win.shut(p.pin) }
+    p=Playback {}
+}
+fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
+    release_processor(mut g)
+    release(g.picture)
+    release(g.video)
+    g.picture=0
+    g.video=0
+    g.shared=false
+}
+fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
+    dest.dev=src.dev
+    dest.ctx=src.ctx
+    dest.rt=src.rt
+    dest.vc=src.vc
+    dest.vd=src.vd
+    let td:[u32;11]=[1280,720,1,1,87,1,0,0,40,0,0]
+    let ptr:[u64;1]=[0]
+    if Com.texture(slot(src.dev,5),src.dev,td,0,mut ptr)<0 {return false}
+    dest.video=ptr[0]
+    let _=share_picture(mut dest)
+    v.cpu.enabled=!gpu
+    if !format_video(v.reader,mut dest,mut v.cpu) {return false}
+    if gpu { return dest.shared && upload(dest,sample) }
+    if !software_frame(mut v.cpu,dest,sample) {return false}
+    dest.shared || standalone_bitmap(mut dest,v.cpu.bgra)
+}
+fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe } {
+    release_picture(mut dest)
+    dest.video=src.video
+    dest.shared=src.shared
+    dest.picture=src.picture
+    dest.output=src.output
+    dest.processor=src.processor
+    dest.enumerator=src.enumerator
+    dest.width=src.width
+    dest.height=src.height
+}
+
+fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
+    if q.first==0 { drop_packet(q); return false }
+    defer { release(q.first) }
+    let next=Playback {hw:app.s.hwnd,pin:q.pin}
+    next.v.reader=q.reader
+    next.a.reader=q.audio
+    let temporary=Graphics {}
+    if !stage_picture(app.g,mut temporary,mut next.v,q.first,gpu) {
+        release_session(mut next)
+        release_picture(mut temporary)
+        return false
+    }
+    next.t.length=q.length
+    next.t.speed=app.m.config.speed
+    next.v.ready=true
+    next.v.eof=q.eof
+    next.v.pts=q.pts
+    next.v.decoded=1
+    next.v.uploaded=1
+    next.a.volume=app.m.config.volume
+    next.a.muted=app.m.config.muted
+    if q.audio!=0 && audio_init(mut next.a,app.m.pending,next.t.speed) && prime_audio(mut next.a) && next.a.count>0 {
+        next.audio_ok=true
+        next.t.by_audio=true
+    } else { close_audio(mut next.a) }
+    // A sent WM_DROPFILES may have arrived during a slow decoder call.
+    if Win.user_get(app.s.hwnd,-21)!=0 {
+        release_session(mut next)
+        release_picture(mut temporary)
+        return false
+    }
+    release_session(mut app.p)
+    publish_picture(mut app.g,temporary)
+    app.p=move next
+    app.m.active_id=q.id
+    log(if gpu {"video=GPU"} else {"video=CPU"})
+    true
+}
+
+fn cancel_open(mut app:App) needs { Win } {
+    app.restart_at=0
+    app.m.generation+=1
+    app.m.pending=""
+    if app.opening.task.thread!=0 { let _=Win.signal(app.opening.task.cancel) }
+}
+fn request_media(mut app:App,raw:str) needs { Win } {
+    cancel_open(mut app)
+    app.s.dirty=true
+    let path=absolute(raw)
+    if path=="" || !video_name(path) || !normal_dir(parent_dir(path),false) {
+        tell(mut app.m,"対応するローカル動画を選んでください",true)
+        return
+    }
+    app.m.pending=path
+    app.m.notice=""
+    app.m.problem=false
+    app.m.prepared=0
+}
+fn current_generation(active:u64,candidate:u64,pending:str) -> bool {
+    active==candidate && pending!=""
+}
+fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+    if app.opening.task.thread!=0 {
+        if Win.wait(app.opening.task.thread,0)!=0 {
+            if Win.ticks()-app.opening.since>30000 && app.m.generation==app.opening.generation {
+                cancel_open(mut app)
+                tell(mut app.m,"動画の準備がタイムアウトしました",true)
+                app.s.dirty=true
+            }
+            return
+        }
+        let current=current_generation(app.m.generation,app.opening.generation,app.m.pending)
+        let hardware=app.opening.gpu
+        let packet=finish_open(mut app.opening)
+        if !current { drop_packet(packet) }
+        else if stage_session(mut app,packet,hardware) { opened(mut app); return }
+        else if !hardware {
+            tell(mut app.m,"この動画を開けません。形式またはファイルを確認してください",true)
+            app.m.pending=""
+            app.s.dirty=true
+        } else { app.m.prepared=1 }
+    }
+    if app.m.pending!="" {
+        let manager=if app.m.prepared==0 && app.g.vd!=0 && app.g.vc!=0 && env("BLOOD_SOFTWARE")!="1" {app.g.manager} else {0u64}
+        app.opening=prepare_open(app.m.pending,manager,app.m.generation)
+        if app.opening.task.thread==0 {
+            app.m.pending=""
+            tell(mut app.m,"再生準備を開始できませんでした",true)
+            app.s.dirty=true
+        }
+    }
+}
+test "only the newest still-pending generation is eligible for commit" {
+    assert current_generation(9,9,"latest")
+    assert !current_generation(9,8,"latest")
+    assert !current_generation(9,9,"")
+}

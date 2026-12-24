@@ -64,10 +64,13 @@ fn panel_valid(p: PanelPrefs) -> bool {
     for w in p.weights { if w<1 || w>100000 { return false } }
     true
 }
+fn document_version(raw:str) -> u64 fails {std.json.Bad} {
+    std.json.Cursor.new(raw).field("version")?.as_u64()?
+}
 fn load_settings(mut doc: Document) -> Settings {
     if doc.raw!="" {
         let s: Settings = std.json.decode(doc.raw) ?? Settings { version:0 }
-        if settings_valid(s) { return s }
+        if (document_version(doc.raw) ?? 0)==1 && settings_valid(s) { return s }
         doc.writable = false
     }
     Settings {}
@@ -75,7 +78,7 @@ fn load_settings(mut doc: Document) -> Settings {
 fn load_panel(mut doc: Document) -> PanelPrefs {
     if doc.raw!="" {
         let p: PanelPrefs = std.json.decode(doc.raw) ?? PanelPrefs {version:0}
-        if panel_valid(p) { return p }
+        if (document_version(doc.raw) ?? 0)==1 && panel_valid(p) { return p }
         doc.writable = false
     }
     PanelPrefs {}
@@ -107,7 +110,7 @@ test "settings reject unsafe combinations, duplicate fields and unknown formats"
     s.auto_full=true
     s.close_start=true
     assert !settings_valid(s)
-    for bad in [r#"{"version":2}"#, r#"{"version":1,"unknown":false}"#, r#"{"version":1,"version":1}"#,"{"] {
+    for bad in ["{}",r#"{"version":2}"#, r#"{"version":1,"unknown":false}"#, r#"{"version":1,"version":1}"#,"{"] {
         d.raw=bad.clone()
         d.writable=true
         let _ = load_settings(mut d)

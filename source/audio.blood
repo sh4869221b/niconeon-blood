@@ -83,7 +83,7 @@ fn open_voice(mut a: Audio, time: u64, speed: u64) -> bool needs { Win, Com, std
     true
 }
 fn audio_init(mut a: Audio, path: str, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
-    a.reader = reader_for(path,0,AUDIO)
+    if a.reader==0 { a.reader = reader_for(path,0,AUDIO) }
     if a.reader == 0 { log("audio=no-readable-track"); return false }
     let p: [u64;1] = [0]
     if Com.out_index(slot(a.reader,6),a.reader,AUDIO,mut p) < 0 { return false }

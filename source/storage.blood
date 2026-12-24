@@ -164,10 +164,19 @@ fn open_doc(path: str, limit: u64) -> Document needs { Win } {
     Document { path:path.clone(), raw, writable:ok, limit }
 }
 
+/// Acquire a new, exclusively opened temporary sibling. A competing
+/// writer or an existing path (including a junction) fails closed.
+fn writer_lock(path:str) -> u64 needs {Win} {
+    if !local_absolute(path) || !normal_dir(parent_dir(path),false) {return BAD_HANDLE}
+    Win.create_file(wide("$path.lock"),0x40010000,0,0,1,0x04200100,0)
+}
 /// Save only if the document is still the one this process loaded.
 fn save_doc(mut doc: Document, value: str) -> bool needs { Win } {
     if !doc.writable || value.len()==0 || value.len()>doc.limit { return false }
     if value==doc.raw { return true }
+    let lock=writer_lock(doc.path)
+    if lock==BAD_HANDLE {return false}
+    defer {let _=Win.shut(lock)}
     let current = open_doc(doc.path,doc.limit)
     if !current.writable || current.raw!=doc.raw { return false }
     if !atomic_write(doc.path,value,doc.raw!="") { return false }
@@ -212,6 +221,11 @@ fn launch() -> Launch needs { Win, std.Unsafe } {
     else if std.text.ascii_lower_str(q.profile)==std.text.ascii_lower_str(root) { q.invalid=true; return q }
     q.profile = join_path(q.profile,"NiconeonBlood")
     if !normal_dir(q.profile,true) { q.invalid=true; return q }
+    if q.explicit {
+        let lock=writer_lock(join_path(q.profile,".probe-${Win.proc_id()}"))
+        if lock==BAD_HANDLE {q.invalid=true;return q}
+        let _=Win.shut(lock)
+    }
     if q.media == "" { q.media=env("BLOOD_POC_VIDEO") }
     q
 }

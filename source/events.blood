@@ -1,0 +1,199 @@
+namespace player
+
+const SELECT_ALL:u64=440
+const NAV_LIST:u64=441
+const TAB_NEXT:u64=442
+const SHOW_MENU:u64=443
+const VOLUME_MORE:u64=444
+const VOLUME_LESS:u64=445
+const SEEK_MORE:u64=446
+const SEEK_LESS:u64=447
+const FINISH:u64=448
+const SPLIT_MORE:u64=449
+const SPLIT_LESS:u64=450
+fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
+    if focus==SEARCH {return 0}
+    if key==9 && !ctrl {return TAB_NEXT}
+    if !ctrl && !repeat && ((key==121 && shift) || (key==93 && !shift)) {return SHOW_MENU}
+    if ctrl && !repeat && !shift {
+        if key==79 {return OPEN}
+        if key==66 {return PANEL}
+        if key==70 {return SEARCH}
+        if key==76 {return COMMENT_LIST}
+        if key==188 {return SETTINGS}
+        if key==90 {return UNDO_NG}
+    }
+    if !ctrl && !shift && !repeat {
+        if key==122 {return FULLSCREEN}
+        if key==112 {return SHORTCUTS}
+        if key==27 {return CANCEL}
+    }
+    if focus==LIBRARY || focus==FOLDER_ENTER {
+        if key==33 || key==34 || key==35 || key==36 || key==38 || key==40 {return NAV_LIST}
+        if repeat {return 0}
+        if key==65 && ctrl && !shift {return SELECT_ALL}
+        if key==46 && !ctrl {return if shift {PERMANENT} else {RECYCLE}}
+        if !ctrl && !shift {
+            if key==13 || (key==32 && focus==FOLDER_ENTER) {return if focus==FOLDER_ENTER {FOLDER_ENTER} else {PLAY_ROW}}
+            if key==116 {return REFRESH}
+            if key==8 {return PARENT}
+        }
+        return 0
+    }
+    if ctrl {return key_action(key,true,shift,repeat)}
+    if shift {return if key==83 && !repeat {STOP} else {0u64}}
+    if focus==VOLUME {
+        if key==37 || key==40 {return VOLUME_LESS}
+        if key==38 || key==39 {return VOLUME_MORE}
+    }
+    if focus==SPLIT && (key==37 || key==39) {return if key==37 {SPLIT_LESS} else {SPLIT_MORE}}
+    if focus==SEEK {
+        if key==33 {return SEEK_MORE}
+        if key==34 {return SEEK_LESS}
+        if key==35 {return FINISH}
+    }
+    if !repeat && (key==13 || key==32) && focus!=0 && focus!=SEEK && focus!=VOLUME && focus!=SPLIT {return focus}
+    if key==37 || key==39 {return if key==37 {BACK} else {FORWARD}}
+    if key==38 || key==40 {return if key==38 {VOLUME_MORE} else {VOLUME_LESS}}
+    if !repeat {
+        if key==36 {return START}
+        if key==77 {return MUTE}
+        if key==67 {return TOGGLE_COMMENTS}
+    }
+    key_action(key,false,false,repeat)
+}
+fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Callbacks,Com,std.Unsafe} {
+    app.m.last_move=Win.ticks()
+    if app.m.modal!=0 {
+        if key==27 {run_command(mut app,CANCEL)}
+        else if key==9 || key==37 || key==39 {focus_player(mut app,if app.s.focus==CANCEL {ACCEPT} else {CANCEL})}
+        else if (key==13 || key==32) && !repeat {run_command(mut app,app.s.focus)}
+        else if key==38 || key==40 {
+            app.m.modal_top=move_by(app.m.modal_top,1,last_top(app.m.lib.count,confirmation_rows(app.s.height)),key==40)
+            app.s.dirty=true
+        }
+        return
+    }
+    if app.m.popup.kind!=0 {
+        if key==27 || key==9 || key==93 {run_command(mut app,CANCEL)}
+        else if (key==13 || key==32) && !repeat {click_menu(mut app,app.m.popup.index)}
+        else if key==35 || key==36 || key==38 || key==40 {popup_move(mut app.m.popup,key,popup_capacity(app.s))}
+        app.s.dirty=true
+        return
+    }
+    let cmd=shortcut(app.s.focus,key,ctrl,shift,repeat)
+    if cmd==0 {return}
+    if cmd==TAB_NEXT {focus_player(mut app,next_tab(app.s,shift));return}
+    if cmd==SHOW_MENU {
+        let list=app.s.focus==LIBRARY || app.s.focus==FOLDER_ENTER
+        let r=area_for(app.s,if list {ROW_ID+app.m.lib.cursor} else {MENU})
+        context_command(mut app,if list {LIBRARY} else {MENU},if list {20.0f32} else {r.x},bottom(r)+4.0)
+        return
+    }
+    if cmd==NAV_LIST {
+        let lib=app.m.lib
+        let pos=page_move(lib.cursor,lib.top,lib.page,lib.visible.len(),key)
+        select_at(mut app,pos,shift,ctrl,ctrl && !shift)
+        return
+    }
+    if cmd==SELECT_ALL {select_all(mut app.m.lib);mark_dirty(mut app);return}
+    if cmd==VOLUME_MORE || cmd==VOLUME_LESS {
+        set_gain(mut app,move_by(app.m.config.volume,5,100,cmd==VOLUME_MORE),false)
+        return
+    }
+    if cmd==SEEK_MORE || cmd==SEEK_LESS || cmd==FINISH {
+        let target=if cmd==FINISH {app.p.t.length} else {move_by(app.p.t.media,30*SECOND,app.p.t.length,cmd==SEEK_MORE)}
+        user_seek(mut app,target)
+        return
+    }
+    if cmd==SPLIT_MORE || cmd==SPLIT_LESS {
+        let max=boundf(app.s.width-330.0,210.0,2400.0).to_u64()
+        let width=std.num.min(app.m.lib.prefs.width,max)
+        app.m.lib.prefs.width=std.num.max(210u64,move_by(width,16,max,cmd==SPLIT_MORE))
+        mark_dirty(mut app)
+        return
+    }
+    run_command(mut app,cmd)
+}
+fn filter_changed(mut app:App) needs {Win} {
+    if app.s.edit==0 || app.s.edit_id!=SEARCH || app.s.focus!=SEARCH {return}
+    let text=edit_value(app.s)
+    if text==app.m.lib.filter {return}
+    app.m.lib.filter=text
+    rebuild_library(mut app.m.lib,"","")
+    mark_dirty(mut app)
+}
+fn drop_media(mut app:App) needs {Win} {
+    if Win.user_get(app.s.hwnd,-21)==0 {return}
+    let data=Win.user_set(app.s.hwnd,-21,0)
+    if data==0 {return}
+    let path=from_wide(data)
+    let _=Win.free(data)
+    if app.m.modal!=0 {return}
+    cancel_drag(mut app)
+    app.m.popup=Popup {}
+    focus_player(mut app,0)
+    let real=absolute(path)
+    if real!="" && normal_dir(real,false) {
+        if app.m.full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
+        toggle_panel(mut app,true)
+        navigate(mut app,real)
+        return
+    }
+    request_media(mut app,path)
+}
+fn is_mouse(id:u32) -> bool {
+    id==0x200 || id==0x201 || id==0x202 || id==0x203 || id==0x204 || id==0x205 || id==0x20a || id==0x2a3
+}
+fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+    let msg:[u64;6]=[0;6]
+    for i in 0..128u64 {
+        if Win.peek(mut msg,0,0,0,1)==0 {break}
+        let h=msg[0]
+        let id=(msg[1]&0xffffffffu64).to_u32()
+        let key=msg[2]
+        let l=msg[3]
+        if app.p.stats.trace && (id==0x100 || id==0x201 || id==0x205 || id==APP_CLOSE) {
+            log("input=event msg=$id same=${h==app.s.hwnd} index=$i")
+        }
+        if id==18 || (id==APP_CLOSE && h==app.s.hwnd) {app.m.done=true;return}
+        if h==app.s.hwnd {
+            if id==15 {app.s.dirty=true}
+            if id==APP_REDRAW {app.s.dirty=true;filter_changed(mut app);continue}
+            if id==APP_THEME {apply_theme(mut app.s,current_theme(app.m.config.theme));continue}
+            if id==0x100 && Win.key(18)>=0 {
+                key_main(mut app,key,Win.key(17)<0,Win.key(16)<0,(l & 0x40000000)!=0)
+                if app.m.done {return}
+                continue
+            }
+            if is_mouse(id) {mouse(mut app,id,key,l);continue}
+        } else if h!=0 && h==app.s.edit && id==0x100 {
+            if key==27 || key==13 || key==9 {
+                filter_changed(mut app)
+                focus_player(mut app,if key==9 {next_tab(app.s,Win.key(16)<0)} else {LIBRARY})
+                if key==13 && app.m.lib.visible.len()>0 {select_at(mut app,0,false,false,false)}
+                continue
+            }
+            if key==65 && Win.key(17)<0 {let _=Win.send_msg(h,0xb1,0,BAD_HANDLE);continue}
+        }
+        let _=Win.translate(msg)
+        let _=Win.dispatch(msg)
+        if id==0x233 {drop_media(mut app)}
+    }
+    if app.s.down!=0 && Win.get_capture()!=app.s.hwnd {cancel_drag(mut app)}
+    drop_media(mut app)
+}
+test "input context owns overlapping shortcuts and destructive keys" {
+    assert shortcut(LIBRARY,38,true,false,false)==NAV_LIST
+    assert shortcut(0,38,true,false,false)==DOUBLE
+    assert shortcut(0,79,true,false,false)==OPEN
+    assert shortcut(0,122,false,false,false)==FULLSCREEN
+    assert shortcut(0,46,false,true,false)==0
+    assert shortcut(LIBRARY,46,false,true,false)==PERMANENT
+    assert shortcut(LIBRARY,46,false,false,false)==RECYCLE
+    assert shortcut(LIBRARY,46,false,false,true)==0
+    assert shortcut(VOLUME,37,false,false,false)==VOLUME_LESS
+    assert shortcut(SEEK,37,false,false,false)==BACK
+    for k in [32u64,37u64,39u64,77u64,67u64] {assert shortcut(LIBRARY,k,false,false,false)==0}
+    for k in 0..256u64 {assert shortcut(SEARCH,k,false,false,false)==0}
+}

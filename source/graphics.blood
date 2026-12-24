@@ -185,21 +185,6 @@ fn add_label(g: Graphics, mut o: Overlay, c: Comment) needs { Win, Com, std.Unsa
     release(layout)
 }
 
-fn present(g: Graphics, mut o: Overlay, ns: u64) -> bool needs { Win, Com, std.Unsafe } {
-    Com.copy_tex(slot(g.ctx,47),g.ctx,g.back,g.video)
-    visible_into(o.cues,ns,mut o.active)
-    Com.begin(slot(g.rt,48),g.rt)
-    for a in o.active {
-        let label = o.labels[a.label]
-        Com.color(slot(g.ink,8),g.ink,label.rgba)
-        Com.draw(slot(g.rt,28),g.rt,point(a.x+4.0,a.y+1.0),label.layout,g.shadow,2)
-        Com.draw(slot(g.rt,28),g.rt,point(a.x+3.0,a.y),label.layout,g.ink,2)
-    }
-    if failed(Com.end_draw(slot(g.rt,49),g.rt,0,0),"EndDraw") { return false }
-    let hr = Com.present(slot(g.swap,8),g.swap,1,0)
-    if hr == 0x087a0001 { Win.sleep(30) }
-    !failed(hr,"Present")
-}
 fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
     let result: [u64;1] = [0]
     if Com.fonts(slot(dw,3),dw,mut result,0) < 0 { return "Meiryo" }

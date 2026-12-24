@@ -1,0 +1,178 @@
+namespace player
+
+fn item(mut list:Vec<Choice>,id:u64,title:str,hint:str,checked:bool,enabled:bool) {
+    list.push(Choice {id,title:title.clone(),suffix:hint.clone(),checked,disabled:!enabled,danger:id==PERMANENT || id==RECYCLE})
+}
+fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
+    let menu:Vec<Choice>=[]
+    let c=m.config
+    let ready=m.media!=""
+    if kind==MENU {
+        item(mut menu,OPEN,"動画を開く","Ctrl+O",false,true)
+        if !ready { item(mut menu,DEMO,"同期デモ","",false,true) }
+        if ready { item(mut menu,STOP,"再生終了","Shift+S",false,true) }
+        item(mut menu,PANEL,"ライブラリ","Ctrl+B",m.lib.prefs.show,!m.full)
+        item(mut menu,FULLSCREEN,"全画面","F11",m.full,true)
+        item(mut menu,COMMENT_MENU,"コメントの取得・表示","›",false,true)
+        item(mut menu,COMMENT_LIST,"コメント一覧・NGユーザー","Ctrl+L",false,true)
+        item(mut menu,FILTERS,"本文フィルター","",false,true)
+        if m.undo!="" { item(mut menu,UNDO_NG,"NG登録を取り消す","Ctrl+Z",false,true) }
+        item(mut menu,OFFLINE,"オフラインモード","",c.offline,true)
+        item(mut menu,SETTINGS,"設定","Ctrl+,",false,true)
+        item(mut menu,SHORTCUTS,"ショートカットキー","F1",false,true)
+        item(mut menu,ABOUT,"バージョン情報","",false,true)
+        item(mut menu,QUIT,"アプリを終了","Alt+F4",false,true)
+    } else if kind==COMMENT_MENU {
+        item(mut menu,MENU,"‹  メニューに戻る","",false,true)
+        item(mut menu,TOGGLE_COMMENTS,"弾幕を表示","C",c.comments,true)
+        item(mut menu,DENSITY,"コメント密度を表示","",c.density,true)
+        item(mut menu,FONT_EDIT,"文字サイズ","${c.font}",false,true)
+        item(mut menu,OPEN_COMMENTS,"コメントを開く","JSON",false,ready)
+        item(mut menu,CHANGE_ID,"動画IDを指定",m.video_id,false,ready)
+        item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
+        item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
+        item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
+        item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline)
+    } else if kind==COLUMNS {
+        for i in 0..5u64 { item(mut menu,COLUMN_ID+i,col_name(i),"",column_on(m.lib.prefs.columns,i),true) }
+        item(mut menu,DEFAULT_WIDTHS,"列幅を初期値に戻す","",false,true)
+        item(mut menu,THUMB,"サムネイル","",m.lib.prefs.thumbs,true)
+        for j in 0..3u64 {
+            let title=match j {0=>"サイズ   小",1=>"サイズ   中",_=>"サイズ   大"}
+            item(mut menu,SIZE_ID+j,title,"",m.lib.prefs.size==j,true)
+        }
+    } else if kind==SORT {
+        for i in 0..3u64 { item(mut menu,SORT_ID+i,sort_text(i),"",m.lib.prefs.sort==i,true) }
+    } else if kind==LIBRARY {
+        let pos=selected_pos(m.lib)
+        let single=pos<m.lib.visible.len()
+        let folder=single && at(m.lib,pos).dir
+        item(mut menu,PLAY_ROW,if folder {"フォルダーを開く"} else {"再生"},"Enter",false,single && (folder || video_name(at(m.lib,pos).name)))
+        item(mut menu,REFRESH,"更新","F5",false,true)
+        item(mut menu,RECYCLE,"ごみ箱に移す","Delete",false,files_only(m.lib))
+        item(mut menu,PERMANENT,"完全に削除","Shift+Delete",false,files_only(m.lib))
+    } else if kind==RATE {
+        for i in c.rates { item(mut menu,RATE_ID+i,"${speed_text(i)}×","",i==c.speed,true) }
+        item(mut menu,RATE_EDIT,"速度を編集","",false,true)
+    }
+    move menu
+}
+fn popup_capacity(s:Screen) -> u64 {
+    maxf(1.0,(s.height-30.0)/33.0).to_u64()
+}
+fn popup_scroll(mut p:Popup,capacity:u64) {
+    if p.index<p.top {p.top=p.index}
+    if p.index>=p.top+capacity {p.top=p.index+1-capacity}
+    p.top=std.num.min(p.top,last_top(p.items.len(),capacity))
+}
+fn popup_move(mut p:Popup,key:u64,cap:u64) {
+    let n=p.items.len()
+    if n==0 { return }
+    if key==36 {p.index=n-1}
+    if key==35 {p.index=0}
+    let step=if key==35 || key==38 {n-1} else {1u64}
+    for i in 0..n {
+        p.index=(p.index+step)%n
+        if !p.items[p.index].disabled {break}
+    }
+    popup_scroll(mut p,cap)
+}
+fn open_popup(mut m:Model,s:Screen,kind:u64,x:f32,y:f32) {
+    let choices=menu_choices(m,kind)
+    let p=Popup {kind,x,y,items:move choices,owner:s.hwnd,prior:s.focus}
+    if kind==RATE || kind==SORT {
+        for j in 0..p.items.len() { if p.items[j].checked { p.index=j; break } }
+    }
+    popup_scroll(mut p,popup_capacity(s))
+    m.popup=move p
+}
+fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let max_rows=popup_capacity(s)
+    let count=std.num.min(menu.items.len(),max_rows)
+    let w=minf(s.width-16.0,if menu.kind==RATE {168.0f32} else {288.0f32})
+    let h=12.0+count.to_f32()*33.0
+    let x=boundf(menu.x,8.0,s.width-w-8.0)
+    let y=boundf(menu.y,8.0,s.height-h-8.0)
+    let r=rect(x,y,w,h)
+    shade(p,rect(x-4.0,y-1.0,w+8.0,h+9.0),12.0,0x000000,0.32)
+    pill(p,r,10.0,t.bar)
+    outline(p,r,10.0,1.2,t.line)
+    hit(mut s,DIMMER,rect(0.0,0.0,s.width,s.height),"",false)
+    for i in menu.top..std.num.min(menu.items.len(),menu.top+count) {
+        let ch=menu.items[i]
+        let b=rect(x+5.0,y+6.0+(i-menu.top).to_f32()*33.0,w-10.0,33.0)
+        let selected=(i==menu.index) && !ch.disabled
+        if selected { pill(p,b,5.0,t.select) }
+        let c=if ch.disabled {t.muted} else if selected {t.on_select} else if ch.danger {t.danger} else {t.text}
+        if ch.checked {
+            line(p,x+13.0,cy(b),x+17.0,cy(b)+4.0,2.0,c)
+            line(p,x+17.0,cy(b)+4.0,x+24.0,cy(b)-4.0,2.0,c)
+        }
+        let room=if ch.suffix!="" {minf(w*0.33,84.0)} else {0.0f32}
+        fit_label(mut s,rect(x+32.0,b.y,w-43.0-room,33.0),ch.title,13.0,c,false)
+        if ch.suffix!="" { draw_text(mut s,rect(x+w-room-15.0,b.y,room,33.0),ch.suffix,12.0,if selected {c} else {t.muted},2,false) }
+        hit(mut s,MENU_ID+i,b,"",false)
+    }
+    if count<menu.items.len() {
+        let scale=(h-14.0)/menu.items.len().to_f32()
+        pill(p,rect(x+w-5.0,y+7.0+scale*menu.top.to_f32(),3.0,scale*count.to_f32()),1.5,t.muted)
+    }
+}
+
+fn confirmation_rows(height:f32) -> u64 {maxf(1.0,(minf(380.0,height-22.0)-180.0)/24.0).to_u64()}
+fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let permanent=m.modal==PERMANENT
+    let txt=if permanent {"完全に削除しますか？"} else {"ごみ箱に移しますか？"}
+    let action=if permanent {"完全に削除"} else {"ごみ箱に移す"}
+    let w=minf(516.0,s.width-32.0)
+    let h=minf(380.0,s.height-22.0)
+    let r=rect((s.width-w)/2.0,(s.height-h)/2.0,w,h)
+    let x=r.x+22.0
+    let y=r.y+14.0
+    shade(p,rect(0.0,0.0,s.width,s.height),0.0,0x030509,0.7)
+    hit(mut s,DIMMER,rect(0.0,0.0,s.width,s.height),"",false)
+    pill(p,r,12.0,t.bar)
+    outline(p,r,12.0,1.0,t.line)
+    draw_text(mut s,rect(x,y,w-44.0,35.0),txt,18.0,if permanent {t.danger} else {t.text},0,true)
+    let warning=if permanent {"ごみ箱を経由しません。元に戻せません。"} else {"移動できない項目はそのまま残します。"}
+    if selection_contains(m.lib,m.active_id) {warning="再生を終了します。$warning"}
+    fit_label(mut s,rect(x,y+37.0,w-44.0,22.0),warning,13.0,t.text,false)
+    fit_label(mut s,rect(x,y+62.0,w-44.0,23.0),m.lib.prefs.folder,12.0,t.muted,false)
+    let rows=maxf(1.0,(h-180.0)/24.0).to_u64()
+    let start=std.num.min(last_top(m.lib.count,rows),m.modal_top)
+    let j:u64=0
+    for row in m.lib.rows {
+        if !row.selected {continue}
+        if j>=start && j<start+rows {
+            fit_label(mut s,rect(x,y+92.0+(j-start).to_f32()*24.0,w-44.0,24.0),row.name,13.0,t.text,false)
+        }
+        j+=1
+    }
+    let by=bottom(r)-56.0
+    let n=m.lib.count
+    if n>rows { label(mut s,rect(x,by-22.0,w-44.0,19.0),"${start+1}–${start+rows} / $n     ↑↓ で確認",11.0,t.muted) }
+    button(mut s,CANCEL,rect(x,by,108.0,36.0),"キャンセル",false)
+    let accept=rect(right(r)-206.0,by,184.0,36.0)
+    hit(mut s,ACCEPT,accept,action,true)
+    outline(p,accept,7.0,1.5,t.danger)
+    draw_text(mut s,accept,"$n 件を$action",13.0,t.danger,1,true)
+    focus_ring(s,ACCEPT,accept)
+}
+
+test "file deletion confirmations and menu are separately gated" {
+    let m=Model {}
+    let choices=menu_choices(m,LIBRARY)
+    assert choices[2].disabled && choices[3].disabled
+    m.lib.rows.push(Entry {name:"movie.mp4",selected:true})
+    rebuild_library(mut m.lib,"","")
+    let list=menu_choices(m,LIBRARY)
+    assert list[2].id==RECYCLE && !list[2].disabled
+    assert list[3].id==PERMANENT && !list[3].disabled
+    m.lib.rows.push(Entry {name:"folder",dir:true,selected:true})
+    rebuild_library(mut m.lib,"","")
+    assert menu_choices(m,LIBRARY)[2].disabled
+}

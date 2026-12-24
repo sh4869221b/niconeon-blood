@@ -1,0 +1,177 @@
+namespace player
+
+fn signed_word(n:u64) -> i32 {
+    let v=(n & 65535u64).to_i32()
+    if v>=32768 {v-65536} else {v}
+}
+fn pointer_position(mut s:Screen,l:u64,screen:bool) needs {Win} {
+    let point:[i32;2]=[signed_word(l),signed_word(l>>16)]
+    if screen {let _=Win.to_client(s.hwnd,mut point)}
+    s.x=point[0].to_f32()/s.scale
+    s.y=point[1].to_f32()/s.scale
+    let target=locate(s,s.x,s.y)
+    if s.hot!=target {
+        s.since=Win.ticks()
+        s.hot=target
+        s.dirty=true
+    }
+    if s.hot==SEEK || (target>=THUMB_ID && target<LIST_ID) {s.dirty=true}
+    if s.down==0 {
+        let tracking:[u64;3]=[pair(24,2),s.hwnd,0]
+        let _=Win.track_mouse(mut tracking)
+    }
+    if target==SPLIT || (target>=DIVIDER_ID && target<DIVIDER_ID+5) {
+        let _=Win.cursor_shape(Win.cursor(0,32644))
+    } else if target!=VIDEO_FACE && target!=0 && target!=DIMMER && target!=LIBRARY {
+        let _=Win.cursor_shape(Win.cursor(0,32649))
+    }
+}
+fn clear_pointer(mut s:Screen) needs {Win} {
+    if Win.get_capture()==s.hwnd {let _=Win.uncapture()}
+    s.down=0
+    s.dirty=true
+}
+fn cancel_drag(mut app:App) needs {Win} {
+    clear_pointer(mut app.s)
+    app.m.dragging=0
+}
+fn row_target(id:u64) -> bool {id>=ROW_ID && id<LIST_ID}
+fn divider_target(id:u64) -> bool {id>=DIVIDER_ID && id<DIVIDER_ID+5}
+fn adjacent_column(mask:u64,left:u64) -> u64 {
+    for i in left+1..5u64 {if column_on(mask,i) {return i}}
+    5
+}
+fn start_drag(mut app:App,id:u64) {
+    if id==SEEK || id==VOLUME || id==SCROLL || id==SPLIT {
+        app.m.dragging=id
+        app.m.divider=area_for(app.s,id)
+        return
+    }
+    if !divider_target(id) {return}
+    let left=id-DIVIDER_ID
+    let prefs=app.m.lib.prefs
+    let next=adjacent_column(prefs.columns,left)
+    if next>=5 {return}
+    let f=layout(app.s.width,app.s.height,prefs,app.m.full,app.m.hide)
+    let cells=column_cells(prefs,rect(0.0,140.0,f.library.w,28.0))
+    app.m.divider=rect(cells[left].x,140.0,cells[left].w+cells[next].w,28.0)
+    app.m.dragging=id
+}
+fn track_drag(mut app:App) needs {Win,Com,std.Unsafe} {
+    let id=app.m.dragging
+    if id==0 {return}
+    let r=app.m.divider
+    let x=app.s.x
+    app.s.dirty=true
+    if id==SEEK {app.m.scrub=slider_value(r,x,app.p.t.length);return}
+    if id==VOLUME {set_gain(mut app,slider_value(r,x,100),false);return}
+    if id==SPLIT {
+        app.m.lib.prefs.width=boundf(x,210.0,minf(app.s.width-330.0,2400.0)).to_u64()
+    } else if id==SCROLL {
+        let n=app.m.lib.visible.len()
+        let page=app.m.lib.page
+        if n<=page {return}
+        let handle=maxf(26.0,r.h*page.to_f32()/n.to_f32())
+        app.m.lib.top=slider_value(rect(r.y+handle/2.0,0.0,r.h-handle,1.0),app.s.y,n-page)
+    } else if divider_target(id) {
+        let left=id-DIVIDER_ID
+        let next=adjacent_column(app.m.lib.prefs.columns,left)
+        let edge=minf(27.0,r.w*0.28)
+        let where=boundf(x-r.x+2.5,edge,r.w-edge)
+        resize_columns(mut app.m.lib.prefs.weights,left,next,where.to_u64(),r.w.to_u64())
+    }
+    mark_dirty(mut app)
+}
+fn select_at(mut app:App,position:u64,shift:bool,ctrl:bool,cursor_only:bool) needs {Win} {
+    select_row(mut app.m.lib,position,shift,ctrl,cursor_only)
+    focus_player(mut app,LIBRARY)
+    mark_dirty(mut app)
+}
+fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    let id=app.s.hot
+    let shift=(mods & 4)!=0
+    let ctrl=(mods & 8)!=0
+    if app.m.popup.kind==0 && app.m.modal==0 {
+        if row_target(id) {
+            let position=id%ROW_ID
+            if double && !ctrl && !shift && app.m.lib.count==1 && selected_pos(app.m.lib)==position {
+                play_entry(mut app,position)
+            } else {select_at(mut app,position,shift,ctrl,false)}
+            return
+        }
+        if id==LIBRARY || id==SEARCH {focus_player(mut app,id);return}
+        focus_player(mut app,if id==SCROLL || id==FOLDER_ENTER {LIBRARY} else {0u64})
+        start_drag(mut app,id)
+    }
+    if id==0 {return}
+    app.s.down=id
+    let _=Win.capture(app.s.hwnd)
+    track_drag(mut app)
+    app.s.dirty=true
+}
+fn pointer_up(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+    let id=app.s.down
+    let drag=app.m.dragging
+    if id==0 {return}
+    if Win.get_capture()!=app.s.hwnd {cancel_drag(mut app);return}
+    track_drag(mut app)
+    cancel_drag(mut app)
+    if drag==SEEK {user_seek(mut app,app.m.scrub);return}
+    if drag==0 && id==app.s.hot {run_command(mut app,id)}
+}
+fn context_command(mut app:App,id:u64,x:f32,y:f32) needs {Win} {
+    if app.m.modal!=0 {return}
+    if app.m.popup.kind!=0 {app.m.popup=Popup {};app.s.dirty=true;return}
+    if id==COLUMNS || divider_target(id) {focus_player(mut app,0);menu_at(mut app,COLUMNS,x,y);return}
+    if id==LIBRARY || row_target(id) || id==FOLDER_ENTER {
+        let outside=false
+        if row_target(id) {
+            let pos=id%ROW_ID
+            if pos>=app.m.lib.visible.len() {return}
+            if app.m.lib.count<=1 && !at(app.m.lib,pos).selected {select_at(mut app,pos,false,false,false)}
+            else if !at(app.m.lib,pos).selected {outside=true}
+        }
+        focus_player(mut app,LIBRARY)
+        menu_at(mut app,LIBRARY,x,y)
+        if outside {for ch in mut app.m.popup.items {if ch.danger {ch.disabled=true}}}
+        return
+    }
+    if app.s.focus==SEARCH {focus_player(mut app,0)}
+    menu_at(mut app,MENU,x,y)
+}
+fn popup_wheel(mut m:Model,cap:u64,up:bool) {
+    let idx=m.popup.index
+    let n=m.popup.items.len()
+    if n==0 {return}
+    m.popup.top=move_by(m.popup.top,3,last_top(n,cap),!up)
+    m.popup.index=std.num.clamp(idx,m.popup.top,std.num.min(m.popup.top+cap,n)-1)
+}
+fn mouse(mut app:App,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    if msg==0x2a3 {app.s.hot=0;app.s.dirty=true;return}
+    pointer_position(mut app.s,l,msg==0x20a)
+    app.m.last_move=Win.ticks()
+    let hot=app.s.hot
+    if msg==0x200 {
+        if hot>=MENU_ID && hot-MENU_ID<app.m.popup.items.len() {app.m.popup.index=hot-MENU_ID}
+        if app.m.dragging!=0 {track_drag(mut app)}
+    } else if msg==0x201 || msg==0x203 {pointer_down(mut app,msg==0x203,w)}
+    else if msg==0x202 {pointer_up(mut app)}
+    else if msg==0x205 {context_command(mut app,hot,app.s.x,app.s.y)}
+    else if msg==0x20a {
+        let up=signed_word(w>>16)>0
+        if app.m.modal!=0 {app.m.modal_top=move_by(app.m.modal_top,3,last_top(app.m.lib.count,confirmation_rows(app.s.height)),!up)}
+        else if app.m.popup.kind!=0 {popup_wheel(mut app.m,popup_capacity(app.s),up)}
+        else if inside(area_for(app.s,LIBRARY),app.s.x,app.s.y) {
+            app.m.lib.top=move_by(app.m.lib.top,3,last_top(app.m.lib.visible.len(),app.m.lib.page),!up)
+            mark_dirty(mut app)
+        } else if hot==VOLUME || hot==MUTE || hot==VIDEO_FACE {
+            set_gain(mut app,move_by(app.m.config.volume,5,100,up),false)
+        }
+        app.s.dirty=true
+    }
+}
+
+test "captured pointer signs and hidden column gaps" {
+    assert signed_word(65532)==-4 && signed_word(65536)==0
+    assert adjacent_column(29,0)==2 && adjacent_column(29,4)==5
+}

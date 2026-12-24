@@ -1,0 +1,227 @@
+namespace player
+
+fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
+    if up {return std.num.min(max,value+amount)}
+    if value<=amount {return 0}
+    value-amount
+}
+fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
+    if app.m.media=="" || app.p.t.length==0 {return}
+    let end=app.p.t.length
+    let target=std.num.min(requested,end-std.num.min(end,SECOND/10))
+    if !seek(mut app.p,mut app.g,target) {
+        app.p.t.paused=true
+        app.p.t.by_audio=false
+        tell(mut app.m,"指定した位置を読み込めませんでした",true)
+    }
+    app.m.overlay_revision+=1
+    mark_dirty(mut app)
+}
+fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
+    let n=std.num.min(value,100u64)
+    app.p.a.volume=n
+    app.p.a.muted=mute
+    if apply_volume(app.p.a) {
+        app.m.config.volume=n
+        app.m.config.muted=mute
+    } else {
+        app.p.a.volume=app.m.config.volume
+        app.p.a.muted=app.m.config.muted
+        tell(mut app.m,"音量を変更できませんでした",true)
+    }
+    mark_dirty(mut app)
+}
+fn set_rate(mut app:App,value:u64) needs {Win,Com,std.Unsafe} {
+    if value<50 || value>200 {return}
+    if app.m.media!="" {change_rate(mut app.p,value)}
+    if !app.m.config.rates.contains(value) {let _=add_preset(mut app.m.config,value)}
+    app.m.config.speed=value
+    mark_dirty(mut app)
+}
+fn focus_player(mut app:App,id:u64) needs {Win} {
+    app.s.focus=id
+    if id!=SEARCH && Win.focus()!=app.s.hwnd {let _=Win.set_focus(app.s.hwnd)}
+    app.s.dirty=true
+}
+fn toggle_panel(mut app:App,show:bool) needs {Win} {
+    if app.m.full {return}
+    app.m.lib.prefs.show=show
+    if show {read_saved_library(mut app.m.lib,app.m.media)}
+    focus_player(mut app,if show {LIBRARY} else {PANEL})
+    mark_dirty(mut app)
+}
+fn navigate(mut app:App,path:str) needs {Win} {
+    if path=="" {return}
+    read_folder(mut app.m.lib,path,false)
+    focus_player(mut app,LIBRARY)
+    mark_dirty(mut app)
+}
+fn play_entry(mut app:App,pos:u64) needs {Win} {
+    if pos>=app.m.lib.visible.len() {return}
+    let path=row_path(app.m.lib,pos)
+    let row=at(app.m.lib,pos)
+    if !same_id(get_id(path,row.dir),row.id) {
+        tell(mut app.m,"項目が変わりました。一覧を更新してください",true)
+    } else if row.dir {navigate(mut app,path)}
+    else if video_name(row.name) {request_media(mut app,path)}
+    else {tell(mut app.m,"再生できる動画ファイルを選んでください",true)}
+    app.s.dirty=true
+}
+fn selection_contains(lib:Library,id:Identity) -> bool {
+    if id.index==0 {return false}
+    for e in lib.rows {if e.selected && !e.dir && same_id(id,e.id) {return true}}
+    false
+}
+fn remove_selected(mut app:App) needs {Win,Com,std.Unsafe} {
+    let permanent=app.m.modal==PERMANENT
+    if (!permanent && app.m.modal!=RECYCLE) || !files_only(app.m.lib) {return}
+    let dir=app.m.lib.prefs.folder.clone()
+    let count=app.m.lib.count
+    let cursor=app.m.lib.cursor
+    let top=app.m.lib.top
+    let filter=app.m.lib.filter.clone()
+    if selection_contains(app.m.lib,app.m.active_id) {close_media(mut app)}
+    let reason=""
+    let done:u64=0
+    for e in app.m.lib.rows {
+        if !e.selected {continue}
+        let result=confirmed_remove(dir,app.m.lib.dir_id,e,permanent)
+        if result!="" {reason=result;break}
+        done+=1
+    }
+    read_folder(mut app.m.lib,dir,false)
+    app.m.lib.filter=filter
+    rebuild_library(mut app.m.lib,"","")
+    app.m.lib.top=top
+    clamp_top(mut app.m.lib)
+    let n=app.m.lib.visible.len()
+    if n>0 {app.m.lib.cursor=std.num.min(n-1,cursor);app.m.lib.anchor=app.m.lib.cursor}
+    if reason!="" {tell(mut app.m,"$done / $count 件完了   $reason",true)}
+    else if permanent {tell(mut app.m,"$done 件を完全に削除しました",false)}
+    else {tell(mut app.m,"$done 件をごみ箱に移動しました",false)}
+    mark_dirty(mut app)
+}
+fn menu_at(mut app:App,id:u64,x:f32,y:f32) {
+    open_popup(mut app.m,app.s,id,x,y)
+    app.s.dirty=true
+}
+fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    if index>=app.m.popup.items.len() || app.m.popup.items[index].disabled {return}
+    let command=app.m.popup.items[index].id
+    let x=app.m.popup.x
+    let y=app.m.popup.y
+    app.m.popup=Popup {}
+    app.s.hot=0
+    app.s.dirty=true
+    if command==COMMENT_MENU || command==MENU {menu_at(mut app,command,x,y);return}
+    run_command(mut app,command)
+}
+fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    let ready=app.m.media!=""
+    app.s.dirty=true
+    if app.m.modal!=0 {
+        if id==ACCEPT {remove_selected(mut app)}
+        if id==ACCEPT || id==CANCEL {app.m.modal=0;focus_player(mut app,LIBRARY)}
+        return
+    }
+    if app.m.popup.kind!=0 {
+        if id>=MENU_ID {click_menu(mut app,id-MENU_ID)}
+        else {app.m.popup=Popup {};app.s.hot=0}
+        return
+    }
+    if id==CANCEL {
+        if app.m.dragging!=0 || app.s.down!=0 {cancel_drag(mut app)}
+        else if app.m.full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
+        else if app.m.pending!="" {cancel_open(mut app)}
+        else {app.m.notice="";focus_player(mut app,0)}
+        return
+    }
+    if id==QUIT {app.m.done=true;return}
+    if id==OPEN || id==FOLDER {
+        let resume=ready && !app.p.t.paused && !app.p.t.ended
+        if resume {pause(mut app.p,true)}
+        if id==OPEN {
+            let path=choose(app.s.hwnd)
+            if path!="" {request_media(mut app,path)}
+        } else {let folder=pick_folder(app.s.hwnd);navigate(mut app,folder)}
+        if resume {pause(mut app.p,false)}
+        return
+    }
+    if id==MENU || id==SORT || id==RATE || id==COLUMNS || id==COMMENT_MENU {
+        let area=area_for(app.s,id)
+        menu_at(mut app,id,if id==MENU {right(area)-288.0} else {area.x},bottom(area)+3.0)
+        return
+    }
+    if id==STOP {close_media(mut app);return}
+    if id==FULLSCREEN {
+        full_mode(app.s.hwnd,mut app.m,mut app.s,!app.m.full,false)
+        return
+    }
+    if id==PANEL {toggle_panel(mut app,!app.m.lib.prefs.show);return}
+    if id==SEARCH {
+        if !app.m.full {toggle_panel(mut app,true);focus_player(mut app,SEARCH)}
+        return
+    }
+    if id==CLEAR_SEARCH {
+        app.m.lib.filter=""
+        if app.s.edit!=0 {let _=Win.title(app.s.edit,wide(""))}
+        rebuild_library(mut app.m.lib,"","")
+        focus_player(mut app,SEARCH)
+        return
+    }
+    if id==REFRESH || id==PARENT {
+        let path=if id==PARENT {parent_dir(app.m.lib.prefs.folder)} else {app.m.lib.prefs.folder.clone()}
+        navigate(mut app,path)
+        return
+    }
+    if id==FOLDER_ENTER || id==PLAY_ROW {
+        let pos=if id==FOLDER_ENTER {app.m.lib.cursor} else {selected_pos(app.m.lib)}
+        play_entry(mut app,pos)
+        return
+    }
+    if id==RECYCLE || id==PERMANENT {
+        if app.s.focus==LIBRARY && files_only(app.m.lib) {
+            app.m.modal=id
+            app.m.modal_top=0
+            focus_player(mut app,CANCEL)
+        }
+        return
+    }
+    if id==DIRECTION || (id>=SORT_ID && id<SORT_ID+3) {
+        let key=if id==DIRECTION {app.m.lib.prefs.sort} else {id-SORT_ID}
+        let reverse=if id==DIRECTION {!app.m.lib.prefs.descending} else {app.m.lib.prefs.descending}
+        sort_library(mut app.m.lib,key,reverse)
+        mark_dirty(mut app)
+        return
+    }
+    if id>=COLUMN_ID && id<COLUMN_ID+5 {
+        app.m.lib.prefs.columns=app.m.lib.prefs.columns ^ (1u64<<(id-COLUMN_ID))
+    } else if id==DEFAULT_WIDTHS {app.m.lib.prefs.weights=PanelPrefs {}.weights}
+    else if id==THUMB {app.m.lib.prefs.thumbs=!app.m.lib.prefs.thumbs}
+    else if id>=SIZE_ID && id<SIZE_ID+3 {app.m.lib.prefs.size=id-SIZE_ID}
+    else if id==PAUSE || id==VIDEO_FACE {
+        if ready {
+            if app.p.t.ended {user_seek(mut app,0)}
+            else {pause(mut app.p,!app.p.t.paused)}
+        }
+        return
+    } else if id==START || id==BACK || id==FORWARD {
+        let target=if id==START {0u64} else {seek_target(app.p.t.media,app.p.t.length,id==FORWARD)}
+        user_seek(mut app,target)
+        return
+    } else if id==MUTE {set_gain(mut app,app.m.config.volume,!app.m.config.muted);return}
+    else if id==NORMAL || id==DOUBLE || (id>=RATE_ID+50 && id<=RATE_ID+200) {
+        let v=if id==NORMAL {100u64} else if id==DOUBLE {200u64} else {id-RATE_ID}
+        set_rate(mut app,v)
+        return
+    } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1}
+    else if id==OFFLINE {app.m.config.offline=!app.m.config.offline}
+    else if id==DENSITY {app.m.config.density=!app.m.config.density}
+    else if id==901 {app.m.notice="";return}
+    else {app.request=id;return}
+    mark_dirty(mut app)
+}
+test "bounded adjustments keep unsigned limits" {
+    assert move_by(1,5,100,false)==0 && move_by(100,5,100,true)==100
+    assert move_by(80,5,100,true)==85 && move_by(80,5,100,false)==75
+}

@@ -135,7 +135,7 @@ fn transport(mut s:Screen,m:Model,f:Frame,playback:Playback) needs { Com,std.Uns
     let yy=if f.narrow {y+40.0} else {y}
     let rate=rect(last-226.0,yy+1.0,66.0,34.0)
     pill(p,rate,7.0,t.raised)
-    button(mut s,RATE,rate,"${speed_text(m.config.speed)}×  ▾",false)
+    dropdown(mut s,RATE,rate,"${speed_text(m.config.speed)}×")
     icon_button(mut s,MUTE,rect(last-151.0,yy,34.0,36.0),if m.config.muted {"消音を解除   M"} else {"消音   M"},m.config.muted || m.config.volume==0)
     let vol=rect(last-108.0,yy+2.0,88.0,32.0)
     let part=vol.w*m.config.volume.to_f32()/100.0

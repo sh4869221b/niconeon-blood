@@ -60,7 +60,7 @@ extern service Win {
     fn system_settings(arg0: u32, arg1: u32, @ptr mut arg2: [u32], arg3: u32) -> i32 = "SystemParametersInfoW"
     fn system_metric(arg0: i32) -> i32 = "GetSystemMetrics"
     fn monitor_info(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "GetMonitorInfoW"
-    fn monitor(arg0: u32) -> u64 = "MonitorFromWindow"
+    fn monitor(arg0: u64, arg1: u32) -> u64 = "MonitorFromWindow"
     fn place(arg0: u64, arg1: u64, arg2: i32, arg3: i32, arg4: i32, arg5: i32, arg6: u32) -> i32 = "SetWindowPos"
     fn window_rect(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "GetWindowRect"
     fn client(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "GetClientRect"
@@ -237,6 +237,7 @@ extern service Com {
     @indirect fn present(fp: u64, p: u64, arg0: u32, arg1: u32) -> i32
 }
 extern service Callbacks {
+    @c_symbol("bn_open") fn open_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_window") fn window_fn() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
     @c_symbol("bn_fetch") fn worker_fn() -> std.ffi.CFn<fn(u64) -> u32>
 }

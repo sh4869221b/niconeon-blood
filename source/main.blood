@@ -22,12 +22,13 @@ struct Playback {
     stats: Stats = Stats {}
     audio_ok: bool = false
     dirty: bool = true
-    hw: u64
+    hw: u64 = 0
+    pin: u64 = 0
 }
 fn update_title(p: Playback) needs { Win } {
     let sound = if p.audio_ok { "音声" } else { "音声なし" }
     let mode = if p.t.ended { "終了" } else if p.t.paused { "停止" } else { "再生" }
-    title(p.hw,"$mode ${speed_text(p.t.speed)}x  $sound  ${p.t.media/SECOND}s  コメント ${p.overlay.cues.len()}")
+    title(p.hw,"$mode   ${speed_text(p.t.speed)}×   $sound")
 }
 
 fn p95(stats: Stats) -> u64 {
@@ -114,9 +115,8 @@ fn seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com,
     }
     if !p.v.ready { return false }
     p.t.by_audio = p.audio_ok && p.a.count > 0
-    // Present the new frame and comment positions before starting the
-    // voice or reporting the seek, especially for a paused seek.
-    if !show_frame(mut p,g) { return false }
+    // Publish the new comment time before the next render, even on pause.
+    p.stats.comment_ms = target/10000
     anchor(mut p.t,target,std.perf.now_ns())
     if p.t.by_audio && !p.t.paused && !play_audio(mut p.a,true) { lose_audio(mut p) }
     update_title(p)
@@ -124,8 +124,7 @@ fn seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com,
     true
 }
 
-fn show_frame(mut p: Playback, g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
-    if !present(g,mut p.overlay,p.t.media*100) { return false }
+fn rendered(mut p: Playback) needs { Win } {
     let now = std.perf.now_ns()
     p.dirty = false
     p.stats.presents += 1
@@ -149,166 +148,261 @@ fn show_frame(mut p: Playback, g: Graphics) -> bool needs { Win, Com, std.Unsafe
         p.stats.next_report = now+500000000
         update_title(p)
     }
+}
+
+struct App {
+    s:Screen=Screen {}
+    g:Graphics=Graphics {}
+    m:Model=Model {}
+    p:Playback=Playback {}
+    images:Images=Images {}
+    opening:Opening=Opening {}
+    next_theme:u64=0
+    next_clock:u64=0
+    last_frame:u64=0
+    last_picture:u64=0
+    start_pending:bool=false
+    restart_at:u64=0
+    failed:bool=false
+    request:u64=0
+}
+
+fn save_state(mut app:App) needs { Win } {
+    snapshot_library(mut app.m.lib)
+    if app.m.media!="" && !app.m.demo {
+        app.m.lib.prefs.last_path=app.m.media.clone()
+        app.m.lib.prefs.last_id=app.m.active_id
+        app.m.lib.prefs.last_time=if app.p.t.ended {0u64} else {app.p.t.media}
+    }
+    let settings=std.json.encode(app.m.config)
+    let panel=std.json.encode(app.m.lib.prefs)
+    let ok=save_doc(mut app.m.store,settings)
+    if !save_doc(mut app.m.panel_store,panel) || !ok {
+        tell(mut app.m,"設定を保存できません。以前のファイルは保持しました",true)
+        app.s.dirty=true
+    }
+    app.m.dirty_since=0
+    app.m.last_save=Win.ticks()
+}
+fn mark_dirty(mut app:App) needs { Win } {
+    app.s.dirty=true
+    app.m.dirty_since=Win.ticks()
+}
+
+fn after_play(mut app:App,ended:bool) needs { Win } {
+    if app.m.automatic { full_mode(app.s.hwnd,mut app.m,mut app.s,false,false) }
+    if ended && app.m.config.open_end {
+        app.m.lib.prefs.show=true
+        read_saved_library(mut app.m.lib,app.m.media)
+        app.s.focus=LIBRARY
+    }
+    mark_dirty(mut app)
+}
+
+fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
+    cancel_open(mut app)
+    if app.m.media=="" {return}
+    save_state(mut app)
+    release_session(mut app.p)
+    release_processor(mut app.g)
+    app.m.media=""
+    app.m.video_id=""
+    app.m.active_id=Identity {}
+    app.m.rows.clear()
+    app.m.all.clear()
+    app.m.heat=Heatmap {}
+    app.m.status=""
+    app.m.notice=""
+    app.m.demo=false
+    let _=Win.title(app.s.hwnd,wide(IDLE))
+    after_play(mut app,false)
+}
+
+fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+    app.m.media=app.m.pending.clone()
+    app.m.pending=""
+    app.m.notice=""
+    app.m.video_id=video_id(app.m.media)
+    app.m.source="動画のみ"
+    app.m.status=if app.p.audio_ok {"動画のみ"} else {"音声なし"}
+    app.m.rows.clear()
+    app.m.all.clear()
+    app.m.heat=Heatmap {}
+    app.s.focus=0
+    app.s.hot=0
+    app.m.dragging=0
+    app.m.modal=0
+    app.m.popup=Popup {}
+    if app.m.config.close_start { app.m.lib.prefs.show=false }
+    if app.m.config.auto_full && !app.m.full { full_mode(app.s.hwnd,mut app.m,mut app.s,true,true) }
+    app.start_pending=true
+    app.p.stats.trace=env("BLOOD_TRACE")=="1"
+    app.last_picture=0
+    mark_dirty(mut app)
+}
+fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
+    if !app.start_pending {return}
+    app.start_pending=false
+    app.p.stats.started=std.perf.now_ns()
+    app.p.stats.last=0
+    let pos=app.restart_at
+    app.restart_at=0
+    if pos>0 && pos+SECOND<app.p.t.length {
+        user_seek(mut app,pos)
+        update_title(app.p)
+        report(app.p,"start")
+        return
+    }
+    if app.p.t.by_audio && !play_audio(mut app.p.a,true) { lose_audio(mut app.p) }
+    anchor(mut app.p.t,0,std.perf.now_ns())
+    update_title(app.p)
+    report(app.p,"start")
+    mark_dirty(mut app)
+}
+fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
+    if app.start_pending || app.m.media=="" || app.p.t.paused || app.p.t.ended {return}
+    tick(mut app.p)
+    if !frame(mut app.p.v,mut app.g,app.p.t.media) {
+        pause(mut app.p,true)
+        tell(mut app.m,"映像を読み取れませんでした",true)
+        return
+    }
+    if reached_end(app.p.t,app.p.v.eof,app.p.v.pending!=0) {
+        app.p.t.ended=true
+        update_title(app.p)
+        after_play(mut app,true)
+        report(app.p,"end")
+    }
+}
+fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
+    let f=layout(app.s.width,app.s.height,app.m.lib.prefs,app.m.full,app.m.hide)
+    let ready=app.m.media!=""
+    if f.library.w>0.0 {
+        app.m.lib.page=page_count(f.library,app.m.lib.prefs)
+        clamp_top(mut app.m.lib)
+    }
+    if ready && !app.g.shared && (app.g.picture==0 || app.last_picture!=app.p.v.uploaded) {
+        if !standalone_bitmap(mut app.g,app.p.v.cpu.bgra) {return false}
+    }
+    app.last_picture=app.p.v.uploaded
+    begin_screen(mut app.s,app.g)
+    box(app.s.paint,f.viewport,app.s.palette.video)
+    hit(mut app.s,VIDEO_FACE,f.viewport,"",false)
+    if ready {
+        let area=picture_rect(f.viewport,app.p.v,app.g)
+        image(app.s.paint,app.g.picture,area)
+    } else { draw_empty(mut app.s,app.m,f.viewport) }
+    if !f.hidden {
+        draw_header(mut app.s,app.m,f,ready)
+        transport(mut app.s,app.m,f,app.p)
+        status_bar(mut app.s,app.m,f)
+    }
+    draw_clock(mut app.s,app.m,f)
+    draw_library(mut app.s,app.m,f.library,app.images)
+    if app.m.modal!=0 { draw_confirmation(mut app.s,app.m) }
+    else if app.m.popup.kind!=0 { draw_popup(mut app.s,app.m.popup) }
+    else if app.s.hot>=THUMB_ID && app.s.hot<LIST_ID {hover_image(app.s,app.m.lib,app.images)}
+    else if app.s.hot!=SEEK {tooltip(mut app.s,now)}
+    if !finish_screen(mut app.s,app.g) {return false}
+    if ready && !app.start_pending { rendered(mut app.p) }
+    app.last_frame=now
+    true
+}
+fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
+    cancel_open(mut app)
+    drop_packet(finish_open(mut app.opening))
+    save_state(mut app)
+    release_session(mut app.p)
+    clear_images(mut app.images)
+    release_graphics(mut app.g)
+    end_screen(mut app.s)
+}
+fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
+    app.p.stats.trace=env("BLOOD_TRACE")=="1"
+    app.m.profile=q.profile.clone()
+    app.m.store=open_doc(join_path(q.profile,"settings.json"),65536)
+    app.m.panel_store=open_doc(join_path(q.profile,"file-panel.json"),131072)
+    app.m.config=load_settings(mut app.m.store)
+    app.m.lib.prefs=load_panel(mut app.m.panel_store)
+    if !app.m.store.writable || !app.m.panel_store.writable {
+        if q.explicit { return false }
+        tell(mut app.m,"設定ファイルが壊れています。上書きせずに起動しました",true)
+    }
+    let initial=rate_percent(env("BLOOD_POC_SPEED"))
+    if initial>0 {
+        if !app.m.config.rates.contains(initial) { let _=add_preset(mut app.m.config,initial) }
+        app.m.config.speed=initial
+    }
+    app.m.timeout=std.text.parse_u64(env("BLOOD_POC_SECONDS")) ?? 0u64
+    app.s.hwnd=make_window()
+    if app.s.hwnd==0 {return false}
+    apply_theme(mut app.s,current_theme(app.m.config.theme))
+    if !graphics(app.s.hwnd,mut app.g) {return false}
+    if app.m.lib.prefs.show { read_saved_library(mut app.m.lib,absolute(q.media)) }
+    if q.media!="" {request_media(mut app,q.media)}
+    else if app.m.config.resume && app.m.lib.prefs.last_path!="" {
+        let path=app.m.lib.prefs.last_path.clone()
+        if same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path); app.restart_at=app.m.lib.prefs.last_time }
+    }
+    app.m.last_move=Win.ticks()
+    app.m.last_save=Win.ticks()
     true
 }
 
-fn media_input(hwnd: u64, ev: Event) -> Event needs { Win } {
-    if ev.action == QUIT { return Event { action: QUIT } }
-    if ev.action == REPLACE || ev.action == OPEN {
-        let path = if ev.action == OPEN { choose(hwnd) } else { ev.path.clone() }
-        if path.len() > 0 {
-            let file = local_path(path)
-            if file.len() > 0 { return Event { action: REPLACE, path: file } }
-            title(hwnd,"ローカル動画を指定してください")
-        }
-    }
-    Event {}
-}
-
-fn load_comments(mut p: Playback, path: str, g: Graphics) -> Event needs { Win, Callbacks, Com, std.Unsafe } {
-    if env("BLOOD_POC_COMMENTS") == "0" { return Event {} }
-    let id = video_id(path)
-    if id == "" { return Event {} }
-    title(p.hw,"公開コメントを取得中")
-    let job = start_fetch(id)
-    if job.thread == 0 { return Event {} }
-    while Win.wait(job.thread,15) == 258 {
-        let ev = media_input(p.hw,poll(p.hw))
-        if ev.action != 0 {
-            let _ = finish_fetch(job,true)
-            return ev
-        }
-    }
-    let rows = finish_fetch(job,false)
-    log("comments=${rows.len()}")
-    for i in 0..rows.len() {
-        if i%64 == 0 {
-            let ev = media_input(p.hw,poll(p.hw))
-            if ev.action != 0 { return ev }
-        }
-        add_label(g,mut p.overlay,rows[i])
-    }
-    Event {}
-}
-
-fn play(hwnd: u64, path: str, mut g: Graphics) -> Event needs { Win, Callbacks, Com, std.Unsafe } {
-    let p = Playback { hw: hwnd }
-    defer {
-        report(p,"close")
-        close_audio(mut p.a)
-        release(p.v.pending)
-        release(p.v.reader)
-        clear_overlay(mut p.overlay)
-        release_processor(mut g)
-    }
-    title(hwnd,"読み込み中")
-    if !init_video(mut p.v,mut g,path) { return Event {} }
-    p.t.length = duration(p.v.reader)
-    if env("BLOOD_POC_SPEED") == "2" { p.t.speed = 200 }
-    let timeout = std.text.parse_u64(env("BLOOD_POC_SECONDS")) ?? 0u64
-    p.stats.trace = env("BLOOD_TRACE") == "1"
-    if !present(g,mut p.overlay,0) { return Event {} }
-    let change = load_comments(mut p,path,g)
-    if change.action != 0 { return change }
-    if audio_init(mut p.a,path,p.t.speed) && prime_audio(mut p.a) && p.a.count > 0 && play_audio(mut p.a,true) {
-        p.audio_ok = true
-        p.t.by_audio = true
-    } else { lose_audio(mut p) }
-    p.stats.started = std.perf.now_ns()
-    anchor(mut p.t,0,p.stats.started)
-    update_title(p)
-    report(p,"start")
-    loop {
-        if timeout > 0 && timeout <= 3600 && std.perf.now_ns()-p.stats.started >= timeout*1000000000 {
-            return Event { action: QUIT }
-        }
-        let ev = poll(hwnd)
-        if ev.action == OPEN || ev.action == REPLACE || ev.action == QUIT {
-            let resume = ev.action == OPEN && !p.t.paused && !p.t.ended
-            if resume { pause(mut p,true) }
-            let next = media_input(hwnd,ev)
-            if next.action != 0 { return next }
-            if resume { pause(mut p,false) }
-        }
-        if ev.action == PAUSE {
-            if p.t.ended {
-                p.t.paused = false
-                if !seek(mut p,mut g,0) { return Event {} }
-            } else {
-                let paused = !p.t.paused
-                pause(mut p,paused)
-            }
-        }
-        if ev.action == NORMAL { change_rate(mut p,100) }
-        if ev.action == DOUBLE { change_rate(mut p,200) }
-        if ev.action == BACK || ev.action == FORWARD {
-            let target = seek_target(p.t.media,p.t.length,ev.action == FORWARD)
-            if !seek(mut p,mut g,target) { return Event {} }
-        }
-        if (p.t.paused || p.t.ended) && !p.dirty { Win.sleep(15); continue }
-        let previous = p.v.uploaded
-        let prior_time = p.t.media
-        if !p.t.paused && !p.t.ended {
-            tick(mut p)
-            if !frame(mut p.v,mut g,p.t.media) { return Event {} }
-            if reached_end(p.t,p.v.eof,p.v.pending!=0) {
-                p.t.ended = true
-                update_title(p)
-            }
-        } else if p.t.paused && p.dirty {
-            if !frame(mut p.v,mut g,p.t.media) { return Event {} }
-        }
-        if Win.minimized(hwnd) != 0 { Win.sleep(10); p.stats.last = 0; continue }
-        // Some software DXGI implementations ignore Present(1) pacing.
-        // Avoid costly duplicate copies while the picture has not changed.
-        if p.v.cpu.enabled && !p.dirty && !p.t.ended && p.v.uploaded == previous &&
-            (prior_time == p.t.media || p.overlay.cues.len() == 0) &&
-            std.perf.now_ns()-p.stats.last < 12000000 {
-            Win.sleep(1)
-            continue
-        }
-        if !show_frame(mut p,g) { return Event {} }
-        if p.t.ended { report(p,"end") }
-    }
-}
-
-fn run() -> u8 needs { Win, Callbacks, Com, std.Unsafe } {
-    let _ = Win.dpi()
-    if failed(Win.co(0,0),"COM") { return 2u8 }
+fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
+    if Win.dpi_context(-4)==0 { let _=Win.dpi() }
+    if failed(Win.co(0,2),"COM") {return 2u8}
     defer { Win.unco() }
-    if failed(Win.mf_start(0x20070,0),"MFStartup") { return 2u8 }
-    defer { let _ = Win.mf_stop() }
-    let h = make_window()
-    if h == 0 { return 2u8 }
-    defer { let _ = Win.destroy(h) }
-    let g = Graphics {}
-    defer { release_graphics(mut g) }
-    let path = local_path(launch_path())
-    let message = IDLE
-    loop {
-        if path != "" {
-            if g.dev == 0 && !graphics(h,mut g) {
-                release_graphics(mut g)
-                message = "描画の初期化に失敗しました"
-            } else {
-                let next = play(h,path,mut g)
-                if next.action == QUIT { return 0u8 }
-                if next.action == REPLACE { path = next.path.clone(); continue }
-                message = "再生エラー  |  別の動画をドロップ または Ctrl+O"
-            }
-            path = ""
-        }
-        title(h,message)
-        while path == "" {
-            let next = media_input(h,poll(h))
-            if next.action == QUIT { return 0u8 }
-            if next.action == REPLACE { path = next.path.clone(); break }
-            notice(h,message)
-            Win.sleep(30)
-        }
+    if failed(Win.mf_start(0x20070,0),"MFStartup") {return 2u8}
+    defer { let _=Win.mf_stop() }
+    let q=launch()
+    let app=App {}
+    if q.invalid || !setup(mut app,q) {
+        let _=Win.message(0,wide("保存先または描画環境を確認できません。起動を中止します。"),wide(IDLE),0x10)
+        release_graphics(mut app.g)
+        end_screen(mut app.s)
+        return 2u8
     }
+    defer { cleanup(mut app) }
+    let began=Win.ticks()
+    while !app.m.done {
+        pump(mut app)
+        if app.m.done {break}
+        let now=Win.ticks()
+        if app.m.timeout>0 && app.m.timeout<=3600 {
+            if (app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000) ||
+               (app.p.stats.started==0 && now-began>=app.m.timeout*1000+5000) {break}
+        }
+        service_open(mut app)
+        advance_player(mut app)
+        if app.m.full && now>=app.next_clock {
+            let time:[u16;8]=[0;8]
+            Win.local_time(mut time)
+            let text=date_label(time)
+            if text!=app.m.date { app.m.date=text;app.s.dirty=true }
+            app.next_clock=now+500
+        }
+        let hidden=app.m.full && app.m.media!="" && app.m.popup.kind==0 && !app.p.t.paused && !app.p.t.ended &&
+            app.s.down==0 && app.s.focus==0 && now>app.m.last_move+2600
+        if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
+        if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}
+        if app.m.config.resume && now>app.m.last_save+12000 && app.m.media!="" {save_state(mut app)}
+        if Win.minimized(app.s.hwnd)!=0 {start_playback(mut app);Win.sleep(10);continue}
+        if app.s.dirty || app.p.dirty {
+            let before=app.g.rt
+            if !refresh_size(mut app.s,mut app.g) {return 3u8}
+            if before!=app.g.rt {clear_images(mut app.images)}
+        }
+        if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
+        let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
+        if active && (app.last_picture!=app.p.v.uploaded || now>=app.last_frame+40) {app.s.dirty=true}
+        if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});continue}
+        if !draw_main(mut app,now) {return 3u8}
+        start_playback(mut app)
+        app.p.dirty=false
+    }
+    0u8
 }
-
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { Win, Callbacks, Com } { run() } }
+    provide { std.Unsafe } { provide { Win,Callbacks,Com } { run() } }
 }

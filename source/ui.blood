@@ -1,8 +1,10 @@
 namespace player
 
-const HELP: str = "Ctrl+O 開く  |  Ctrl+↓ 1x  Ctrl+↑ 2x  |  Space 一時停止  |  ← → 5秒  |  Esc 終了"
-const IDLE: str = "動画をドロップ または Ctrl+O で開く"
-
+const CLASS_NAME:str="NiconeonBloodWindow"
+const IDLE:str="Niconeon  ·  Blood"
+const APP_CLOSE:u32=0x8001
+const APP_REDRAW:u32=0x8002
+const APP_THEME:u32=0x8003
 fn log(s: str) needs { Win } {
     let text = std.bytes.of_str("$s\r\n")
     let n: [u32;1] = [0]
@@ -10,16 +12,7 @@ fn log(s: str) needs { Win } {
 }
 
 fn title(hwnd: u64, s: str) needs { Win } {
-    let _ = Win.title(hwnd, wide("Blood Niconeon  |  $s  |  $HELP"))
-}
-
-fn notice(hwnd: u64, s: str) needs { Win } {
-    let dc = Win.getdc(hwnd)
-    if dc != 0 {
-        let r: [u32;4] = [0,0,1280,720]
-        let _ = Win.text(dc,wide(s),0xffffffff,mut r,0x25)
-        let _ = Win.releasedc(hwnd,dc)
-    }
+    let _ = Win.title(hwnd, wide("Niconeon  ·  $s"))
 }
 
 @c_fn("bn_window")
@@ -45,23 +38,52 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
             let previous = Win.user_set(h,-21,0)
             if previous != 0 { let _ = Win.free(previous) }
         }
-        if msg == 16 { Win.quit(0); return 0 }
+        if msg == 16 { let _=Win.post(h,APP_CLOSE,0,0); return 0 }
+        if msg==0x14 { return 1 }
+        if msg==0x133 && Win.user_get(h,0)!=0 {
+            let _=Win.bg_color(w,Win.user_get(h,8).to_u32())
+            let _=Win.set_color(w,Win.user_get(h,16).to_u32())
+            return Win.user_get(h,0)
+        }
+        if msg==0x24 && l!=0 {
+            provide { std.Unsafe } {
+                let sizes=std.ffi.MutPtr.from_raw<i32>(l)
+                let dpi=Win.dpi_for(h).to_i32()
+                sizes.write_at(6,420*dpi/96)
+                sizes.write_at(7,360*dpi/96)
+            }
+            return 0
+        }
+        if msg==0x2e0 && l!=0 {
+            provide { std.Unsafe } {
+                let r=std.ffi.Ptr.from_raw<i32>(l)
+                let _=Win.place(h,0,r.read(),r.read_at(1),r.read_at(2)-r.read(),r.read_at(3)-r.read_at(1),0x14)
+            }
+            let _=Win.post(h,APP_THEME,0,0)
+            return 0
+        }
+        if msg==0x1a || msg==0x31a || msg==0x15 { let _=Win.post(h,APP_THEME,0,0) }
+        if msg==5 || msg==6 || msg==7 || msg==8 || msg==0x232 || msg==0x0111 || msg==0x0f {
+            let _=Win.post(h,APP_REDRAW,0,0)
+        }
         Win.defproc(h,msg,w,l)
     }
 }
 
 fn make_window() -> u64 needs { Win, Callbacks } {
     let instance = Win.module(0)
-    let cls = wide("BloodNiconeonV2")
+    let cls = wide(CLASS_NAME)
     let addr = Win.alloc(64,cls.len()*2)
     if addr == 0 { return 0 }
     Win.copy_wide(addr,cls,cls.len()*2)
-    let wc: [u64;9] = [0,Callbacks.window_fn().raw(),0,instance,0,Win.cursor(0,32512),6,0,addr]
+    let wc: [u64;9] = [8,Callbacks.window_fn().raw(),pair(0,24),instance,0,Win.cursor(0,32512),0,0,addr]
     let atom = Win.register(wc)
     let _ = Win.free(addr)
     if atom == 0 { return 0 }
-    let style: u32 = 0xca0000
-    let rc: [u32;4] = [0,0,1280,720]
+    let style: u32 = 0x02cf0000
+    let w=std.num.clamp(Win.system_metric(0)-110,480i32,1440i32).to_u32()
+    let h=std.num.clamp(Win.system_metric(1)-146,360i32,870i32).to_u32()
+    let rc: [u32;4] = [0,0,w,h]
     let _ = Win.adjust(mut rc,style,0)
     let hwnd = Win.window(0,cls,wide(IDLE),style,40,40,extent(rc[2],rc[0]),extent(rc[3],rc[1]),0,0,instance,0)
     if hwnd != 0 {
@@ -80,42 +102,14 @@ fn env(name: str) -> str needs { Win } {
     if n == 0 || n >= data.len() { return "" }
     std.utf16.utf16_to_utf8_lossy(data[0..n])
 }
-fn launch_path() -> str needs { Win, std.Unsafe } {
-    let video = env("BLOOD_POC_VIDEO")
-    if video.len() > 0 { return video }
-    let count: [u32;1] = [0]
-    let argv = Win.argv(Win.command(),mut count)
-    if argv == 0 { return "" }
-    let path = ""
-    if count[0] > 1 {
-        let p = std.ffi.Ptr.from_raw<u64>(argv).read_at(1)
-        let n = Win.length(p).to_u64()
-        if n > 0 && n < 32768 {
-            let buf = Vec.filled<u16>(n,0)
-            Win.load_wide(mut buf,p,n*2)
-            path = std.utf16.utf16_to_utf8_lossy(buf)
-        }
-    }
-    let _ = Win.free(argv)
-    path
-}
-
-fn local_path(s: str) -> str needs { Win } {
-    if s.len() == 0 || s.contains("://") || s.starts_with("\\\\") || s.starts_with("//") { return "" }
-    let buf = Vec.filled<u16>(32768,0)
-    let n = Win.fullpath(wide(s),32768,mut buf,0).to_u64()
-    if n < 4 || n >= 32768 || buf[1] != 58 { return "" }
-    if (Win.attrs_file(buf) & 16) != 0 { return "" }
-    std.utf16.utf16_to_utf8_lossy(buf[0..n])
-}
-
-fn choose(hwnd: u64) -> str needs { Win } {
+fn choose(hwnd: u64) -> str needs { Win } { choose_media(hwnd,false) }
+fn choose_media(hwnd: u64,comments:bool) -> str needs { Win } {
     log("input=picker")
     // OPENFILENAMEW is 152 bytes on x64. OFN_NOCHANGEDIR avoids global cwd changes.
     let file = Win.alloc(64,65536)
     if file == 0 { return "" }
     defer { let _ = Win.free(file) }
-    let filter = wide("Video\0*.mp4;*.mkv;*.mov;*.wmv;*.avi;*.m4v;*.webm\0All files\0*.*\0")
+    let filter = if comments {wide("Comments\0*.comments.json;*.json\0All files\0*.*\0")} else {wide("Video\0*.mp4;*.mkv;*.mov;*.wmv;*.avi;*.m4v;*.webm\0All files\0*.*\0")}
     let mask = Win.alloc(64,filter.len()*2)
     if mask == 0 { return "" }
     defer { let _ = Win.free(mask) }
@@ -151,40 +145,12 @@ fn key_action(key: u64, ctrl: bool, shift: bool, repeat: bool) -> u64 {
         if key == 40 { return NORMAL }
         return 0
     }
-    if key == 27 { return QUIT }
+    if key == 27 { return CANCEL }
     if key == 32 { return PAUSE }
     if key == 37 { return BACK }
     if key == 39 { return FORWARD }
     0
 }
-struct Event { action: u64 = 0, path: str = "" }
-
-fn poll(hwnd: u64) -> Event needs { Win } {
-    let m: [u64;6] = [0;6]
-    while Win.peek(mut m,0,0,0,1) != 0 {
-        let msg = m[1] & 0xffffffffu64
-        if msg == 18 { return Event { action: QUIT } }
-        if msg == 256 {
-            let action = key_action(m[2],Win.key(17)<0,Win.key(16)<0,(m[3] & 0x40000000u64)!=0)
-            if action != 0 { return Event { action } }
-            continue
-        }
-        let _ = Win.translate(m)
-        let _ = Win.dispatch(m)
-        if msg == 0x233 { break }
-    }
-    if Win.user_get(hwnd,-21) != 0 {
-        let data = Win.user_set(hwnd,-21,0)
-        let n = Win.length(data).to_u64()
-        let path = Vec.filled<u16>(n,0)
-        Win.load_wide(mut path,data,n*2)
-        let _ = Win.free(data)
-        log("input=drop")
-        return Event { action: REPLACE, path: std.utf16.utf16_to_utf8_lossy(path) }
-    }
-    Event {}
-}
-
 test "open and speed are disjoint for all virtual keys" {
     for k in 0..256u64 {
         let a = key_action(k,true,false,false)
@@ -199,5 +165,118 @@ test "open and speed are disjoint for all virtual keys" {
     assert key_action(32,false,false,false) == PAUSE
     assert key_action(37,false,false,false) == BACK
     assert key_action(39,false,false,false) == FORWARD
-    assert key_action(27,false,false,false) == QUIT
+    assert key_action(27,false,false,false) == CANCEL
+}
+
+fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
+    // SetWindowTheme synchronously broadcasts WM_THEMECHANGED. Reapplying
+    // an unchanged native theme would continuously repost APP_THEME.
+    let native=s.edit_brush==0 || s.palette.dark!=theme.dark || s.palette.contrast!=theme.contrast
+    s.palette=theme
+    let h=s.hwnd
+    if native {set_window_theme(h,theme)}
+    if s.edit_brush!=0 { let _=Win.delete_gdi(s.edit_brush) }
+    s.edit_brush=Win.brush_color(reverse_rgb(theme.raised))
+    let _=Win.user_set(h,0,s.edit_brush)
+    let _=Win.user_set(h,8,reverse_rgb(theme.raised).to_u64())
+    let _=Win.user_set(h,16,reverse_rgb(theme.text).to_u64())
+    if native && s.edit!=0 { set_window_theme(s.edit,theme) }
+    s.dirty=true
+}
+fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
+    let client:[i32;4]=[0;4]
+    if Win.client(s.hwnd,mut client)==0 || client[2]<=0 || client[3]<=0 { return true }
+    let x=client[2].to_u32()
+    let y=client[3].to_u32()
+    let dpi=Win.dpi_for(s.hwnd)
+    let scale=if dpi>=72 {dpi.to_f32()/96.0} else {1.0f32}
+    let active=Win.foreground()==s.hwnd
+    if active!=s.active || x!=g.px || y!=g.py || scale!=s.scale { s.dirty=true }
+    if scale!=s.scale && s.edit_font!=0 {
+        let _=Win.send_msg(s.edit,0x30,0,0)
+        let _=Win.delete_gdi(s.edit_font)
+        s.edit_font=0
+    }
+    s.active=active
+    s.scale=scale
+    s.width=x.to_f32()/scale
+    s.height=y.to_f32()/scale
+    resize_graphics(mut g,x,y)
+}
+fn end_screen(mut s:Screen) needs { Win,Com,std.Unsafe } {
+    clear_labels(mut s)
+    if s.hwnd!=0 && Win.is_window(s.hwnd)!=0 { let _=Win.destroy(s.hwnd) }
+    if s.edit_font!=0 { let _=Win.delete_gdi(s.edit_font) }
+    if s.edit_brush!=0 { let _=Win.delete_gdi(s.edit_brush) }
+    s=Screen {}
+}
+
+fn full_mode(h:u64,mut m:Model,mut s:Screen,on:bool,auto:bool) needs { Win } {
+    if on==m.full { return }
+    if on {
+        let info:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
+        if Win.monitor_info(Win.monitor(h,2),mut info)==0 { return }
+        m.maximized=Win.is_max(h)!=0
+        if m.maximized { let _=Win.show(h,9) }
+        let _=Win.window_rect(h,mut m.old_rect)
+        m.old_style=Win.user_get(h,-16)
+        m.prior_focus=s.focus
+        s.focus=0
+        let _=Win.set_focus(h)
+        let _=Win.user_set(h,-16,(m.old_style & 0xff30ffffu64) | 0x80000000u64)
+        let _=Win.place(h,0,info[1],info[2],info[3]-info[1],info[4]-info[2],0x20)
+    } else {
+        let r=m.old_rect
+        let _=Win.user_set(h,-16,m.old_style)
+        let _=Win.place(h,0,r[0],r[1],r[2]-r[0],r[3]-r[1],0x24)
+        if m.maximized { let _=Win.show(h,3) }
+        s.focus=m.prior_focus
+    }
+    m.full=on
+    m.automatic=auto && on
+    m.last_move=Win.ticks()
+    m.hide=false
+    s.dirty=true
+}
+
+fn edit_value(s:Screen) -> str needs { Win } {
+    if s.edit==0 { return "" }
+    let buf:[u16;1025]=[0;1025]
+    let _=Win.get_text(s.edit,mut buf,1025)
+    utf16z(buf)
+}
+
+/// Native EDIT supplies IME composition, selection, clipboard and undo.
+/// It receives keyboard messages before player shortcuts.
+fn edit_box(mut s:Screen,id:u64,r:Rect,initial:str,placeholder:str) needs { Win,Com,std.Unsafe } {
+    let t=s.palette
+    pill(s.paint,r,6.0,t.raised)
+    hit(mut s,id,r,placeholder,true)
+    focus_ring(s,id,r)
+    if s.focus!=id {
+        let text=if initial=="" {placeholder.clone()} else {initial.clone()}
+        fit_label(mut s,rect(r.x+9.0,r.y,r.w-16.0,r.h),text,13.0,if initial=="" {t.muted} else {t.text},false)
+        return
+    }
+    let create=s.edit==0
+    if create {
+        s.edit=Win.window(0,wide("EDIT"),wide(initial),0x40010080,0,0,16,16,s.hwnd,1,Win.module(0),0)
+        let _=Win.send_msg(s.edit,0xc5,1024,0)
+        set_window_theme(s.edit,t)
+    }
+    if s.edit_font==0 {
+        s.edit_font=Win.make_font(-(14.0*s.scale).to_i32(),0,0,0,400,0,0,0,1,0,0,5,0,wide("Yu Gothic UI"))
+        let _=Win.send_msg(s.edit,0x30,s.edit_font,1)
+    }
+    if create || s.edit_id!=id || Win.visible(s.edit)==0 {
+        let _=Win.title(s.edit,wide(initial))
+        s.edit_id=id
+        let _=Win.show(s.edit,5)
+        let _=Win.set_focus(s.edit)
+        let _=Win.send_msg(s.edit,0xb1,0,BAD_HANDLE)
+    }
+    let sc=s.scale
+    let _=Win.place(s.edit,0,((r.x+7.0)*sc).to_i32(),((cy(r)-10.0)*sc).to_i32(),
+        (maxf(10.0,r.w-14.0)*sc).to_i32(),(21.0*sc).to_i32(),0x14)
+    s.edit_used=true
 }

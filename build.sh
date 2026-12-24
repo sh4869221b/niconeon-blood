@@ -30,5 +30,6 @@ printf '%s\n' ir/*.ll | xargs -P 4 -n 1 bash -c '
 "$ZIG" cc -target x86_64-windows-gnu -O2 obj/*.o -Wl,--subsystem,windows -o BloodNiconeon.exe \
   -ld3d11 -ldxgi -ld2d1 -ldwrite -lmfplat -lmf -lmfreadwrite -lole32 -luser32 -lkernel32 \
   -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lcomdlg32 -lgdi32 -lwinhttp \
+  -ldwmapi -luxtheme -lshlwapi -lcrypt32 -loleaut32 -lwindowscodecs -limm32 -lcomctl32 \
   -lxaudio2_9 -lapi-ms-win-core-synch-l1-2-0
 sha256sum "$work/BloodNiconeon.exe"

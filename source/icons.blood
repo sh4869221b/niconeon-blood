@@ -5,6 +5,11 @@ fn chevron(p:Paint,x:f32,y:f32,dx:f32,dy:f32,c:u32) needs { Com,std.Unsafe } {
     line(p,x-dx+dy,y-dy-dx,x,y,1.8,c)
     line(p,x,y,x-dx-dy,y-dy+dx,1.8,c)
 }
+fn dropdown(mut s:Screen,id:u64,r:Rect,title:str) needs {Com,std.Unsafe} {
+    let c=control(mut s,id,r,title,false)
+    draw_text(mut s,rect(r.x+1.0,r.y,r.w-18.0,r.h),title,13.0,c,1,false)
+    chevron(s.paint,right(r)-13.5,cy(r)+2.0,0.0,3.4,c)
+}
 fn play_mark(p:Paint,x:f32,y:f32,sz:f32,c:u32) needs { Com,std.Unsafe } {
     let n=(sz*1.6).to_u64()
     for i in 0..n {
