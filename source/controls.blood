@@ -1,0 +1,162 @@
+namespace player
+
+fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let r=f.header
+    shade(p,r,0.0,t.bar,if m.full {0.94f32} else {1.0f32})
+    let x=r.x+14.0
+    if !m.full {
+        icon_button(mut s,PANEL,rect(x,10.0,34.0,34.0),"ライブラリを切り替え   Ctrl+B",m.lib.prefs.show)
+        x+=44.0
+    }
+    if !loaded {
+        logo(p,x+12.0,27.0,0.84,t.accent)
+        draw_text(mut s,rect(x+33.0,5.0,maxf(1.0,r.w-200.0),44.0),"Niconeon",18.0,t.text,0,true)
+    } else {
+        let name=basename(m.media)
+        let spare=if m.full {318.0f32} else {146.0f32}
+        let text_area=rect(x,3.0,right(r)-x-spare,48.0)
+        fit_label(mut s,text_area,name,14.0,t.text,true)
+        hit(mut s,902,text_area,name,false)
+    }
+    let last=right(r)-49.0
+    icon_button(mut s,OPEN,rect(last-83.0,10.0,36.0,34.0),"動画を開く   Ctrl+O",false)
+    icon_button(mut s,TOGGLE_COMMENTS,rect(last-41.0,10.0,36.0,34.0),if m.config.comments {"弾幕を隠す   C"} else {"弾幕を表示   C"},m.config.comments)
+    icon_button(mut s,MENU,rect(last,10.0,36.0,34.0),"メニュー   Shift+F10",false)
+    box(p,rect(r.x,53.0,r.w,1.0),t.line)
+}
+fn draw_clock(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
+    if !m.full { return }
+    let x=s.width-if f.hidden {196.0f32} else {339.0f32}
+    let r=rect(x,11.0,180.0,32.0)
+    shade(s.paint,r,7.0,0x060b10,0.92)
+    draw_text(mut s,r,m.date,14.0,0xf9fbfd,1,true)
+}
+fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let x=cx(r)
+    let y=cy(r)-3.0
+    let ink=if t.contrast {t.text} else {0xeef6ffu32}
+    let soft=if t.contrast {t.muted} else {0x9daec2u32}
+    let mint=if t.contrast {t.text} else {0x56e4c3u32}
+    if r.h>235.0 {
+        let yy=y-70.0
+        outline(p,rect(x-40.0,yy-23.0,80.0,48.0),10.0,1.8,if t.contrast {t.text} else {0x476078u32})
+        line(p,x-39.0,yy+14.0,x+39.0,yy+14.0,1.2,0x476078)
+        circle(p,x-17.0,yy+14.0,3.2,mint)
+        play_mark(p,x,yy-4.0,10.0,mint)
+    }
+    let title=if m.pending!="" {"動画を読み込み中…"} else {"動画をここにドロップ"}
+    draw_text(mut s,rect(r.x,y-34.0,r.w,38.0),title,21.0,ink,1,true)
+    draw_text(mut s,rect(r.x,y+6.0,r.w,26.0),"ライブラリからダブルクリックでも再生できます",13.0,soft,1,false)
+    if r.h>168.0 {
+        let b=rect(x-87.0,y+52.0,174.0,42.0)
+        hit(mut s,OPEN,b,"動画を開く   Ctrl+O",false)
+        pill(p,b,8.0,if t.contrast {t.accent} else {mint})
+        if s.hot==OPEN { shade(p,b,8.0,0xffffff,0.15) }
+        draw_text(mut s,b,"動画を開く    Ctrl+O",14.0,if t.contrast {t.on_accent} else {0x102f2au32},1,true)
+    }
+}
+
+fn seek_bar(mut s:Screen,m:Model,r:Rect,t:Timeline,ready:bool) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let theme=s.palette
+    let track=rect(r.x+18.0,r.y+1.0,r.w-36.0,34.0)
+    let y=bottom(track)-6.0
+    let duration_ms=t.length/10000
+    let time=if m.dragging==SEEK {m.scrub/10000} else {t.media/10000}
+    let progress=if duration_ms>0 {boundf(time.to_f32()/duration_ms.to_f32(),0.0,1.0)} else {0.0f32}
+    let pos=track.x+track.w*progress
+    if ready && m.config.density && m.heat.max>0 && m.heat.length>0 {
+        let h=m.heat
+        let col=track.w*h.step.to_f32()/h.length.to_f32()
+        for i in 0..h.counts.len() {
+            if h.counts[i]==0 { continue }
+            let x=track.x+i.to_f32()*col
+            let height=2.0+16.0*h.counts[i].to_f32()/h.max.to_f32()
+            let w=minf(col-1.0,right(track)-x)
+            shade(p,rect(x,y-height-5.0,w,height),0.8,theme.accent,if x<pos {0.78f32} else {0.45f32})
+        }
+    }
+    pill(p,rect(track.x,y-2.0,track.w,4.0),2.0,theme.line)
+    if duration_ms==0 || !ready { return }
+    pill(p,rect(track.x,y-2.0,pos-track.x,4.0),2.0,theme.accent)
+    circle(p,pos,y,if s.hot==SEEK || s.down==SEEK {7.0f32} else {5.0f32},theme.accent)
+    hit(mut s,SEEK,track,"再生位置",true)
+    focus_ring(s,SEEK,track)
+    if s.hot==SEEK || m.dragging==SEEK {
+        let preview=slider_value(track,s.x,duration_ms)
+        let text=if m.config.density {density_hint(m.heat,preview)} else {time_text(preview)}
+        let w=minf(track.w,text_glyph(mut s,text,13.0,false).w+24.0)
+        let b=rect(boundf(s.x-w*0.5,track.x,right(track)-w),track.y-33.0,w,30.0)
+        pill(p,b,5.0,theme.raised)
+        draw_text(mut s,b,text,13.0,theme.text,1,false)
+    }
+}
+
+fn transport(mut s:Screen,m:Model,f:Frame,playback:Playback) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let r=f.footer
+    let ready=m.media!=""
+    shade(p,r,0.0,t.bar,if m.full {0.95f32} else {1.0f32})
+    seek_bar(mut s,m,r,playback.t,ready)
+    let x=r.x+14.0
+    let y=r.y+44.0
+    let paused=playback.t.paused || playback.t.ended
+    let play=rect(x+74.0,y-2.0,40.0,40.0)
+    let prev=rect(x,y,34.0,36.0)
+    let back=rect(x+36.0,y,34.0,36.0)
+    let forward=rect(x+118.0,y,34.0,36.0)
+    if ready {
+        icon_button(mut s,START,prev,"先頭へ   Home",false)
+        icon_button(mut s,BACK,back,"5 秒戻る   ←",false)
+        hit(mut s,PAUSE,play,if paused {"再生   Space"} else {"一時停止   Space"},true)
+        circle(p,cx(play),cy(play),if s.hot==PAUSE && !t.still {21.0f32} else {20.0f32},t.accent)
+        icon(p,play,PAUSE,paused,t.on_accent)
+        focus_ring(s,PAUSE,play)
+        icon_button(mut s,FORWARD,forward,"5 秒進む   →",false)
+    } else {
+        icon(p,prev,START,false,t.muted)
+        icon(p,back,BACK,false,t.muted)
+        icon(p,forward,FORWARD,false,t.muted)
+        for rr in [back,forward] { draw_text(mut s,rr,"5",10.0,t.muted,1,true) }
+        circle(p,cx(play),cy(play),20.0,t.raised)
+        play_mark(p,cx(play),cy(play),10.0,t.muted)
+        hit(mut s,OPEN,play,"動画を開く",false)
+    }
+    let now=if m.dragging==SEEK {m.scrub} else {playback.t.media}
+    let stamp="${time_text(now/10000)}   /   ${time_text(playback.t.length/10000)}"
+    let stamp_r=rect(x+168.0,y,minf(170.0,r.w-190.0),36.0)
+    label(mut s,stamp_r,stamp,if f.compact {12.0f32} else {14.0f32},t.text)
+    let last=right(r)-50.0
+    let yy=if f.narrow {y+40.0} else {y}
+    let rate=rect(last-226.0,yy+1.0,66.0,34.0)
+    pill(p,rate,7.0,t.raised)
+    button(mut s,RATE,rate,"${speed_text(m.config.speed)}×  ▾",false)
+    icon_button(mut s,MUTE,rect(last-151.0,yy,34.0,36.0),if m.config.muted {"消音を解除   M"} else {"消音   M"},m.config.muted || m.config.volume==0)
+    let vol=rect(last-108.0,yy+2.0,88.0,32.0)
+    let part=vol.w*m.config.volume.to_f32()/100.0
+    let col=if m.config.muted {t.muted} else {t.accent}
+    pill(p,rect(vol.x,cy(vol)-2.0,vol.w,4.0),2.0,t.line)
+    pill(p,rect(vol.x,cy(vol)-2.0,part,4.0),2.0,col)
+    circle(p,vol.x+part,cy(vol),5.0,col)
+    hit(mut s,VOLUME,vol,"音量   ${m.config.volume}%",true)
+    focus_ring(s,VOLUME,vol)
+    icon_button(mut s,FULLSCREEN,rect(last,yy,36.0,36.0),"全画面   F11",m.full)
+}
+fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
+    let t=s.palette
+    let text=if m.pending!="" {"準備中   ${basename(m.pending)}"} else if m.notice!="" {m.notice.clone()} else {m.status.clone()}
+    if text=="" { return }
+    let v=f.viewport
+    let w=minf(v.w-24.0,text_glyph(mut s,text,12.0,false).w+32.0)
+    let r=rect(v.x+12.0,f.footer.y-39.0,w,28.0)
+    shade(s.paint,r,6.0,0x0c131f,0.94)
+    let danger=m.problem && m.notice!=""
+    circle(s.paint,r.x+11.0,cy(r),3.0,if danger {0xff9393u32} else {0x59e3c0u32})
+    fit_label(mut s,rect(r.x+21.0,r.y,w-29.0,28.0),text,12.0,if danger {0xffb7b7u32} else {0xe6f3ffu32},false)
+    hit(mut s,901,r,text,false)
+}

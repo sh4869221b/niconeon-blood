@@ -1,0 +1,68 @@
+namespace player
+
+@derive(Copy)
+struct Theme {
+    dark: bool = true
+    contrast: bool = false
+    still: bool = false
+    bg: u32 = 0x10151e
+    bar: u32 = 0x161d28
+    raised: u32 = 0x202a39
+    hover: u32 = 0x293649
+    line: u32 = 0x303d4e
+    text: u32 = 0xf1f6fc
+    muted: u32 = 0xa6b6ca
+    accent: u32 = 0x56e4c3
+    on_accent: u32 = 0x0a302a
+    select: u32 = 0x16423f
+    inactive: u32 = 0x313d4d
+    focus: u32 = 0x80bfff
+    danger: u32 = 0xff9499
+    video: u32 = 0x070b11
+    on_select: u32 = 0xf1f6fc
+}
+fn light_palette() -> Theme {
+    Theme { dark:false,bg:0xf3f6fa,bar:0xffffff,raised:0xe9eff5,hover:0xdfeaf2,line:0xc9d5e2,
+        text:0x122033,muted:0x4d6076,accent:0x007961,on_accent:0xffffff,select:0xc9f4e9,
+        inactive:0xdde6f1,focus:0x0057ba,danger:0xb72638,video:0x090f17,on_select:0x083b34 }
+}
+fn reverse_rgb(c: u32) -> u32 { ((c&255)<<16) | (c&0xff00) | ((c>>16)&255) }
+fn registry_flag(label: str, default_on: bool) -> bool needs { Win } {
+    let data: [u32;1]=[0]
+    let count: [u32;1]=[4]
+    if Win.reg_dword(-2147483647,wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),wide(label),
+        0x10,0,mut data,mut count)!=0 { return default_on }
+    data[0]!=0
+}
+fn current_theme(mode: u64) -> Theme needs { Win } {
+    let contrast: [u32;4]=[16,0,0,0]
+    let hc=Win.system_settings(0x42,16,mut contrast,0)!=0 && (contrast[1]&1)!=0
+    let animation: [u32;1]=[1]
+    let _=Win.system_settings(0x1042,0,mut animation,0)
+    if hc {
+        let bg=reverse_rgb(Win.sys_color(5))
+        let fg=reverse_rgb(Win.sys_color(8))
+        let hi=reverse_rgb(Win.sys_color(13))
+        let on=reverse_rgb(Win.sys_color(14))
+        return Theme {dark:bg<fg,contrast:true,still:true,bg,bar:bg,raised:bg,hover:hi,line:fg,text:fg,
+            muted:fg,accent:hi,on_accent:on,select:hi,inactive:bg,focus:fg,danger:fg,video:bg,on_select:on}
+    }
+    let dark=mode==2 || (mode==0 && !registry_flag("AppsUseLightTheme",false))
+    let theme=if dark {Theme {}} else {light_palette()}
+    theme.still=animation[0]==0
+    theme
+}
+fn set_window_theme(hwnd: u64,theme: Theme) needs { Win } {
+    let dark=if theme.dark && !theme.contrast {1u32} else {0u32}
+    if Win.dwm_attr(hwnd,20,[dark],4)<0 { let _=Win.dwm_attr(hwnd,19,[dark],4) }
+    let _=Win.default_theme(hwnd,wide(if dark==1 {"DarkMode_Explorer"} else {"Explorer"}),0)
+}
+fn theme_name(i: u64) -> str {
+    match i {1=>"ライト",2=>"ダーク",_=>"システム"}
+}
+test "text palettes distinguish selection and COLORREF swaps red and blue" {
+    assert reverse_rgb(0x123456)==0x563412
+    for t in [Theme {},light_palette()] {
+        assert t.select!=t.inactive && t.on_accent!=t.accent && t.text!=t.bar && t.focus!=t.bg
+    }
+}

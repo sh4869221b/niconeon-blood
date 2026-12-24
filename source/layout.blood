@@ -1,0 +1,214 @@
+namespace player
+
+const PANEL:u64=10
+const MENU:u64=11
+const TOGGLE_COMMENTS:u64=12
+const FULLSCREEN:u64=13
+const START:u64=14
+const MUTE:u64=15
+const SEEK:u64=16
+const VOLUME:u64=17
+const RATE:u64=18
+const VIDEO_FACE:u64=19
+const STOP:u64=20
+const SETTINGS:u64=21
+const COMMENT_LIST:u64=22
+const OFFLINE:u64=23
+const SHORTCUTS:u64=24
+const ABOUT:u64=25
+const OPEN_COMMENTS:u64=26
+const FETCH:u64=27
+const CHANGE_ID:u64=28
+const FILTERS:u64=29
+const UNDO_NG:u64=30
+const DENSITY:u64=31
+const DEMO:u64=32
+const LIBRARY:u64=35
+const FOLDER:u64=36
+const PARENT:u64=37
+const REFRESH:u64=38
+const SEARCH:u64=39
+const SPLIT:u64=40
+const SORT:u64=41
+const DIRECTION:u64=42
+const COLUMNS:u64=43
+const CLEAR_SEARCH:u64=44
+const SCROLL:u64=45
+const RECYCLE:u64=46
+const PERMANENT:u64=47
+const PLAY_ROW:u64=48
+const THUMB:u64=49
+const DEFAULT_WIDTHS:u64=50
+const COMMENT_MENU:u64=51
+const RESUME:u64=52
+const ACCEPT:u64=53
+const CANCEL:u64=54
+const DIMMER:u64=55
+const RATE_EDIT:u64=56
+const FONT_EDIT:u64=57
+const HISTORY_ADD:u64=58
+const HISTORY_SHOW:u64=59
+const HISTORY_REFRESH:u64=60
+const CANCEL_FETCH:u64=61
+const LOGIN:u64=62
+const LOGOUT:u64=63
+const CHECK_LOGIN:u64=64
+const CLOSE_DIALOG:u64=65
+const FOLDER_ENTER:u64=66
+const COLUMN_ID:u64=70
+const DIVIDER_ID:u64=80
+const SIZE_ID:u64=90
+const SORT_ID:u64=95
+const RATE_ID:u64=100
+const ROW_ID:u64=1000000
+const THUMB_ID:u64=2000000
+const LIST_ID:u64=3000000
+const MENU_ID:u64=4000000
+
+@derive(Copy)
+struct Frame {
+    library:Rect=Rect {}
+    header:Rect=Rect {}
+    viewport:Rect=Rect {}
+    footer:Rect=Rect {}
+    narrow:bool=false
+    compact:bool=false
+    hidden:bool=false
+}
+fn layout(w:f32,h:f32,prefs:PanelPrefs,full:bool,hide_controls:bool) -> Frame {
+    let lw=if prefs.show && !full && w>=545.0 { minf(prefs.width.to_f32(),w-330.0) } else {0.0}
+    let head=if full {0.0} else {54.0}
+    let foot=if w-lw<610.0 {132.0} else {98.0}
+    let pw=w-lw
+    let top=if full {0.0} else {head}
+    let vheight=if full {h} else {maxf(1.0,h-top-foot)}
+    Frame { library:rect(0.0,0.0,lw,h),header:rect(lw,0.0,pw,54.0),
+        viewport:rect(lw,top,pw,vheight),footer:rect(lw,h-foot,pw,foot),
+        narrow:pw<610.0,compact:pw<480.0,hidden:full && hide_controls }
+}
+fn fit_aspect(view:Rect,w:f32,h:f32) -> Rect {
+    if w<=0.0 || h<=0.0 { return view }
+    let k=minf(view.w/w,view.h/h)
+    rect(cx(view)-w*k*0.5,cy(view)-h*k*0.5,w*k,h*k)
+}
+fn picture_rect(view:Rect,v:Video,g:Graphics) -> Rect {
+    if v.cpu.enabled { return fit_aspect(view,v.cpu.width.to_f32(),v.cpu.height.to_f32()) }
+    fit_aspect(view,g.width.to_f32(),g.height.to_f32())
+}
+fn time_text(ms:u64) -> str {
+    let sec=ms/1000
+    if sec>=3600 { return "${sec/3600}:${two((sec/60)%60)}:${two(sec%60)}" }
+    "${sec/60}:${two(sec%60)}"
+}
+fn grid_size(p:PanelPrefs) -> f32 { 42.0+16.0*p.size.to_f32() }
+fn panel_rows(r:Rect) -> Rect { rect(0.0,168.0,r.w,maxf(0.0,r.h-203.0)) }
+fn page_count(r:Rect,p:PanelPrefs) -> u64 { std.num.max(1u64,(panel_rows(r).h/grid_size(p)).to_u64()) }
+fn slider_value(r:Rect,x:f32,max:u64) -> u64 {
+    if r.w<=0.0 { return 0 }
+    let f=boundf((x-r.x)/r.w,0.0,1.0)
+    (f.to_f64()*max.to_f64()+0.5).to_u64()
+}
+fn nearest_tick(at_ms:u64, span_ms:u64, step:u64) -> u64 {
+    if span_ms==0 { return 0 }
+    std.num.min(at_ms,span_ms-1)/step
+}
+struct Heatmap { counts:Vec<u64>=[], step:u64=1000, max:u64=0, length:u64=0 }
+fn histogram(rows:[Comment], span_ms:u64, width:f32) -> Heatmap {
+    if span_ms==0 || span_ms>86400000 { return Heatmap {} }
+    let cols=boundf(width/3.0,2.0,320.0).to_u64()
+    let step=(span_ms+cols*1000-1)/(cols*1000)*1000
+    let n=(span_ms+step-1)/step
+    let result=Heatmap {step,counts:Vec.filled<u64>(n,0),length:span_ms}
+    for row in rows {
+        if row.ms>=span_ms { continue }
+        let i=row.ms/step
+        result.counts[i]+=1
+        result.max=std.num.max(result.max,result.counts[i])
+    }
+    result
+}
+fn density_hint(h:Heatmap,ms:u64) -> str {
+    if h.counts.len()==0 { return time_text(ms) }
+    let i=nearest_tick(ms,h.length,h.step)
+    let until=std.num.min((i+1)*h.step,h.length)
+    "${time_text(ms)}   ·   ${time_text(i*h.step)}–${time_text(until)}   ${h.counts[i]} 件"
+}
+
+struct Choice { id:u64, title:str, suffix:str="", checked:bool=false, disabled:bool=false, danger:bool=false }
+struct Popup {
+    kind:u64=0
+    x:f32=0.0
+    y:f32=0.0
+    index:u64=0
+    top:u64=0
+    items:Vec<Choice>=[]
+    owner:u64=0
+    prior:u64=0
+}
+struct Model {
+    profile:str=""
+    config:Settings=Settings {}
+    store:Document=Document {}
+    panel_store:Document=Document {}
+    lib:Library=Library {}
+    popup:Popup=Popup {}
+    media:str=""
+    active_id:Identity=Identity {}
+    video_id:str=""
+    pending:str=""
+    generation:u64=0
+    prepared:u64=0
+    notice:str=""
+    problem:bool=false
+    full:bool=false
+    automatic:bool=false
+    hide:bool=false
+    last_move:u64=0
+    prior_focus:u64=0
+    old_style:u64=0
+    old_rect:[i32;4]=[0;4]
+    maximized:bool=false
+    date:str=""
+    source:str=""
+    status:str=""
+    rows:Vec<Comment>=[]
+    all:Vec<Comment>=[]
+    heat:Heatmap=Heatmap {}
+    modal:u64=0
+    modal_top:u64=0
+    overlay_revision:u64=0
+    scrub:u64=0
+    dragging:u64=0
+    divider:Rect=Rect {}
+    origin:f32=0.0
+    drag0:f32=0.0
+    drag1:f32=0.0
+    dirty_since:u64=0
+    tooltip_at:u64=0
+    last_save:u64=0
+    done:bool=false
+    timeout:u64=0
+    demo:bool=false
+    login_status:str="未ログイン"
+    undo:str=""
+    diagnostics:str=""
+}
+
+fn tell(mut m:Model, text:str,error:bool) { m.notice=text.clone(); m.problem=error }
+test "narrow stage reflows controls without rewriting chosen width, fullscreen preserves panel" {
+    let p=PanelPrefs {width:515}
+    let f=layout(720.0,480.0,p,false,false)
+    assert f.library.w==390.0 && f.narrow && f.viewport.h>200.0
+    assert layout(1380.0,820.0,p,false,false).library.w==515.0
+    let full=layout(1920.0,1080.0,p,true,true)
+    assert full.library.w==0.0 && full.viewport.h==1080.0 && full.hidden
+    assert fit_aspect(rect(0.0,0.0,1000.0,500.0),100.0,100.0).w==500.0
+}
+test "heatmap records actual time, excludes end, spans at least one second" {
+    let rows:Vec<Comment>=[Comment {body:"A",ms:1},Comment {body:"B",ms:1999},Comment {body:"C",ms:2000}]
+    let h=histogram(rows,2000,1280.0)
+    assert h.step==1000 && h.counts.len()==2 && h.counts[1]==1 && h.max==1
+    assert nearest_tick(2000,2000,h.step)==1
+    assert slider_value(rect(20.0,0.0,100.0,40.0),70.0,1000)==500
+    assert time_text(3723000)=="1:02:03"
+}

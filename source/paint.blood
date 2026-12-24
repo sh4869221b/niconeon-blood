@@ -1,0 +1,239 @@
+namespace player
+
+@derive(Copy)
+struct Rect { x:f32=0.0, y:f32=0.0, w:f32=0.0, h:f32=0.0 }
+fn rect(x:f32,y:f32,w:f32,h:f32) -> Rect { Rect {x,y,w,h} }
+fn right(r:Rect) -> f32 { r.x+r.w }
+fn bottom(r:Rect) -> f32 { r.y+r.h }
+fn cx(r:Rect) -> f32 { r.x+r.w*0.5 }
+fn cy(r:Rect) -> f32 { r.y+r.h*0.5 }
+fn inside(r:Rect,x:f32,y:f32) -> bool { x>=r.x && y>=r.y && x<right(r) && y<bottom(r) }
+fn inset(r:Rect,p:f32) -> Rect { rect(r.x+p,r.y+p,r.w-2.0*p,r.h-2.0*p) }
+fn minf(a:f32,b:f32)->f32 { if a<b {a} else {b} }
+fn maxf(a:f32,b:f32)->f32 { if a>b {a} else {b} }
+fn boundf(v:f32,low:f32,high:f32)->f32 { maxf(low,minf(high,v)) }
+fn rgba(rgb:u32,a:f32) -> [f32;4] {
+    [((rgb>>16)&255).to_f32()/255.0,((rgb>>8)&255).to_f32()/255.0,(rgb&255).to_f32()/255.0,a]
+}
+
+@derive(Copy)
+struct Paint { rt:u64=0, ink:u64=0, font:u64=0, dw:u64=0 }
+@derive(Copy)
+struct Glyph { layout:u64=0,w:f32=0.0,h:f32=0.0 }
+struct Hit { id:u64, area:Rect, hint:str="", tab:bool=true }
+struct Screen {
+    hwnd:u64=0
+    paint:Paint=Paint {}
+    palette:Theme=Theme {}
+    width:f32=1280.0
+    height:f32=720.0
+    scale:f32=1.0
+    active:bool=true
+    dirty:bool=true
+    labels:Map<str,Glyph>=Map.new()
+    hits:Vec<Hit>=[]
+    hot:u64=0
+    focus:u64=0
+    down:u64=0
+    x:f32=0.0
+    y:f32=0.0
+    since:u64=0
+    scroll:u64=0
+    edit:u64=0
+    edit_id:u64=0
+    edit_font:u64=0
+    edit_brush:u64=0
+    edit_used:bool=false
+    tab:u64=0
+}
+
+fn paint_target(g:Graphics) -> Paint { Paint {rt:g.rt,ink:g.ink,font:g.font,dw:g.dw} }
+fn clear_labels(mut s:Screen) needs { Com,std.Unsafe } {
+    for key in s.labels.keys_view() {
+        if s.labels.get_view(key) is .Some(g) { release(g.layout) }
+    }
+    s.labels=Map.new()
+}
+fn set_ink(p:Paint,color:u32,a:f32) needs { Com,std.Unsafe } {
+    Com.color(slot(p.ink,8),p.ink,rgba(color,a))
+}
+fn shade(p:Paint,r:Rect,radius:f32,color:u32,a:f32) needs { Com,std.Unsafe } {
+    if r.w<=0.0 || r.h<=0.0 { return }
+    set_ink(p,color,a)
+    let area:[f32;6]=[r.x,r.y,right(r),bottom(r),radius,radius]
+    let index=if radius>0.0 {19u64} else {17u64}
+    Com.fill(slot(p.rt,index),p.rt,area,p.ink)
+}
+fn box(p:Paint,r:Rect,color:u32) needs { Com,std.Unsafe } { shade(p,r,0.0,color,1.0) }
+fn pill(p:Paint,r:Rect,radius:f32,color:u32) needs { Com,std.Unsafe } { shade(p,r,radius,color,1.0) }
+fn outline(p:Paint,r:Rect,radius:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
+    if r.w<=0.0 || r.h<=0.0 { return }
+    set_ink(p,color,1.0)
+    Com.edge(slot(p.rt,18),p.rt,[r.x,r.y,right(r),bottom(r),radius,radius],p.ink,thick,0)
+}
+fn circle(p:Paint,x:f32,y:f32,r:f32,color:u32) needs { Com,std.Unsafe } {
+    set_ink(p,color,1.0)
+    Com.fill(slot(p.rt,21),p.rt,[x,y,r,r],p.ink)
+}
+fn ring(p:Paint,x:f32,y:f32,r:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
+    set_ink(p,color,1.0)
+    Com.edge(slot(p.rt,20),p.rt,[x,y,r,r],p.ink,thick,0)
+}
+fn line(p:Paint,x:f32,y:f32,u:f32,v:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
+    set_ink(p,color,1.0)
+    Com.segment(slot(p.rt,15),p.rt,point(x,y),point(u,v),p.ink,thick,0)
+}
+fn clip(p:Paint,r:Rect) needs { Com,std.Unsafe } {
+    Com.push_clip(slot(p.rt,45),p.rt,[r.x,r.y,right(r),bottom(r)],1)
+}
+fn unclip(p:Paint) needs { Com,std.Unsafe } { Com.begin(slot(p.rt,46),p.rt) }
+fn image(p:Paint,bitmap:u64,r:Rect) needs { Com,std.Unsafe } {
+    if bitmap!=0 && r.w>0.0 && r.h>0.0 {
+        Com.bitmap(slot(p.rt,26),p.rt,bitmap,[r.x,r.y,right(r),bottom(r)],1.0,1,0)
+    }
+}
+
+fn glyph(p:Paint,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
+    if text=="" { return Glyph {} }
+    let value=wide(text)
+    let n=(value.len()-1).to_u32()
+    let out:[u64;1]=[0]
+    if Com.layout(slot(p.dw,18),p.dw,value,n,p.font,65535.0,512.0,mut out)<0 { return Glyph {} }
+    let layout=out[0]
+    let _=Com.size(slot(layout,35),layout,size,pair(0,n))
+    if bold { let _=Com.bold(slot(layout,32),layout,650,pair(0,n)) }
+    let _=Com.toggle(slot(layout,5),layout,1)
+    let metrics:[f32;9]=[0.0;9]
+    if Com.metrics(slot(layout,60),layout,mut metrics)<0 { release(layout); return Glyph {} }
+    Glyph {layout,w:metrics[3],h:metrics[4]}
+}
+fn text_glyph(mut s:Screen,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
+    let key="${size.to_bits()}/$bold/$text"
+    if s.labels.get_view(key) is .Some(found) { return found.to_owned() }
+    let g=glyph(s.paint,text,size,bold)
+    s.labels.insert(key,g)
+    g
+}
+fn draw_text(mut s:Screen,r:Rect,text:str,size:f32,color:u32,align:u64,bold:bool) needs { Com,std.Unsafe } {
+    if r.w<1.0 || r.h<1.0 || text=="" { return }
+    let g=text_glyph(mut s,text,size,bold)
+    if g.layout==0 { return }
+    let x=if align==1 {cx(r)-g.w/2.0} else if align==2 {right(r)-g.w} else {r.x}
+    let y=cy(r)-g.h/2.0
+    set_ink(s.paint,color,1.0)
+    let cut=g.w>r.w || g.h>r.h+3.0
+    if cut { clip(s.paint,r) }
+    Com.draw(slot(s.paint.rt,28),s.paint.rt,point(x,y),g.layout,s.paint.ink,0)
+    if cut { unclip(s.paint) }
+}
+fn label(mut s:Screen,r:Rect,text:str,size:f32,color:u32) needs { Com,std.Unsafe } {
+    draw_text(mut s,r,text,size,color,0,false)
+}
+fn fit_label(mut s:Screen,r:Rect,text:str,size:f32,color:u32,bold:bool) needs { Com,std.Unsafe } {
+    if r.w<=0.0 { return }
+    let units=(r.w*1.92/size).to_u64()
+    let value=ellipsis(text,units)
+    for i in 0..6u64 {
+        if text_glyph(mut s,value,size,bold).w<=r.w || units<=3 { break }
+        units-=1
+        value=ellipsis(text,units)
+    }
+    draw_text(mut s,r,value,size,color,0,bold)
+}
+
+fn begin_screen(mut s:Screen,g:Graphics) needs { Com,std.Unsafe } {
+    s.paint=paint_target(g)
+    if s.labels.len()>1024 { clear_labels(mut s) }
+    s.hits.clear()
+    s.edit_used=false
+    Com.scale_dpi(slot(g.rt,51),g.rt,96.0*s.scale,96.0*s.scale)
+    Com.begin(slot(g.rt,48),g.rt)
+    Com.clear(slot(g.rt,47),g.rt,rgba(s.palette.bg,1.0))
+}
+fn finish_screen(mut s:Screen,g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
+    if s.edit!=0 && !s.edit_used { let _=Win.show(s.edit,0) }
+    s.dirty=false
+    if failed(Com.end_draw(slot(g.rt,49),g.rt,0,0),"EndDraw") { return false }
+    if g.auxiliary { return true }
+    let hr=Com.present(slot(g.swap,8),g.swap,1,0)
+    if hr==0x087a0001 { Win.sleep(25) }
+    !failed(hr,"Present")
+}
+
+fn hit(mut s:Screen,id:u64,r:Rect,hint:str,tab:bool) {
+    if r.w>0.0 && r.h>0.0 { s.hits.push(Hit { id,area:r,hint:hint.clone(),tab }) }
+}
+fn area_for(s:Screen,id:u64) -> Rect {
+    for h in s.hits { if h.id==id { return h.area } }
+    Rect {}
+}
+fn locate(s:Screen,x:f32,y:f32) -> u64 {
+    let i=s.hits.len()
+    while i>0 {
+        i-=1
+        if inside(s.hits[i].area,x,y) { return s.hits[i].id }
+    }
+    0
+}
+fn next_tab(s:Screen,back:bool) -> u64 {
+    let items:Vec<u64>=[]
+    let pos=s.hits.len()
+    for h in s.hits {
+        if !h.tab { continue }
+        if h.id==s.focus { pos=items.len() }
+        items.push(h.id)
+    }
+    if items.len()==0 { return 0 }
+    if pos>=items.len() { return if back {items[items.len()-1]} else {items[0]} }
+    if back { return items[(pos+items.len()-1)%items.len()] }
+    items[(pos+1)%items.len()]
+}
+fn focus_ring(s:Screen,id:u64,r:Rect) needs { Com,std.Unsafe } {
+    if s.focus==id && s.active { outline(s.paint,inset(r,-1.5),6.0,1.75,s.palette.focus) }
+}
+fn control(mut s:Screen,id:u64,r:Rect,hint:str,on:bool) -> u32 needs { Com,std.Unsafe } {
+    hit(mut s,id,r,hint,true)
+    let t=s.palette
+    let hot=s.hot==id || s.down==id
+    if hot || on { pill(s.paint,r,6.0,if on {t.select} else {t.hover}) }
+    if t.contrast { outline(s.paint,r,4.0,1.0,t.text) }
+    focus_ring(s,id,r)
+    if on || (hot && t.contrast) { return t.on_select }
+    t.text
+}
+fn button(mut s:Screen,id:u64,r:Rect,text:str,on:bool) needs { Com,std.Unsafe } {
+    let fg=control(mut s,id,r,text,on)
+    draw_text(mut s,r,text,13.0,fg,1,on)
+}
+fn primary(mut s:Screen,id:u64,r:Rect,text:str) needs { Com,std.Unsafe } {
+    hit(mut s,id,r,text,true)
+    let t=s.palette
+    pill(s.paint,r,8.0,t.accent)
+    if s.hot==id { shade(s.paint,r,8.0,0xffffff,0.12) }
+    draw_text(mut s,r,text,14.0,t.on_accent,1,true)
+    focus_ring(s,id,r)
+}
+fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
+    if !s.active || s.down!=0 || s.hot==0 || now<s.since+450 { return }
+    let text=""
+    for h in s.hits {
+        if h.id==s.hot { text=h.hint.clone(); break }
+    }
+    if text=="" { return }
+    let t=s.palette
+    let width=minf(s.width-12.0,text_glyph(mut s,text,13.0,false).w+22.0)
+    let r=rect(boundf(s.x+10.0,6.0,s.width-width-6.0),if s.y+60.0<s.height {s.y+21.0} else {s.y-42.0},width,32.0)
+    pill(s.paint,r,6.0,t.bar)
+    outline(s.paint,r,6.0,1.0,t.line)
+    fit_label(mut s,inset(r,7.0),text,13.0,t.text,false)
+}
+
+test "hit order, edge boundaries and cyclic tab navigation" {
+    let s=Screen {}
+    hit(mut s,1,rect(0.0,0.0,20.0,20.0),"base",true)
+    hit(mut s,2,rect(10.0,0.0,20.0,20.0),"top",true)
+    hit(mut s,3,rect(4.0,0.0,2.0,2.0),"drag",false)
+    assert locate(s,10.0,5.0)==2 && locate(s,30.0,4.0)==0
+    s.focus=1
+    assert next_tab(s,false)==2 && next_tab(s,true)==2
+}

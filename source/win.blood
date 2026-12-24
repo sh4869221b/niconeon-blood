@@ -29,6 +29,43 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn default_theme(arg0: u64, @ptr arg1: [u16], arg2: u64) -> i32 = "SetWindowTheme"
+    fn is_max(arg0: u64) -> i32 = "IsZoomed"
+    fn is_window(arg0: u64) -> i32 = "IsWindow"
+    fn track_mouse(@ptr mut arg0: [u64]) -> i32 = "TrackMouseEvent"
+    fn cursor_shape(arg0: u64) -> u64 = "SetCursor"
+    fn visible(arg0: u64) -> i32 = "IsWindowVisible"
+    fn move_window(arg0: u64, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: i32) -> i32 = "MoveWindow"
+    fn make_font(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: u32, arg6: u32, arg7: u32, arg8: u32, arg9: u32, arg10: u32, arg11: u32, arg12: u32, @ptr arg13: [u16]) -> u64 = "CreateFontW"
+    fn delete_gdi(arg0: u64) -> i32 = "DeleteObject"
+    fn brush_color(arg0: u32) -> u64 = "CreateSolidBrush"
+    fn bg_color(arg0: u64, arg1: u32) -> u32 = "SetBkColor"
+    fn set_color(arg0: u64, arg1: u32) -> u32 = "SetTextColor"
+    fn get_text(arg0: u64, @ptr mut arg1: [u16], arg2: i32) -> i32 = "GetWindowTextW"
+    fn send_msg(arg0: u64, arg1: u32, arg2: u64, arg3: u64) -> u64 = "SendMessageW"
+    fn post(arg0: u64, arg1: u32, arg2: u64, arg3: u64) -> i32 = "PostMessageW"
+    fn pixel(arg0: u64, arg1: i32, arg2: i32) -> u32 = "GetPixel"
+    fn get_capture() -> u64 = "GetCapture"
+    fn uncapture() -> i32 = "ReleaseCapture"
+    fn capture(arg0: u64) -> u64 = "SetCapture"
+    fn to_client(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "ScreenToClient"
+    fn get_cursor(@ptr mut arg0: [i32]) -> i32 = "GetCursorPos"
+    fn set_focus(arg0: u64) -> u64 = "SetFocus"
+    fn focus() -> u64 = "GetFocus"
+    fn raise_window(arg0: u64) -> i32 = "SetForegroundWindow"
+    fn foreground() -> u64 = "GetForegroundWindow"
+    fn reg_dword(arg0: i64, @ptr arg1: [u16], @ptr arg2: [u16], arg3: u32, arg4: u64, @ptr mut arg5: [u32], @ptr mut arg6: [u32]) -> i32 = "RegGetValueW"
+    fn dwm_attr(arg0: u64, arg1: u32, @ptr arg2: [u32], arg3: u32) -> i32 = "DwmSetWindowAttribute"
+    fn sys_color(arg0: i32) -> u32 = "GetSysColor"
+    fn system_settings(arg0: u32, arg1: u32, @ptr mut arg2: [u32], arg3: u32) -> i32 = "SystemParametersInfoW"
+    fn system_metric(arg0: i32) -> i32 = "GetSystemMetrics"
+    fn monitor_info(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "GetMonitorInfoW"
+    fn monitor(arg0: u32) -> u64 = "MonitorFromWindow"
+    fn place(arg0: u64, arg1: u64, arg2: i32, arg3: i32, arg4: i32, arg5: i32, arg6: u32) -> i32 = "SetWindowPos"
+    fn window_rect(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "GetWindowRect"
+    fn client(arg0: u64, @ptr mut arg1: [i32]) -> i32 = "GetClientRect"
+    fn dpi_for(arg0: u64) -> u32 = "GetDpiForWindow"
+    fn dpi_context(arg0: i64) -> i32 = "SetProcessDpiAwarenessContext"
     fn final_path(arg0: u64, @ptr mut arg1: [u16], arg2: u32, arg3: u32) -> u32 = "GetFinalPathNameByHandleW"
     fn message(arg0: u64, @ptr arg1: [u16], @ptr arg2: [u16], arg3: u32) -> i32 = "MessageBoxW"
     fn co_create(arg0: Guid, arg1: u64, arg2: u32, arg3: Guid, @ptr mut arg4: [u64]) -> i32 = "CoCreateInstance"
@@ -129,6 +166,21 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn bold(arg0: u64, arg1: u64, arg2: u32, arg3: u64) -> i32
+    @indirect fn rt_resize(arg0: u64, arg1: u64, @ptr arg2: [u32]) -> i32
+    @indirect fn rt_hwnd(arg0: u64, arg1: u64, @ptr arg2: [u32], @ptr arg3: [u64], @ptr mut arg4: [u64]) -> i32
+    @indirect fn upload_data(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u32], arg4: u32) -> i32
+    @indirect fn image_data(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u32], arg4: u32, @ptr arg5: [u32], @ptr mut arg6: [u64]) -> i32
+    @indirect fn shared_bitmap(arg0: u64, arg1: u64, arg2: Guid, arg3: u64, @ptr arg4: [u32], @ptr mut arg5: [u64]) -> i32
+    @indirect fn resized(arg0: u64, arg1: u64, arg2: u32, arg3: u32, arg4: u32, arg5: u32, arg6: u32) -> i32
+    @indirect fn matrix(arg0: u64, arg1: u64, @ptr arg2: [f32])
+    @indirect fn scale_dpi(arg0: u64, arg1: u64, arg2: f32, arg3: f32)
+    @indirect fn clear(arg0: u64, arg1: u64, @ptr arg2: [f32])
+    @indirect fn push_clip(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u32)
+    @indirect fn bitmap(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [f32], arg4: f32, arg5: u32, arg6: u64)
+    @indirect fn segment(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: f32, arg6: u64)
+    @indirect fn edge(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u64, arg4: f32, arg5: u64)
+    @indirect fn fill(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u64)
     @indirect fn dialog(arg0: u64, arg1: u64, arg2: u64) -> i32
     @indirect fn recycle(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u32, @ptr mut arg5: [u64]) -> i32
     @indirect fn bind(arg0: u64, arg1: u64, arg2: u64, arg3: Guid, arg4: Guid, @ptr mut arg5: [u64]) -> i32
