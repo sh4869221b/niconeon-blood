@@ -1,0 +1,206 @@
+namespace player
+
+fn pair(low: u32, high: u32) -> u64 { low.to_u64() | (high.to_u64() << 32) }
+fn point(x: f32, y: f32) -> u64 { pair(x.to_bits(),y.to_bits()) }
+fn failed(code: i32, step: str) -> bool needs { Win } {
+    if code < 0 { log("error=$step hr=$code"); return true }
+    false
+}
+
+struct Graphics {
+    dev: u64 = 0
+    ctx: u64 = 0
+    swap: u64 = 0
+    back: u64 = 0
+    video: u64 = 0
+    d2d: u64 = 0
+    rt: u64 = 0
+    ink: u64 = 0
+    shadow: u64 = 0
+    dw: u64 = 0
+    font: u64 = 0
+    manager: u64 = 0
+    vd: u64 = 0
+    vc: u64 = 0
+    enumerator: u64 = 0
+    processor: u64 = 0
+    output: u64 = 0
+    width: u32 = 0
+    height: u32 = 0
+}
+
+fn release_processor(mut g: Graphics) needs { Com, std.Unsafe } {
+    release(g.output)
+    release(g.processor)
+    release(g.enumerator)
+    g.output = 0
+    g.processor = 0
+    g.enumerator = 0
+}
+fn release_graphics(mut g: Graphics) needs { Com, std.Unsafe } {
+    release_processor(mut g)
+    release(g.manager)
+    release(g.vc)
+    release(g.vd)
+    release(g.font)
+    release(g.dw)
+    release(g.shadow)
+    release(g.ink)
+    release(g.rt)
+    release(g.d2d)
+    release(g.video)
+    release(g.back)
+    release(g.swap)
+    release(g.ctx)
+    release(g.dev)
+    g = Graphics {}
+}
+
+fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
+    // DXGI_SWAP_CHAIN_DESC, BGRA8_UNORM, two buffers, FLIP_SEQUENTIAL.
+    let desc: [u64;9] = [pair(1280,720),0,87,pair(0,1),pair(0,32),2,hwnd,pair(1,3),0]
+    let swap: [u64;1] = [0]
+    let dev: [u64;1] = [0]
+    let ctx: [u64;1] = [0]
+    if failed(Win.device(0,1,0,0x820,0,0,7,desc,mut swap,mut dev,0,mut ctx),"D3D11") { return false }
+    g.dev = dev[0]
+    g.ctx = ctx[0]
+    g.swap = swap[0]
+    let mt = query(g.dev,IID_ID3D10Multithread)
+    if mt != 0 { let _ = Com.toggle(slot(mt,5),mt,1); release(mt) }
+    let dx = query(g.dev,IID_IDXGIDevice1)
+    if dx != 0 { let _ = Com.toggle(slot(dx,12),dx,1); release(dx) }
+    let p: [u64;1] = [0]
+    if failed(Com.out_guid(slot(g.swap,9),g.swap,0,IID_ID3D11Texture2D,mut p),"back") { return false }
+    g.back = p[0]
+    let td: [u32;11] = [1280,720,1,1,87,1,0,0,40,0,0]
+    if failed(Com.texture(slot(g.dev,5),g.dev,td,0,mut p),"texture") { return false }
+    g.video = p[0]
+    if failed(Win.d2d(0,IID_ID2D1Factory,0,mut p),"D2D") { return false }
+    g.d2d = p[0]
+    let surface = query(g.back,IID_IDXGISurface)
+    if surface == 0 { return false }
+    defer { release(surface) }
+    let props: [u32;7] = [2,87,3,0x42c00000,0x42c00000,0,0]
+    if failed(Com.target(slot(g.d2d,15),g.d2d,surface,props,mut p),"D2D-target") { return false }
+    g.rt = p[0]
+    if Com.brush(slot(g.rt,8),g.rt,[1.0,1.0,1.0,1.0],0,mut p) < 0 { return false }
+    g.ink = p[0]
+    if Com.brush(slot(g.rt,8),g.rt,[0.0,0.0,0.0,0.85],0,mut p) < 0 { return false }
+    g.shadow = p[0]
+    if failed(Win.dwrite(0,IID_IDWriteFactory,mut p),"DWrite") { return false }
+    g.dw = p[0]
+    if failed(Com.font(slot(g.dw,15),g.dw,wide(font_family(g.dw)),0,400,0,5,28.0,wide("ja-jp"),mut p),"font") { return false }
+    g.font = p[0]
+    let token: [u32;1] = [0]
+    if mt == 0 || failed(Win.manager(mut token,mut p),"MF-manager") { return true }
+    g.manager = p[0]
+    if failed(Com.reset(slot(g.manager,7),g.manager,g.dev,token[0]),"DXGI-reset") { return true }
+    g.vd = query(g.dev,IID_ID3D11VideoDevice)
+    g.vc = query(g.ctx,IID_ID3D11VideoContext)
+    true
+}
+
+fn processor(mut g: Graphics, width: u32, height: u32) -> bool needs { Win, Com, std.Unsafe } {
+    if width == 0 || height == 0 { return false }
+    if g.processor != 0 && g.width == width && height >= g.height && height-g.height < 16 { return true }
+    release_processor(mut g)
+    let desc: [u32;10] = [0,60,1,width,height,60,1,1280,720,0]
+    let p: [u64;1] = [0]
+    if failed(Com.enum_video(slot(g.vd,10),g.vd,desc,mut p),"VP-enum") { return false }
+    g.enumerator = p[0]
+    if failed(Com.processor(slot(g.vd,4),g.vd,g.enumerator,0,mut p),"VP") { return false }
+    g.processor = p[0]
+    if failed(Com.view_tex(slot(g.vd,9),g.vd,g.video,g.enumerator,[1,0,0,0],mut p),"output-view") { return false }
+    g.output = p[0]
+    let v = g.vc
+    Com.stream_format(slot(v,27),v,g.processor,0,0)
+    Com.stream_rect(slot(v,30),v,g.processor,0,1,[0,0,width,height])
+    Com.stream_rect(slot(v,31),v,g.processor,0,1,[0,0,1280,720])
+    Com.target_rect(slot(v,13),v,g.processor,1,[0,0,1280,720])
+    g.width = width
+    g.height = height
+    true
+}
+
+fn upload(g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    if Com.out_index(slot(sample,40),sample,0,mut p) < 0 { return false }
+    let buffer = p[0]
+    defer { release(buffer) }
+    let dx = query(buffer,IID_IMFDXGIBuffer)
+    if dx == 0 { log("error=no-DXGI-buffer"); return false }
+    defer { release(dx) }
+    if Com.query(slot(dx,3),dx,IID_ID3D11Texture2D,mut p) < 0 { return false }
+    let surface = p[0]
+    defer { release(surface) }
+    let sub: [u32;1] = [0]
+    if Com.index(slot(dx,4),dx,mut sub) < 0 { return false }
+    if failed(Com.view_tex(slot(g.vd,8),g.vd,surface,g.enumerator,[0,1,0,sub[0]],mut p),"input-view") { return false }
+    let input = p[0]
+    defer { release(input) }
+    let stream: [u64;9] = [1,0,0,0,input,0,0,0,0]
+    !failed(Com.blit(slot(g.vc,53),g.vc,g.processor,g.output,0,1,stream),"NV12-blit")
+}
+
+@derive(Copy)
+struct Label { layout: u64, rgba: [f32;4] }
+struct Overlay { labels: Vec<Label> = [], cues: Vec<Cue> = [], active: Vec<Active> = [] }
+
+fn clear_overlay(mut o: Overlay) needs { Com, std.Unsafe } {
+    for label in o.labels { release(label.layout) }
+    o = Overlay {}
+}
+fn add_label(g: Graphics, mut o: Overlay, c: Comment) needs { Win, Com, std.Unsafe } {
+    let text = wide(c.body)
+    let n = (text.len()-1).to_u32()
+    let p: [u64;1] = [0]
+    if failed(Com.layout(slot(g.dw,18),g.dw,text,n,g.font,4096.0,48.0,mut p),"layout") { return }
+    let layout = p[0]
+    let _ = Com.size(slot(layout,35),layout,c.size.to_f32(),pair(0,n))
+    let _ = Com.toggle(slot(layout,5),layout,1)
+    let m: [f32;9] = [0.0;9]
+    if failed(Com.metrics(slot(layout,60),layout,mut m),"metrics") { release(layout); return }
+    let width: f32 = if m[3] >= 4090.0 { 4096.0 } else { m[3]+6.0 }
+    let at = c.ms * 1000000u64
+    let start_lane = if c.mode == 1 { 16u64 } else if c.mode == 2 { 19u64 } else { 0u64 }
+    let end_lane = if c.mode == 1 { 19u64 } else if c.mode == 2 { 22u64 } else { 12u64 }
+    for lane in start_lane..end_lane {
+        if allocate(o.cues,at,width,lane) {
+            let rgb = c.rgb
+            let rgba: [f32;4] = [(rgb >> 16).to_f32()/255.0,((rgb >> 8) & 255).to_f32()/255.0,(rgb & 255).to_f32()/255.0,1.0]
+            o.cues.push(Cue { start: at, lane, width, label: o.labels.len() })
+            o.labels.push(Label { layout, rgba })
+            return
+        }
+    }
+    release(layout)
+}
+
+fn present(g: Graphics, mut o: Overlay, ns: u64) -> bool needs { Win, Com, std.Unsafe } {
+    Com.copy_tex(slot(g.ctx,47),g.ctx,g.back,g.video)
+    visible_into(o.cues,ns,mut o.active)
+    Com.begin(slot(g.rt,48),g.rt)
+    for a in o.active {
+        let label = o.labels[a.label]
+        Com.color(slot(g.ink,8),g.ink,label.rgba)
+        Com.draw(slot(g.rt,28),g.rt,point(a.x+4.0,a.y+1.0),label.layout,g.shadow,2)
+        Com.draw(slot(g.rt,28),g.rt,point(a.x+3.0,a.y),label.layout,g.ink,2)
+    }
+    if failed(Com.end_draw(slot(g.rt,49),g.rt,0,0),"EndDraw") { return false }
+    let hr = Com.present(slot(g.swap,8),g.swap,1,0)
+    if hr == 0x087a0001 { Win.sleep(30) }
+    !failed(hr,"Present")
+}
+fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
+    let result: [u64;1] = [0]
+    if Com.fonts(slot(dw,3),dw,mut result,0) < 0 { return "Meiryo" }
+    let fonts = result[0]
+    defer { release(fonts) }
+    for name in ["Meiryo","Yu Gothic UI","Noto Sans CJK JP","Segoe UI","DejaVu Sans"] {
+        let idx: [u32;1] = [0]
+        let found: [u32;1] = [0]
+        if Com.family(slot(fonts,5),fonts,wide(name),mut idx,mut found) >= 0 && found[0] != 0 { return name.clone() }
+    }
+    "Meiryo"
+}

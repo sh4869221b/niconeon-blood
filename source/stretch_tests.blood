@@ -1,0 +1,83 @@
+namespace player
+
+test "PCM integers round trip through 8, 16, 24 and 32 bit containers" {
+    let bytes: [u8;4] = [0;4]
+    for width in 1..5u64 {
+        let edge = 1i64 << (width*8-1).to_i64()
+        for value in [-edge,-1i64,0i64,1i64,edge-1] {
+            pack_pcm(mut bytes,0,width,value)
+            assert unpack_pcm(bytes,0,width) == value
+        }
+    }
+}
+
+test "best join follows correlated data and picks the center in silence" {
+    let ref: [f64;4] = [-6.0,8.0,-4.0,-12.0]
+    let data: [f64;10] = [0.0,0.0,0.0,0.0,0.0,-6.0,8.0,-4.0,-12.0,0.0]
+    assert best_offset(ref,data,3,3,1) == 5
+    assert best_offset([0.0f64;4],[0.0f64;10],3,3,2) == 3
+}
+
+test "same join on both channels and no bias on equal samples" {
+    let fmt = shape(8000,4,2)
+    let bytes: [u8;12] = [0,0,0,128,0,0,255,127,0,0,0,128]
+    assert reference_channel(bytes,fmt,3) == 2
+    let out = bytes
+    crossfade(mut out,bytes,fmt,3)
+    for i in 0..12u64 { assert out[i] == bytes[i] }
+}
+
+test "short final hop rounds output up and caps the source clock" {
+    let a = Audio { rate: 48000, align: 4, fmt: shape(48000,4,2), speed: 2 }
+    a.raw = Vec.filled<u8>(11*4,0)
+    a.decoded = 11
+    assert next_take(a) == 0
+    a.eof = true
+    let n = next_take(a)
+    assert n == 11
+    render_pcm(mut a,n)
+    assert a.submitted == 6
+    assert a.rendered == 11
+    a.played = 6
+    assert consumed(a) == 11
+    assert source_done(a)
+}
+
+test "unplayed PCM is retained across speed changes and discarded on seek" {
+    let a = Audio { rate: 48000, align: 2, speed: 2, fmt: shape(48000,2,2) }
+    a.base = SECOND
+    a.first = 8
+    a.decoded = 18
+    a.rendered = 16
+    a.submitted = 8
+    a.played = 6
+    for n in 0..20u64 { a.raw.push(n.to_u8()) }
+    a.stretch.tail.push(42)
+    a.eof = true
+    assert consumed(a) == 12
+    assert audio_time(a) == SECOND+2500
+    rebase_source(mut a)
+    assert a.raw.len() == 12 && a.raw[0] == 8 && a.raw[11] == 19
+    assert a.decoded == 6 && a.rendered == 0 && a.submitted == 0 && a.played == 0
+    assert a.stretch.tail.len() == 0 && a.eof
+    a.speed = 1
+    let n = next_take(a)
+    render_pcm(mut a,n)
+    assert a.submitted == 6
+    for i in 0..12u64 { assert a.stretch.out[i] == (i+8).to_u8() }
+    reset_source(mut a)
+    assert !a.eof && a.raw.len() == 0 && a.stretch.out.len() == 0 && a.decoded == 0
+}
+
+test "clock and accounting across sample rates without rounded block drift" {
+    for rate in [8000u64,11025u64,44100u64,48000u64,96000u64,192000u64] {
+        let fmt = shape(rate,4,2)
+        assert fmt.hop > fmt.radius && fmt.step >= 1
+        let a = Audio { rate, fmt, align: 4, speed: 2, base: SECOND*3 }
+        a.played = rate*3600
+        a.rendered = a.played*2
+        assert audio_time(a) == SECOND*7203
+        a.speed = 1
+        assert audio_time(a) == SECOND*3603
+    }
+}

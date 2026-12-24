@@ -1,0 +1,62 @@
+namespace player
+
+/// Media Foundation units, 100 ns. The voice counts output frames. The player maps
+/// them to source frames at the current speed. Wall time is used only without audio or after audio EOF.
+struct Timeline {
+    speed: u64 = 1
+    anchor: u64 = 0
+    anchor_ns: u64 = 0
+    media: u64 = 0
+    paused: bool = false
+    ended: bool = false
+    by_audio: bool = false
+    length: u64 = 0
+}
+
+fn anchor(mut t: Timeline, media: u64, wall: u64) {
+    t.anchor = media
+    t.media = media
+    t.anchor_ns = wall
+}
+fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
+    if t.paused || t.ended { return }
+    if t.by_audio {
+        t.media = sample_time
+    } else {
+        t.media = t.anchor + ((wall-t.anchor_ns)/100)*t.speed
+    }
+    if t.length > 0 && t.media > t.length { t.media = t.length }
+}
+
+fn seek_target(media: u64, length: u64, forward: bool) -> u64 {
+    let step = SECOND*5
+    if !forward {
+        if media < step { return 0 }
+        return media-step
+    }
+    if length > 0 && media+step >= length {
+        if length <= SECOND/10 { return 0 }
+        return length-SECOND/10
+    }
+    media+step
+}
+test "silent clock continuity speed pause resume seek and audio handoff" {
+    let t = Timeline {}
+    anchor(mut t,0,100)
+    advance(mut t,1000000100,0)
+    assert t.media == SECOND
+    anchor(mut t,SECOND,1000000100)
+    t.speed = 2
+    advance(mut t,2000000100,0)
+    assert t.media == SECOND*3
+    t.paused = true
+    advance(mut t,8000000100,0)
+    assert t.media == SECOND*3
+    t.by_audio = true
+    t.paused = false
+    advance(mut t,9000000100,SECOND*4)
+    assert t.media == SECOND*4
+    assert seek_target(t.media,0,false) == 0
+    assert seek_target(t.media,0,true) == SECOND*9
+    assert seek_target(t.media,SECOND*6,true) == SECOND*6-SECOND/10
+}

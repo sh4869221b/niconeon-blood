@@ -1,0 +1,154 @@
+namespace player
+
+const VIDEO: u32 = 0xfffffffc
+const AUDIO: u32 = 0xfffffffd
+const SECOND: u64 = 10000000
+const LIMIT: u64 = 864000000000
+
+fn reader_for(path: str, manager: u64, stream: u32) -> u64 needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    if Win.attrs(mut p,4) < 0 { return 0 }
+    let a = p[0]
+    defer { release(a) }
+    if manager != 0 {
+        if Com.set_ref(slot(a,27),a,MF_SOURCE_READER_D3D_MANAGER,manager) < 0 ||
+           Com.set_num(slot(a,21),a,MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,1) < 0 ||
+           Com.set_num(slot(a,21),a,MF_SOURCE_READER_DISABLE_DXVA,0) < 0 { return 0 }
+    }
+    if failed(Win.reader(wide(path),a,mut p),"SourceReader") { return 0 }
+    let r = p[0]
+    if Com.select(slot(r,4),r,0xfffffffe,0) < 0 || Com.select(slot(r,4),r,stream,1) < 0 {
+        release(r)
+        return 0
+    }
+    if Win.media_type(mut p) < 0 { release(r); return 0 }
+    let t = p[0]
+    defer { release(t) }
+    let kind = if stream == VIDEO { MFMediaType_Video } else { MFMediaType_Audio }
+    let sub = if stream == VIDEO { NV12 } else { PCM }
+    if Com.set_guid(slot(t,24),t,MF_MT_MAJOR_TYPE,kind) < 0 ||
+       Com.set_guid(slot(t,24),t,MF_MT_SUBTYPE,sub) < 0 ||
+       failed(Com.set_type(slot(r,7),r,stream,0,t),"output-type") {
+        release(r)
+        return 0
+    }
+    r
+}
+
+fn seek_reader(r: u64, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let time: [u64;3] = [20,target,0]
+    !failed(Com.set_time(slot(r,8),r,EMPTY,time),"seek")
+}
+fn duration(r: u64) -> u64 needs { Win, Com, std.Unsafe } {
+    let value: [u64;3] = [0;3]
+    if Com.duration(slot(r,12),r,0xffffffff,MF_PD_DURATION,mut value) < 0 { return 0 }
+    let result = if value[0] & 65535 == 21 && value[1] <= LIMIT { value[1] } else { 0u64 }
+    let _ = Win.clear_variant(mut value)
+    result
+}
+
+struct Sample { ptr: u64 = 0, pts: u64 = 0, end: bool = false, changed: bool = false, error: bool = false }
+
+fn read_sample(r: u64, stream: u32) -> Sample needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    let time: [i64;1] = [0]
+    let f: [u32;1] = [0]
+    let hr = Com.read_sample(slot(r,9),r,stream,0,0,mut f,mut time,mut p)
+    if failed(hr,"ReadSample") || (f[0] & 1) != 0 || time[0] > 864000000000i64 {
+        release(p[0])
+        return Sample { error: true }
+    }
+    let pts = if time[0] < 0 { 0u64 } else { time[0].to_u64() }
+    Sample { ptr: p[0], pts, end: (f[0] & 2) != 0, changed: (f[0] & 32) != 0 }
+}
+
+struct Video {
+    cpu: Software = Software {}
+    reader: u64 = 0
+    pending: u64 = 0
+    next_pts: u64 = 0
+    pts: u64 = 0
+    eof: bool = false
+    ready: bool = false
+    decoded: u64 = 0
+    uploaded: u64 = 0
+    skipped: u64 = 0
+}
+
+fn format_video(r: u64, mut g: Graphics, mut cpu: Software) -> bool needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    if Com.out_index(slot(r,6),r,VIDEO,mut p) < 0 { return false }
+    let t = p[0]
+    defer { release(t) }
+    let sub: [u32;4] = [0;4]
+    let size: [u64;1] = [0]
+    if Com.get_guid(slot(t,10),t,MF_MT_SUBTYPE,mut sub) < 0 || sub[0] != 0x3231564e ||
+       Com.get_num(slot(t,8),t,MF_MT_FRAME_SIZE,mut size) < 0 { return false }
+    let w = (size[0] >> 32).to_u32()
+    let h = (size[0] & 0xffffffffu64).to_u32()
+    if cpu.enabled { return configure_software(mut cpu,t,w,h) }
+    processor(mut g,w,h)
+}
+fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+    release(v.pending)
+    v.pending = 0
+    v.eof = false
+    v.ready = false
+    seek_reader(v.reader,target)
+}
+
+fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let latest: u64 = 0
+    let stamp: u64 = 0
+    let start = std.perf.now_ns()
+    for i in 0..12u64 {
+        if v.pending == 0 {
+            if v.eof { break }
+            let sample = read_sample(v.reader,VIDEO)
+            if sample.error { release(latest); return false }
+            if sample.changed && !format_video(v.reader,mut g,mut v.cpu) {
+                release(latest)
+                release(sample.ptr)
+                return false
+            }
+            v.eof = sample.end
+            v.pending = sample.ptr
+            v.next_pts = sample.pts
+            if v.pending == 0 { continue }
+            v.decoded += 1
+        }
+        if v.next_pts > time && (v.ready || latest != 0) { break }
+        if latest != 0 { release(latest); v.skipped += 1 }
+        latest = v.pending
+        stamp = v.next_pts
+        v.pending = 0
+        if std.perf.now_ns()-start >= 11000000 { break }
+    }
+    if latest != 0 {
+        let ok = if v.cpu.enabled { software_frame(mut v.cpu,g,latest) } else { upload(g,latest) }
+        release(latest)
+        if !ok { return false }
+        v.pts = stamp
+        v.uploaded += 1
+        v.ready = true
+    }
+    v.ready || !v.eof
+}
+fn init_video(mut v: Video, mut g: Graphics, path: str) -> bool needs { Win, Com, std.Unsafe } {
+    if g.vd != 0 && g.vc != 0 && env("BLOOD_SOFTWARE") != "1" {
+        v.reader = reader_for(path,g.manager,VIDEO)
+        if v.reader != 0 && format_video(v.reader,mut g,mut v.cpu) && frame(mut v,mut g,0) && v.ready {
+            log("video=GPU width=${g.width} height=${g.height}")
+            return true
+        }
+        release(v.pending)
+        release(v.reader)
+        release_processor(mut g)
+        v = Video {}
+    }
+    v.cpu.enabled = true
+    v.reader = reader_for(path,0,VIDEO)
+    if v.reader == 0 || !format_video(v.reader,mut g,mut v.cpu) || !frame(mut v,mut g,0) { return false }
+    log("video=CPU width=${v.cpu.width} height=${v.cpu.height}")
+    v.ready
+}

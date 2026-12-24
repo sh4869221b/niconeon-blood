@@ -1,0 +1,203 @@
+namespace player
+
+const HELP: str = "Ctrl+O 開く  |  Ctrl+↓ 1x  Ctrl+↑ 2x  |  Space 一時停止  |  ← → 5秒  |  Esc 終了"
+const IDLE: str = "動画をドロップ または Ctrl+O で開く"
+
+fn log(s: str) needs { Win } {
+    let text = std.bytes.of_str("$s\r\n")
+    let n: [u32;1] = [0]
+    let _ = Win.write(Win.stdout(0xfffffff5),text,text.len().to_u32(),mut n,0)
+}
+
+fn title(hwnd: u64, s: str) needs { Win } {
+    let _ = Win.title(hwnd, wide("Blood Niconeon  |  $s  |  $HELP"))
+}
+
+fn notice(hwnd: u64, s: str) needs { Win } {
+    let dc = Win.getdc(hwnd)
+    if dc != 0 {
+        let r: [u32;4] = [0,0,1280,720]
+        let _ = Win.text(dc,wide(s),0xffffffff,mut r,0x25)
+        let _ = Win.releasedc(hwnd,dc)
+    }
+}
+
+@c_fn("bn_window")
+pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
+    provide { Win } {
+        // Both sent and posted WM_DROPFILES are consumed here. Store an
+        // owned UTF-16 copy on the window, never retain the HDROP handle.
+        if msg == 0x233 {
+            let buf = Vec.filled<u16>(32768,0)
+            let n = Win.drop(w,0,mut buf,32768).to_u64()
+            Win.finish(w)
+            if n > 0 && n < 32768 {
+                let data = Win.alloc(64,(n+1)*2)
+                if data != 0 {
+                    Win.copy_wide(data,buf,n*2)
+                    let previous = Win.user_set(h,-21,data)
+                    if previous != 0 { let _ = Win.free(previous) }
+                }
+            }
+            return 0
+        }
+        if msg == 2 {
+            let previous = Win.user_set(h,-21,0)
+            if previous != 0 { let _ = Win.free(previous) }
+        }
+        if msg == 16 { Win.quit(0); return 0 }
+        Win.defproc(h,msg,w,l)
+    }
+}
+
+fn make_window() -> u64 needs { Win, Callbacks } {
+    let instance = Win.module(0)
+    let cls = wide("BloodNiconeonV2")
+    let addr = Win.alloc(64,cls.len()*2)
+    if addr == 0 { return 0 }
+    Win.copy_wide(addr,cls,cls.len()*2)
+    let wc: [u64;9] = [0,Callbacks.window_fn().raw(),0,instance,0,Win.cursor(0,32512),6,0,addr]
+    let atom = Win.register(wc)
+    let _ = Win.free(addr)
+    if atom == 0 { return 0 }
+    let style: u32 = 0xca0000
+    let rc: [u32;4] = [0,0,1280,720]
+    let _ = Win.adjust(mut rc,style,0)
+    let hwnd = Win.window(0,cls,wide(IDLE),style,40,40,extent(rc[2],rc[0]),extent(rc[3],rc[1]),0,0,instance,0)
+    if hwnd != 0 {
+        Win.drag(hwnd,1)
+        let _ = Win.show(hwnd,5)
+    }
+    hwnd
+}
+
+@overflow(wrap)
+fn extent(high: u32, low: u32) -> u32 { high - low }
+
+fn env(name: str) -> str needs { Win } {
+    let data = Vec.filled<u16>(32768,0)
+    let n = Win.env(wide(name),mut data,32768).to_u64()
+    if n == 0 || n >= data.len() { return "" }
+    std.utf16.utf16_to_utf8_lossy(data[0..n])
+}
+fn launch_path() -> str needs { Win, std.Unsafe } {
+    let video = env("BLOOD_POC_VIDEO")
+    if video.len() > 0 { return video }
+    let count: [u32;1] = [0]
+    let argv = Win.argv(Win.command(),mut count)
+    if argv == 0 { return "" }
+    let path = ""
+    if count[0] > 1 {
+        let p = std.ffi.Ptr.from_raw<u64>(argv).read_at(1)
+        let n = Win.length(p).to_u64()
+        if n > 0 && n < 32768 {
+            let buf = Vec.filled<u16>(n,0)
+            Win.load_wide(mut buf,p,n*2)
+            path = std.utf16.utf16_to_utf8_lossy(buf)
+        }
+    }
+    let _ = Win.free(argv)
+    path
+}
+
+fn local_path(s: str) -> str needs { Win } {
+    if s.len() == 0 || s.contains("://") || s.starts_with("\\\\") || s.starts_with("//") { return "" }
+    let buf = Vec.filled<u16>(32768,0)
+    let n = Win.fullpath(wide(s),32768,mut buf,0).to_u64()
+    if n < 4 || n >= 32768 || buf[1] != 58 { return "" }
+    if (Win.attrs_file(buf) & 16) != 0 { return "" }
+    std.utf16.utf16_to_utf8_lossy(buf[0..n])
+}
+
+fn choose(hwnd: u64) -> str needs { Win } {
+    log("input=picker")
+    // OPENFILENAMEW is 152 bytes on x64. OFN_NOCHANGEDIR avoids global cwd changes.
+    let file = Win.alloc(64,65536)
+    if file == 0 { return "" }
+    defer { let _ = Win.free(file) }
+    let filter = wide("Video\0*.mp4;*.mkv;*.mov;*.wmv;*.avi;*.m4v;*.webm\0All files\0*.*\0")
+    let mask = Win.alloc(64,filter.len()*2)
+    if mask == 0 { return "" }
+    defer { let _ = Win.free(mask) }
+    Win.copy_wide(mask,filter,filter.len()*2)
+    let ofn: [u64;19] = [0;19]
+    ofn[0] = 152
+    ofn[1] = hwnd
+    ofn[3] = mask
+    ofn[6] = file
+    ofn[7] = 32768
+    ofn[12] = 0x1808
+    if Win.choose(mut ofn) == 0 { return "" }
+    let n = Win.length(file).to_u64()
+    let buf = Vec.filled<u16>(n,0)
+    Win.load_wide(mut buf,file,n*2)
+    std.utf16.utf16_to_utf8_lossy(buf)
+}
+
+const QUIT: u64 = 1
+const OPEN: u64 = 2
+const PAUSE: u64 = 3
+const NORMAL: u64 = 4
+const DOUBLE: u64 = 5
+const BACK: u64 = 6
+const FORWARD: u64 = 7
+const REPLACE: u64 = 8
+
+fn key_action(key: u64, ctrl: bool, shift: bool, repeat: bool) -> u64 {
+    if shift || repeat { return 0 }
+    if ctrl {
+        if key == 79 { return OPEN }
+        if key == 38 { return DOUBLE }
+        if key == 40 { return NORMAL }
+        return 0
+    }
+    if key == 27 { return QUIT }
+    if key == 32 { return PAUSE }
+    if key == 37 { return BACK }
+    if key == 39 { return FORWARD }
+    0
+}
+struct Event { action: u64 = 0, path: str = "" }
+
+fn poll(hwnd: u64) -> Event needs { Win } {
+    let m: [u64;6] = [0;6]
+    while Win.peek(mut m,0,0,0,1) != 0 {
+        let msg = m[1] & 0xffffffffu64
+        if msg == 18 { return Event { action: QUIT } }
+        if msg == 256 {
+            let action = key_action(m[2],Win.key(17)<0,Win.key(16)<0,(m[3] & 0x40000000u64)!=0)
+            if action != 0 { return Event { action } }
+            continue
+        }
+        let _ = Win.translate(m)
+        let _ = Win.dispatch(m)
+        if msg == 0x233 { break }
+    }
+    if Win.user_get(hwnd,-21) != 0 {
+        let data = Win.user_set(hwnd,-21,0)
+        let n = Win.length(data).to_u64()
+        let path = Vec.filled<u16>(n,0)
+        Win.load_wide(mut path,data,n*2)
+        let _ = Win.free(data)
+        log("input=drop")
+        return Event { action: REPLACE, path: std.utf16.utf16_to_utf8_lossy(path) }
+    }
+    Event {}
+}
+
+test "open and speed are disjoint for all virtual keys" {
+    for k in 0..256u64 {
+        let a = key_action(k,true,false,false)
+        assert (a == OPEN) == (k == 79)
+        assert (a == NORMAL) == (k == 40)
+        assert (a == DOUBLE) == (k == 38)
+        assert key_action(k,true,false,true) == 0
+        assert key_action(k,true,true,false) == 0
+    }
+    assert key_action(49,false,false,false) == 0
+    assert key_action(50,false,false,false) == 0
+    assert key_action(32,false,false,false) == PAUSE
+    assert key_action(37,false,false,false) == BACK
+    assert key_action(39,false,false,false) == FORWARD
+    assert key_action(27,false,false,false) == QUIT
+}

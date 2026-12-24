@@ -1,0 +1,76 @@
+namespace player
+
+/// Contiguous NV12, limited-range BT.709. Only selected if hardware
+/// processing is unavailable or explicitly disabled for diagnostics.
+struct Software {
+    enabled: bool = false
+    width: u64 = 0
+    height: u64 = 0
+    stride: u64 = 0
+    source: Vec<u8> = []
+    bgra: Vec<u32> = []
+    x: Vec<u64> = []
+}
+
+fn configure_software(mut s: Software, t: u64, width: u32, height: u32) -> bool needs { Com, std.Unsafe } {
+    if width < 2 || height < 2 || width > 8192 || height > 8192 || width%2 != 0 || height%2 != 0 { return false }
+    let stride: [u32;1] = [0]
+    if Com.get_u32(slot(t,7),t,STRIDE,mut stride) < 0 { stride[0] = width }
+    if stride[0] < width || stride[0] > 16384 { return false }
+    s.width = width.to_u64()
+    s.height = height.to_u64()
+    s.stride = stride[0].to_u64()
+    s.source = Vec.filled<u8>(s.stride*s.height*3/2,0)
+    s.bgra = Vec.filled<u32>(1280*720,0)
+    s.x.clear()
+    for x in 0..1280u64 { s.x.push(x*s.width/1280) }
+    true
+}
+fn byte_channel(value: i32) -> u32 {
+    if value <= 0 { return 0 }
+    if value >= 65280 { return 255 }
+    (value >> 8).to_u32()
+}
+
+fn convert_nv12(mut s: Software) {
+    let base = s.stride*s.height
+    for y in 0..720u64 {
+        let row = y*s.height/720
+        let luma = row*s.stride
+        let chroma = base + (row/2)*s.stride
+        for x in 0..1280u64 {
+            let col = s.x[x]
+            let uv = chroma + (col/2)*2
+            let c = (s.source[luma+col].to_i32()-16)*298+128
+            let u = s.source[uv].to_i32()-128
+            let v = s.source[uv+1].to_i32()-128
+            let r = byte_channel(c+459*v)
+            let g = byte_channel(c-55*u-136*v)
+            let b = byte_channel(c+541*u)
+            s.bgra[y*1280+x] = 0xff000000u32 | (r << 16) | (g << 8) | b
+        }
+    }
+}
+
+fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    if Com.out(slot(sample,41),sample,mut p) < 0 { return false }
+    let buf = p[0]
+    defer { release(buf) }
+    let len: [u32;1] = [0]
+    if Com.lock(slot(buf,3),buf,mut p,0,mut len) < 0 { return false }
+    let valid = s.source.len() == len[0].to_u64()
+    if valid { Win.copy_out(mut s.source,p[0],len[0].to_u64()) }
+    let _ = Com.unlock(slot(buf,4),buf)
+    if !valid { log("error=NV12-size"); return false }
+    convert_nv12(mut s)
+    Com.update(slot(g.ctx,48),g.ctx,g.video,0,0,s.bgra,5120,0)
+    true
+}
+
+test "NV12 black and white stay in legal BGRA range" {
+    assert byte_channel(-1) == 0
+    assert byte_channel(128) == 0
+    assert byte_channel(219*298+128) == 255
+    assert byte_channel(99999) == 255
+}

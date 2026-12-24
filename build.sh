@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Linux x64 host, Windows x64 target. No C/C++ or Go application sources.
+set -euo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+: "${BLOOD:?Absolute path to official blood 0.0.22}"
+: "${ZIG:?Absolute path to zig 0.14.1}"
+export ZIG
+[[ "$BLOOD" == /* && "$ZIG" == /* ]]
+[[ "$("$BLOOD" --version)" == "blood 0.0.22 "* ]]
+[[ "$("$ZIG" version)" == "0.14.1" ]]
+work="$(mktemp -d "$root/rebuild-XXXXXX")"
+mkdir -p "$work/app" "$work/obj"
+cp "$root"/source/*.blood "$work/app/"
+export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$work/zig-cache}"
+export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-$work/zig-local}"
+export BLOOD_CC="$work/blood-cc"
+cat >"$BLOOD_CC" <<'WRAPPER'
+#!/usr/bin/env bash
+exec "$ZIG" cc "$@"
+WRAPPER
+chmod +x "$BLOOD_CC"
+cd "$work/app"
+"$BLOOD" check
+"$BLOOD" test --engine vm
+"$BLOOD" build --release --emit ir --target x86_64-pc-windows-msvc -o "$work/ir"
+cd "$work"
+printf '%s\n' ir/*.ll | xargs -P 4 -n 1 bash -c '
+  "$ZIG" cc -target x86_64-windows-gnu -march=haswell -O2 -Wno-override-module -c "$0" -o "obj/${0##*/}.o"
+'
+"$ZIG" cc -target x86_64-windows-gnu -O2 obj/*.o -Wl,--subsystem,windows -o BloodNiconeon.exe \
+  -ld3d11 -ldxgi -ld2d1 -ldwrite -lmfplat -lmf -lmfreadwrite -lole32 -luser32 -lkernel32 \
+  -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lcomdlg32 -lgdi32 -lwinhttp \
+  -lxaudio2_9 -lapi-ms-win-core-synch-l1-2-0
+sha256sum "$work/BloodNiconeon.exe"
