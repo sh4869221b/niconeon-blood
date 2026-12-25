@@ -117,8 +117,6 @@ priv const NORMAL: u64 = 4
 priv const DOUBLE: u64 = 5
 priv const BACK: u64 = 6
 priv const FORWARD: u64 = 7
-priv const REPLACE: u64 = 8
-
 
 /// The same seven-size resource is used by Explorer and all app windows.
 /// Keep ownership of the two private HICONs and retire them on a DPI change.

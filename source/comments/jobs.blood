@@ -53,9 +53,6 @@ priv fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {W
     if cancelled(stop) {return CommentData {}}
     bind_batch(mut batch,s,true)
 }
-priv fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
-    query_comments_guarded(q,stop,0)
-}
 priv fn query_comments_guarded(q: CommentQuery, stop: u64, gate: u64) -> CommentData needs { Win } {
     if cancelled(stop) { return CommentData {} }
     let s = signer(q.profile)

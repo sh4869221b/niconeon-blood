@@ -50,7 +50,12 @@ chmod +x "$BLOOD_CC"
 cd "$work/app"
 "$BLOOD" pkg fetch
 "$BLOOD" check
-if [[ "$kind" == app ]]; then "$BLOOD" test --engine vm; fi
+if [[ "$kind" == app ]]; then
+  "$BLOOD" lint
+  "$BLOOD" test --engine vm
+  # 0.0.22 excludes ordinary examples with --seeds. Keep both runs.
+  "$BLOOD" test --engine vm --seeds 32
+fi
 "$BLOOD" build --release --emit ir --target "$triple" -o "$work/ir"
 cd "$work"
 "$root/tools/win-resources.sh" "$work/app/version.blood" "$artifact"

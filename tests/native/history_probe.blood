@@ -1,5 +1,9 @@
 namespace player
 
+priv fn past_work(input:PastPayload,stop:u64) -> PastResponse needs {Win} {
+    past_guarded(input,stop,0)
+}
+
 priv fn fake_page() -> str {
     r#"{"targets":"[{\"id\":\"105\",\"fork\":\"main\"}]","page":"{\"meta\":{\"status\":200},\"data\":{\"threads\":[{\"id\":\"105\",\"fork\":\"main\",\"commentCount\":2,\"comments\":[{\"body\":\"一件目\",\"vposMs\":710,\"id\":\"new_1\",\"postedAt\":\"2021-01-01T00:00:00Z\",\"userId\":\"11899172\",\"commands\":[\"big\",\"red\"]},{\"body\":\"二件目\",\"vposMs\":350,\"id\":\"new_2\",\"postedAt\":\"2020-01-01T00:00:00Z\",\"userId\":\"11899172\"}]}]}}"}"#
 }

@@ -1,5 +1,9 @@
 namespace player
 
+priv fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
+    query_comments_guarded(q,stop,0)
+}
+
 priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     let app=App {}
     app.m.profile=profile.clone()

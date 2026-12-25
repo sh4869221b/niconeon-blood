@@ -1,6 +1,5 @@
 namespace player
 
-priv const NOT_READY:str="未確認"
 priv const PAST_LOGIN:str="ログインを確認できません。設定で状態を確認してください"
 priv const PAST_LIMIT:str="通信制限（429）のため自動取得を停止しました"
 priv const PAST_REFUSED:str="サーバーが取得を拒否しました"

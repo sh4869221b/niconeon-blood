@@ -127,9 +127,6 @@ priv fn fits_history(video:str,rows:Vec<Comment>) -> bool {
     let sample=Snapshot {version:1,history:true,video:video.clone(),rows:rows.clone(),tag:std.text.repeat("0",64)}
     std.json.encode(sample).len()<=MAX_SIDECAR
 }
-priv fn past_work(input:PastPayload,stop:u64) -> PastResponse needs {Win} {
-    past_guarded(input,stop,0)
-}
 priv fn past_guarded(input:PastPayload,stop:u64,gate:u64) -> PastResponse needs {Win} {
     if !valid_id(input.video) || cancelled(stop) {return PastResponse {error:OP_CANCELLED}}
     let s=signer(input.profile)
