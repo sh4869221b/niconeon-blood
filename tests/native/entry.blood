@@ -22,6 +22,30 @@ fn public_comment_trial(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     count>0
 }
 
+// In a fresh process keep the decoded full-HD frame on screen while paused.
+// Send WM_CLOSE through the real WndProc and require cleanup to have returned
+// before printing the marker. The harness must also check the final exit code.
+fn probe_pause_exit(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if basename(q.media)!="bars-1920x1080-bt709-tv.mp4" {return false}
+    let settings=Settings {offline:true}
+    if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings),false) {return false}
+    let app=App {}
+    if !setup(mut app,q) {return false}
+    defer {cleanup(mut app)}
+    let h=app.s.hwnd
+    if !settled(mut app) || app.p.v.reader==0 || app.g.video==0 || app.p.v.uploaded==0 ||
+       !app.m.config.offline || !advance_test(mut app,90) || !test_key(mut app,h,32) ||
+       !app.p.t.paused || app.p.t.ended {return false}
+    let position=app.p.t.media
+    if !advance_test(mut app,420) || position!=app.p.t.media || Win.post(h,16,0,0)==0 {return false}
+    let start=Win.ticks()
+    while Win.ticks()-start<3000 {
+        let result=player_step(mut app,start)
+        if result!=0 {return result==1 && app.m.done && app.p.t.paused}
+    }
+    false
+}
+
 /// Test executable only. The packaged player has its own unchanged entry.
 fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,FrameRead} {
     let q=launch()
@@ -43,6 +67,11 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,FrameRea
     if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated",false) || !probe_storage(q.profile) {
         log("probe=profile-not-new-or-unwritable")
         return 8u8
+    }
+    if env("NICONEON_CHECK_CLOSE")=="1" {
+        if !probe_pause_exit(q) {log("probe=paused-exit-failed");return 15u8}
+        log("probe=paused-exit-ok")
+        return 0u8
     }
     if q.media!="" && env("NICONEON_CHECK_SPEECH")=="1" {
         if !probe_pcm(q) {log("probe=pcm-check-failed");return 11u8}

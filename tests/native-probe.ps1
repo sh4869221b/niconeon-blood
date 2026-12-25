@@ -105,6 +105,33 @@ try {
     $p.Dispose()
 }
 
+# Each iteration runs the complete COM and Media Foundation lifetime.
+foreach ($iteration in 1..3) {
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $path
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.Environment['NICONEON_CHECK_CLOSE'] = '1'
+    $start.ArgumentList.Add('--profile-dir')
+    $start.ArgumentList.Add((Join-Path $trial "NiconeonProbe-Exit-$iteration"))
+    $start.ArgumentList.Add((Resolve-Path (Join-Path $PSScriptRoot '../testdata/bars-1920x1080-bt709-tv.mp4')).Path)
+    $p = [Diagnostics.Process]::Start($start)
+    $out = $p.StandardOutput.ReadToEndAsync()
+    $err = $p.StandardError.ReadToEndAsync()
+    try {
+        if (-not $p.WaitForExit(45000)) { throw 'Paused exit timed out' }
+        $trace = $out.GetAwaiter().GetResult()
+        if ($p.ExitCode -ne 0 -or $trace -notmatch '(?m)^probe=paused-exit-ok\r?$') {
+            throw "Paused exit $iteration failed, exit code $($p.ExitCode)"
+        }
+        Write-Output "probe=paused-exit-$iteration-ok"
+    } finally {
+        if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+        $p.Dispose()
+    }
+}
+
 # Convert only the fixed synthetic D3D11 back buffers. No desktop or
 # browser screenshots, trial profile data or real file paths are uploaded.
 if ($SaveFrames) {
