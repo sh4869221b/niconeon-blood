@@ -38,11 +38,15 @@ priv enum HttpFailure {
     InvalidUtf8
 }
 
+priv fn http_error(step: HttpStep, code: u32) -> HttpFailure {
+    // ERROR_WINHTTP_TIMEOUT. Preserve other native codes with the stage.
+    if code == 12002 { .Deadline } else { .Native { step, code } }
+}
+
 /// Read GetLastError before any cleanup or logging can overwrite it.
 /// Keep names, paths, IDs, request keys and response bodies out of logs.
 priv fn native_http_failure(step: HttpStep) -> HttpFailure needs { Win } {
-    let code = Win.last_error()
-    if code == 12002 { .Deadline } else { .Native { step, code } }
+    http_error(step, Win.last_error())
 }
 
 priv fn report_http(error: HttpFailure) needs { Win } {
@@ -85,22 +89,57 @@ priv fn close_http(move session: HttpSession) needs { Win } {
     let _ = Win.close(handle)
 }
 
+priv fn request_deadline(elapsed: u64) fails { HttpFailure } {
+    if elapsed > 30000 { fail .Deadline }
+}
+
 priv fn check_request(session: HttpSession) needs { Win } fails { HttpFailure } {
     match Win.wait(session.cancel, 0) {
         0 => fail .Cancelled
-        258 => if Win.ticks() - session.start > 30000 { fail .Deadline }
+        258 => request_deadline(Win.ticks() - session.start)?
         _ => fail native_http_failure(.Wait)
     }
 }
 
-priv fn check_headers(status: u32, partial: bool, length: Option<u64>, limit: u64) fails { HttpFailure } {
+@derive(Copy)
+priv enum OptionalHeader { ContentRange, Length }
+
+/// ERROR_WINHTTP_HEADER_NOT_FOUND alone means an optional header is
+/// absent. A range larger than the probe buffer is still a range.
+priv fn absent_header(header: OptionalHeader, code: u32) fails { HttpFailure } {
+    if code == 12150 { return }
+    if header is .ContentRange && code == 122 { fail .Partial }
+    fail http_error(.Headers, code)
+}
+
+priv fn check_status(status: u32) fails { HttpFailure } {
     if status != 200 { fail .Status(status) }
-    if partial { fail .Partial }
-    if length is .Some(n) && n > limit { fail .TooLarge }
+}
+
+priv fn check_length(n: u64, limit: u64) fails { HttpFailure } {
+    if n > limit { fail .TooLarge }
+}
+
+priv fn response_length(req: u64, limit: u64) -> Option<u64> needs { Win } fails { HttpFailure } {
+    let field: [u32;1] = [0]
+    let size: [u32;1] = [4]
+    if Win.headers(req, 0x20000013, 0, mut field, mut size, 0) == 0 { fail native_http_failure(.Headers) }
+    check_status(field[0])?
+    size[0] = 4
+    if Win.headers(req, 53, 0, mut field, mut size, 0) != 0 { fail .Partial }
+    absent_header(.ContentRange, Win.last_error())?
+    size[0] = 4
+    if Win.headers(req, 0x20000005, 0, mut field, mut size, 0) == 0 {
+        absent_header(.Length, Win.last_error())?
+        return .None
+    }
+    let length = field[0].to_u64()
+    check_length(length, limit)?
+    .Some(length)
 }
 
 priv fn check_payload(request: HttpsRequest, length: Option<u64>, body: [u8]) fails { HttpFailure } {
-    if body.len() > request.limit { fail .TooLarge }
+    check_length(body.len(), request.limit)?
     if length is .Some(n) && n != body.len() { fail .Truncated }
     if body.len() == 0 { fail .Empty }
     if request.content is .Utf8 { std.bytes.validate_utf8(body) ?? fail .InvalidUtf8 }
@@ -129,17 +168,7 @@ priv fn request_bytes(session: HttpSession, request: HttpsRequest) -> Vec<u8>
     if Win.send(req, headers, 0xffffffff, payload, count, count, 0) == 0 { fail native_http_failure(.Send) }
     check_request(session)?
     if Win.receive(req, 0) == 0 { fail native_http_failure(.Receive) }
-    let field: [u32;1] = [0]
-    let size: [u32;1] = [4]
-    if Win.headers(req, 0x20000013, 0, mut field, mut size, 0) == 0 { fail native_http_failure(.Headers) }
-    let status = field[0]
-    size[0] = 4
-    let partial = Win.headers(req, 53, 0, mut field, mut size, 0) != 0 || Win.last_error() != 12150
-    size[0] = 4
-    let length: Option<u64> = if Win.headers(req, 0x20000005, 0, mut field, mut size, 0) != 0 {
-        .Some(field[0].to_u64())
-    } else { .None }
-    check_headers(status, partial, length, request.limit)?
+    let length = response_length(req, request.limit)?
     let buf = Vec.filled<u8>(65536, 0)
     let result: Vec<u8> = []
     loop {
@@ -148,7 +177,7 @@ priv fn request_bytes(session: HttpSession, request: HttpsRequest) -> Vec<u8>
         if Win.read(req, mut buf, 65536, mut n) == 0 { fail native_http_failure(.Read) }
         if n[0] == 0 { break }
         let len = n[0].to_u64()
-        if len + result.len() > request.limit { fail .TooLarge }
+        check_length(len + result.len(), request.limit)?
         result.push_bytes(buf[0..len])
     }
     check_payload(request, length, result)?

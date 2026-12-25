@@ -31,12 +31,14 @@ test "guest API accepts only known HTTPS origins without paths or credentials" {
 
 test "HTTP status, partial content, length, byte limit and UTF-8 are separate failures" {
     let request = HttpsRequest { host: "test.invalid", path: "/", limit: 3 }
-    assert (try check_headers(403, false, .None, 3)) is .Err(.Status(403))
-    assert (try check_headers(206, true, .Some(2), 3)) is .Err(.Status(206))
-    assert (try check_headers(200, true, .Some(2), 3)) is .Err(.Partial)
-    assert (try check_headers(200, false, .Some(4), 3)) is .Err(.TooLarge)
-    check_headers(200, false, .None, 3)?
-    check_headers(200, false, .Some(3), 3)?
+    assert (try check_status(403)) is .Err(.Status(403))
+    assert (try check_status(206)) is .Err(.Status(206))
+    assert (try absent_header(.ContentRange, 122)) is .Err(.Partial)
+    assert (try check_length(4, 3)) is .Err(.TooLarge)
+    check_status(200)?
+    absent_header(.ContentRange, 12150)?
+    absent_header(.Length, 12150)?
+    check_length(3, 3)?
     check_payload(request, .None, "光")?
     assert (try check_payload(request, .None, "光分")) is .Err(.TooLarge)
     assert (try check_payload(request, .Some(2), "a")) is .Err(.Truncated)
@@ -45,4 +47,14 @@ test "HTTP status, partial content, length, byte limit and UTF-8 are separate fa
     assert (try check_payload(request, .Some(1), [255u8])) is .Err(.InvalidUtf8)
     let image = HttpsRequest { content: .Binary, ..request }
     check_payload(image, .Some(1), [255u8])?
+}
+
+test "an absent header, failed query and elapsed deadline cannot share a success path" {
+    request_deadline(30000)?
+    assert (try request_deadline(30001)) is .Err(.Deadline)
+    assert http_error(.Receive, 12002) is .Deadline
+    assert http_error(.Connect, 12029) is .Native { step: .Connect, code: 12029 }
+    assert (try absent_header(.Length, 122)) is .Err(.Native { step: .Headers, code: 122 })
+    assert (try absent_header(.Length, 12153)) is .Err(.Native { step: .Headers, code: 12153 })
+    assert (try absent_header(.ContentRange, 12002)) is .Err(.Deadline)
 }
