@@ -66,7 +66,7 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
             let _=Win.post(h,APP_THEME,0,0)
             return 0
         }
-        if msg==0x1a || msg==0x31a || msg==0x15 { let _=Win.post(h,APP_THEME,0,0) }
+        if msg==0x1a || msg==0x31a || msg==0x15 || msg==0x320 { let _=Win.post(h,APP_THEME,0,0) }
         if msg==5 || msg==6 || msg==7 || msg==8 || msg==0x232 || msg==0x0111 || msg==0x0f {
             let _=Win.post(h,APP_REDRAW,0,0)
         }
@@ -180,6 +180,18 @@ fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
     if native && s.edit!=0 { set_window_theme(s.edit,theme) }
     s.dirty=true
 }
+// Enlarging just the glyph in a fixed hit rectangle clips Japanese text.
+// Use one scale for controls, their hit targets, native EDITs and drawing.
+// Cap only the additional zoom at the minimum usable client area so the
+// controls remain reachable on small screens. It grows back upon resize.
+fn layout_scale(dpi:u32,w:u32,h:u32,kind:u64,percent:u32) -> f32 {
+    let base=if dpi>=72 {dpi.to_f32()/96.0} else {1.0f32}
+    let wanted=base*text_preference(percent).to_f32()/100.0
+    let min_w=if kind==0 {412.0f32} else if kind==LOGIN_VIEW {560.0f32} else {440.0f32}
+    let min_h=if kind==0 || kind==CHANGE_ID {295.0f32} else {398.0f32}
+    let room=minf(w.to_f32()/min_w,h.to_f32()/min_h)
+    maxf(base,minf(wanted,room))
+}
 fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
     let client:[i32;4]=[0;4]
     if Win.client(s.hwnd,mut client)==0 || client[2]<=0 || client[3]<=0 { return true }
@@ -187,7 +199,7 @@ fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe 
     let y=client[3].to_u32()
     let dpi=Win.dpi_for(s.hwnd)
     window_icons(mut s,dpi)
-    let scale=if dpi>=72 {dpi.to_f32()/96.0} else {1.0f32}
+    let scale=layout_scale(dpi,x,y,Win.user_get(s.hwnd,24),s.palette.text_percent)
     let active=Win.foreground()==s.hwnd
     if active!=s.active || x!=g.px || y!=g.py || scale!=s.scale { s.dirty=true }
     if scale!=s.scale && s.edit_font!=0 {
@@ -279,4 +291,14 @@ fn edit_box(mut s:Screen,id:u64,r:Rect,initial:str,placeholder:str) needs { Win,
     let _=Win.place(s.edit,0,((r.x+7.0)*sc).to_i32(),((cy(r)-10.0)*sc).to_i32(),
         (maxf(10.0,r.w-14.0)*sc).to_i32(),(21.0*sc).to_i32(),0x14)
     s.edit_used=true
+}
+
+test "accessibility scale follows Windows text size within each window at either DPI" {
+    assert layout_scale(96,1300,800,0,125)==1.25
+    assert layout_scale(144,1980,1080,0,150)==2.25
+    assert layout_scale(144,619,443,0,225)<1.51
+    assert layout_scale(144,420,338,0,225)==1.5
+    assert layout_scale(96,660,597,SETTINGS,200)==1.5
+    assert layout_scale(96,560,398,LOGIN_VIEW,150)==1.0
+    assert layout_scale(96,1200,720,0,0)==1.0
 }

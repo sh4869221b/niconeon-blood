@@ -84,7 +84,7 @@ fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
     if d.tab==0 {
         option_title(mut d.s,y,"外観")
         choice_bar(mut d.s,y+31.0,["システム","ライト","ダーク"],THEME_ID,c.theme)
-        let tip=if d.s.palette.contrast {"Windows のコントラストテーマを使用中"} else if d.s.palette.still {"Windows の動きの軽減を反映中"} else {"システムでは Windows のアプリ配色に追従します"}
+        let tip=if d.s.palette.contrast {"Windows のコントラストテーマを使用中"} else if d.s.palette.still {"Windows の動きの軽減を反映中"} else {"システムでは Windows の配色とアクセントに合わせます"}
         option_hint(mut d.s,y+68.0,tip)
         switch_row(mut d.s,OFFLINE,y+97.0,"オフラインモード",c.offline,true)
         option_title(mut d.s,y+144.0,"再生時の表示")

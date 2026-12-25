@@ -215,6 +215,7 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe}
     log("probe=main-icons-ok")
     if !test_switches(mut app,first,second,broken) {log("probe=player-switches");return false}
     if !probe_frames(mut app) {log("probe=backbuffer-failed");return false}
+    if !probe_text_scale(mut app) {log("probe=text-scale-failed");return false}
     if !probe_colors(app.g,parent_dir(absolute(q.media))) {log("probe=color-test-failed");return false}
     if !probe_pickers(mut app,first) {log("probe=shell-failed");return false}
     if !test_small(mut app) {log("probe=player-controls");return false}
@@ -226,5 +227,28 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe}
     if !probe_lists(mut app) {log("probe=lists-failed");return false}
     if !probe_diagnostics(mut app) {log("probe=diagnostics-failed");return false}
     if !probe_close_in_picker(mut app) {log("probe=exit-shell-failed");return false}
+    true
+}
+
+fn probe_text_scale(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let base=app.s.scale
+    let time=app.p.t.media
+    let old=app.s.palette
+    if !app.p.t.paused {return false}
+    let t=old
+    t.text_percent=150
+    desktop_accent(mut t,0x0078d4)
+    app.s.palette=t
+    app.s.dirty=true
+    if !advance_test(mut app,100) || app.s.scale<=base || !test_controls(app.s) ||
+        !test_click(mut app,MUTE) || !app.m.config.muted || !test_click(mut app,MUTE) ||
+        app.m.config.muted || !test_showpoint(mut app,"scaled-system-controls") {return false}
+    // Post the same notification the desktop emits. Leave its actual
+    // color and accessibility preferences untouched.
+    let _=Win.send_msg(h,0x320,0,0)
+    if !advance_test(mut app,100) || app.s.scale!=base || app.s.palette.accent!=old.accent ||
+        app.p.t.media!=time || !app.p.t.paused || !test_controls(app.s) {return false}
+    log("probe=text-scale-mouse-and-accent-ok")
     true
 }

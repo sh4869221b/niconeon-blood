@@ -146,7 +146,7 @@ fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
     let d=Dialog {kind,restore,prior_focus:app.s.focus,media:app.m.media.clone()}
     let f=if kind==LOGIN_VIEW {960.0f32} else if kind==COMMENT_LIST {774.0f32} else if kind==CHANGE_ID {470.0f32} else {612.0f32}
     let h=if kind==LOGIN_VIEW {740.0f32} else if kind==CHANGE_ID {338.0f32} else if kind==ABOUT {564.0f32} else {654.0f32}
-    let scale=app.s.scale
+    let scale=Win.dpi_for(app.s.hwnd).to_f32()/96.0*app.s.palette.text_percent.to_f32()/100.0
     let bounds:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
     let _=Win.monitor_info(Win.monitor(app.s.hwnd,2),mut bounds)
     let width=std.num.clamp((f*scale).to_i32(),420i32,std.num.max(420i32,bounds[7]-bounds[5]-24))
@@ -160,7 +160,7 @@ fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
             let parent=rect(r[0].to_f32(),r[1].to_f32(),(r[2]-r[0]).to_f32(),(r[3]-r[1]).to_f32())
             let work=rect(bounds[5].to_f32(),bounds[6].to_f32(),(bounds[7]-bounds[5]).to_f32(),(bounds[8]-bounds[6]).to_f32())
             let initial=rect(x.to_f32(),y.to_f32(),width.to_f32(),height.to_f32())
-            let area=list_bounds(work,parent,window_layout(app.s,app.m).library.w*scale,scale,initial)
+            let area=list_bounds(work,parent,window_layout(app.s,app.m).library.w*app.s.scale,scale,initial)
             x=area.x.to_i32()
             y=area.y.to_i32()
             width=area.w.to_i32()
