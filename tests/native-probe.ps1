@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ZipSha256
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ZipSha256,
+    [switch]$SaveFrames
 )
 
 Set-StrictMode -Version Latest
@@ -30,6 +31,7 @@ $null = New-Item -ItemType HardLink -Path (Join-Path $isolated 'shared.json') -T
 $start = [Diagnostics.ProcessStartInfo]::new()
 $start.Environment['NICONEON_PROBE_SHARED'] = '1'
 $start.Environment['NICONEON_TEST_VOICE'] = '1'
+if ($SaveFrames) { $start.Environment['NICONEON_SAVE_FRAMES'] = '1' }
 $start.FileName = $path
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
@@ -74,6 +76,11 @@ try {
                           'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {
         if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }
     }
+    foreach ($scale in 100,150) {
+        if ($trace -notmatch "(?m)^probe=backbuffer-$scale-caption-[1-9][0-9]+-heatmap-ok\r?$") {
+            throw "Missing Direct2D pixel comparison at $scale percent"
+        }
+    }
     $checkProfile = $trace -match 'probe=webview2-blank-page-ok'
     if ($checkProfile -and $trace -notmatch 'probe=webview2-folder-verified') {
         throw 'The actual user data folder and profile were not verified.'
@@ -84,6 +91,38 @@ try {
 } finally {
     if (-not $p.HasExited) { $p.Kill($true) }
     $p.Dispose()
+}
+
+# Convert only the fixed synthetic D3D11 back buffers. No desktop or
+# browser screenshots, trial profile data or real file paths are uploaded.
+if ($SaveFrames) {
+    Add-Type -AssemblyName System.Drawing
+    $dest = Join-Path $PSScriptRoot '../dist/frames'
+    [void][IO.Directory]::CreateDirectory($dest)
+    $format = [Drawing.Imaging.PixelFormat]::Format32bppRgb
+    foreach ($scale in 100,150) {
+        $frames = @(Get-ChildItem -LiteralPath $isolated -Filter "frame-$scale-*.bgra" -File)
+        if ($frames.Count -ne 1 -or $frames[0].Name -cnotmatch "^frame-$scale-([1-9][0-9]{1,3})x([1-9][0-9]{1,3})\.bgra$") {
+            throw 'Missing or invalid test frame'
+        }
+        $w = [int]$Matches[1]
+        $h = [int]$Matches[2]
+        if ($w -gt 4096 -or $h -gt 2160 -or $frames[0].Length -ne 4 * $w * $h) {
+            throw 'Unexpected dimensions for synthetic player frame'
+        }
+        $bytes = [IO.File]::ReadAllBytes($frames[0].FullName)
+        $image = [Drawing.Bitmap]::new($w, $h, $format)
+        try {
+            $rect = [Drawing.Rectangle]::new(0,0,$w,$h)
+            $lock = $image.LockBits($rect, [Drawing.Imaging.ImageLockMode]::WriteOnly, $format)
+            try {
+                if ($lock.Stride -ne 4 * $w) { throw 'Unexpected stride' }
+                [Runtime.InteropServices.Marshal]::Copy($bytes, 0, $lock.Scan0, $bytes.Length)
+            } finally { $image.UnlockBits($lock) }
+            $image.Save((Join-Path $dest "windows-$scale.png"), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $image.Dispose() }
+        Write-Output "probe=windows-frame-$scale-$($w)x$h"
+    }
 }
 
 # Reopen the profile through the actual packaged entry point, with no

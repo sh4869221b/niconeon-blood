@@ -1,0 +1,129 @@
+namespace player
+
+// Probe binary only. Read just the synthetic application's BGRA back
+// buffer between EndDraw and Present. Never capture desktop or web data.
+extern service FrameRead {
+    @indirect fn map_texture(fp:u64,ctx:u64,resource:u64,sub:u32,kind:u32,flags:u32,@ptr mut mapped:[u64]) -> i32
+    @indirect fn unmap_texture(fp:u64,ctx:u64,resource:u64,sub:u32)
+}
+fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
+    let width=g.px.to_u64()
+    let height=g.py.to_u64()
+    if width==0 || height==0 || width>4096 || height>2160 {return []}
+    let desc:[u32;11]=[g.px,g.py,1,1,87,1,0,3,0,0x20000,0]
+    let copy:[u64;1]=[0]
+    if Com.texture(slot(g.dev,5),g.dev,desc,0,mut copy)<0 {return []}
+    defer {release(copy[0])}
+    Com.copy_tex(slot(g.ctx,47),g.ctx,copy[0],g.back)
+    let mapped:[u64;2]=[0,0]
+    if FrameRead.map_texture(slot(g.ctx,14),g.ctx,copy[0],0,1,0,mut mapped)<0 {return []}
+    defer {FrameRead.unmap_texture(slot(g.ctx,15),g.ctx,copy[0],0)}
+    let stride=mapped[1]&0xffffffff
+    if mapped[0]==0 || stride<4*width {return []}
+    let data=Vec.filled<u8>(width*height*4,0)
+    if stride==width*4 {
+        Win.copy_out(mut data,mapped[0],width*height*4)
+    } else {
+        let row=Vec.filled<u8>(width*4,0)
+        for y in 0..height {
+            Win.copy_out(mut row,mapped[0]+y*stride,width*4)
+            for x in 0..width*4 {data[y*width*4+x]=row[x]}
+        }
+    }
+    move data
+}
+fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
+    if app.g.auxiliary || !app.m.config.offline || app.web.view!=0 || !app.p.t.paused {return []}
+    // Skip only the final buffer flip. draw_main still uses the original
+    // swap-chain texture, DirectWrite layouts and Direct2D target.
+    app.g.auxiliary=true
+    let ok=draw_main(mut app,Win.ticks())
+    app.g.auxiliary=false
+    if !ok {return []}
+    read_frame(app.g)
+}
+fn frame_delta(before:[u8],after:[u8],g:Graphics,scale:f32,r:Rect) -> u64 {
+    let width=g.px.to_u64()
+    if before.len()!=width*g.py.to_u64()*4 || after.len()!=before.len() {return 0}
+    let x0=boundf(r.x*scale,0.0,g.px.to_f32()).to_u64()
+    let y0=boundf(r.y*scale,0.0,g.py.to_f32()).to_u64()
+    let x1=boundf(right(r)*scale,0.0,g.px.to_f32()).to_u64()
+    let y1=boundf(bottom(r)*scale,0.0,g.py.to_f32()).to_u64()
+    let count=0u64
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let pos=(y*width+x)*4
+            if before[pos]!=after[pos] || before[pos+1]!=after[pos+1] || before[pos+2]!=after[pos+2] {count+=1}
+        }
+    }
+    count
+}
+fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
+    let scale=factor.to_f32()/100.0
+    app.s.palette=theme
+    app.s.scale=scale
+    app.s.width=app.g.px.to_f32()/scale
+    app.s.height=app.g.py.to_f32()/scale
+    app.s.hot=0
+    app.s.down=0
+    app.s.key_hint=0
+    app.m.config.comments=true
+    app.m.config.density=true
+    let shown=snapshot(mut app)
+    if shown.len()==0 || !test_controls(app.s) || app.p.overlay.active.len()!=2 || app.m.heat.counts.len()!=16 {return false}
+    if env("NICONEON_SAVE_FRAMES")=="1" {
+        let path=join_path(app.m.profile,"frame-$factor-${app.g.px}x${app.g.py}.bgra")
+        if !atomic_write(path,shown,false) {return false}
+    }
+    let caption=app.p.overlay.active[0].area
+    let footer=area_for(app.s,SEEK)
+    let frame=window_layout(app.s,app.m)
+    let film=frame.viewport
+    let bar=frame.header
+    let x=((bar.x+4.0)*scale).to_u64()
+    let i=(x+(4.0*scale).to_u64()*app.g.px.to_u64())*4
+    if shown[i]!=(theme.bar&255).to_u8() || shown[i+1]!=((theme.bar>>8)&255).to_u8() ||
+       shown[i+2]!=(theme.bar>>16).to_u8() {log("probe=palette-pixel-mismatch");return false}
+    app.m.config.comments=false
+    let hidden=snapshot(mut app)
+    if hidden.len()==0 || app.p.overlay.active.len()!=0 {return false}
+    let ink=frame_delta(shown,hidden,app.g,scale,caption)
+    if ink<10 || frame_delta(shown,hidden,app.g,scale,footer)!=0 {log("probe=caption-mismatch-$ink");return false}
+    app.m.config.density=false
+    let plain=snapshot(mut app)
+    if plain.len()==0 || frame_delta(hidden,plain,app.g,scale,film)!=0 {return false}
+    // The two fixture rows fall only in buckets 4 and 5. Read a band
+    // inside each bucket above the track, excluding the seek thumb.
+    for j in 0..16u64 {
+        let w=footer.w/16.0
+        let area=rect(footer.x+w*j.to_f32()+2.0,bottom(footer)-25.0,w-4.0,10.0)
+        let count=frame_delta(hidden,plain,app.g,scale,area)
+        if (j==4 || j==5) && count<10 || (j!=4 && j!=5 && count!=0) {
+            log("probe=bar-mismatch-$j-$count")
+            return false
+        }
+    }
+    log("probe=backbuffer-$factor-caption-$ink-heatmap-ok")
+    true
+}
+fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+    if !app.p.t.paused || !app.m.config.offline || !app.m.config.comments || !app.m.config.density {return false}
+    let time=app.p.t.media
+    user_seek(mut app,5*SECOND)
+    if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*SECOND {return false}
+    let scale=app.s.scale
+    let theme=app.s.palette
+    let path=app.m.lib.prefs.folder.clone()
+    app.m.lib.prefs.folder=r"C:\映像\同期テスト"
+    let ok=probe_pixels(mut app,100,Theme {}) && probe_pixels(mut app,150,light_palette())
+    app.m.lib.prefs.folder=move path
+    app.m.config.comments=true
+    app.m.config.density=true
+    app.s.palette=theme
+    app.s.scale=scale
+    app.s.width=app.g.px.to_f32()/scale
+    app.s.height=app.g.py.to_f32()/scale
+    user_seek(mut app,time)
+    app.s.dirty=true
+    ok && advance_test(mut app,110) && app.p.t.media==time
+}

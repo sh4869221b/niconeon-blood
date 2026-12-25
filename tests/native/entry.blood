@@ -23,7 +23,7 @@ fn public_comment_trial(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
 }
 
 /// Test executable only. The packaged player has its own unchanged entry.
-fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,FrameRead} {
     let q=launch()
     if q.invalid || !q.explicit || !basename(parent_dir(q.profile)).starts_with("NiconeonProbe-") {
         log("probe=isolated-profile-required")
@@ -68,5 +68,5 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
     0u8
 }
 pub fn main() -> u8 {
-    provide {std.Unsafe} {provide {Win,Callbacks,Com,MappedProbe} {native_probe()}}
+    provide {std.Unsafe} {provide {Win,Callbacks,Com,MappedProbe,FrameRead} {native_probe()}}
 }
