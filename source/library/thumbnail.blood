@@ -8,52 +8,62 @@ priv const CLSID_WIC:Guid=Guid {a:0x46159370cacaf262,b:0x0a4cda39559f3ba1}
 priv const IID_WIC:Guid=Guid {a:0x4314c395ec5ec8a9,b:0x70ff35a9d754779c}
 priv const WIC_PBGRA:Guid=Guid {a:0x4bfe4e036fddc324,b:0x10c98d76773d85b1}
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
 priv struct ImageQuery {id:str,profile:str,offline:bool}
 priv struct ImageJob {id:str,job:Job}
-priv fn field_text(xml:str,tag:str) -> str {
-    let open="<$tag>"
-    let close="</$tag>"
-    let start=xml.find(open) ?? xml.len()
-    let end=xml.find(close) ?? xml.len()
-    if end>=xml.len() || start+open.len()>=end {return ""}
-    let inside=xml[start+open.len()..end].trim()
-    if inside.contains("<") || inside.contains("&") || xml[end+close.len()..xml.len()].contains(open) {return ""}
-    inside.clone()
+/// Read only the two scalar fields we need. The returned view borrows
+/// the XML, never the tag or the local delimiter strings.
+priv fn field_text(xml: str, tag: str) -> Option<view str> from { xml } {
+    let open = "<$tag>"
+    let close = "</$tag>"
+    let start = (xml.find(open) ?? return .None) + open.len()
+    let end = xml.find(close) ?? return .None
+    if start >= end || xml[end + close.len()..xml.len()].contains(open) { return .None }
+    let inside = std.text.trim_view(xml[start..end])
+    if inside == "" || inside.contains("<") || inside.contains("&") { return .None }
+    .Some(inside)
 }
-priv fn cdn_path(url:str,id:str) -> str {
-    if !valid_id(id) || url.len()>512 {return ""}
-    let dir="/thumbnails/${id[2..id.len()]}/"
-    let prefix="https://$THUMB_CDN$dir"
-    if !url.starts_with(prefix) {return ""}
-    let key=url[prefix.len()..url.len()].clone()
-    let fields=key.split(".")
-    if fields.len()==0 || !digits(fields[0]) {return ""}
+
+priv fn revision_key(key: str) -> bool {
+    let fields = std.text.split_views(key, ".")
+    if fields.len() == 0 || !digits(fields[0]) { return false }
     for field in fields {
-        if field=="" {return ""}
+        if field == "" { return false }
         for i in 0..field.len() {
-            let c=field.byte(i)
-            if !alnum(c) && !(c>=65 && c<=90) && c!=45 && c!=95 {return ""}
+            let c = field.byte(i)
+            if !alnum(c) && !(c >= 'A' && c <= 'Z') && c != '-' && c != '_' { return false }
         }
     }
-    "$dir$key"
+    true
 }
+
+priv fn cdn_path(url: str, id: str) -> Option<str> {
+    if !valid_id(id) || url.len() > 512 { return .None }
+    let dir = "/thumbnails/${id[2..id.len()]}/"
+    let prefix = "https://$THUMB_CDN$dir"
+    if !url.starts_with(prefix) { return .None }
+    let key = url[prefix.len()..url.len()]
+    if !revision_key(key) { return .None }
+    .Some("$dir$key")
+}
+
 /// Only a video ID and a restricted revision key are used. The metadata
 /// cannot choose the scheme, server, port, path directory or query string.
-priv fn metadata_path(xml:str,id:str) -> str {
-    if !valid_id(id) || xml.len()>THUMB_META_LIMIT || xml.contains("<!") || xml.contains("\0") {return ""}
-    let body=xml.trim()
+priv fn metadata_path(xml: str, id: str) -> Option<str> {
+    if !valid_id(id) || xml.len() > THUMB_META_LIMIT || xml.contains("<!") || xml.contains("\0") { return .None }
+    let body = xml.trim()
     if body.starts_with("<?xml ") {
-        let end=body.find("?>") ?? body.len()
-        if end+2>=body.len() {return ""}
-        body=body[end+2..body.len()].trim()
+        let end = (body.find("?>") ?? return .None) + 2
+        if end >= body.len() { return .None }
+        body = body[end..body.len()].trim()
     }
-    let root="<nicovideo_thumb_response status=\"ok\">"
-    let endtag="</nicovideo_thumb_response>"
-    if !body.starts_with(root) || !body.ends_with(endtag) || body.len()<root.len()+endtag.len() {return ""}
-    let thumb=body[root.len()..body.len()-endtag.len()].trim()
+    let root = "<nicovideo_thumb_response status=\"ok\">"
+    let endtag = "</nicovideo_thumb_response>"
+    if !body.starts_with(root) || !body.ends_with(endtag) || body.len() < root.len() + endtag.len() { return .None }
+    let thumb = std.text.trim_view(body[root.len()..body.len() - endtag.len()])
     if !thumb.starts_with("<thumb>") || !thumb.ends_with("</thumb>") ||
-       thumb[7..thumb.len()].contains("<thumb>") || field_text(thumb,"video_id")!=id {return ""}
-    cdn_path(field_text(thumb,"thumbnail_url"),id)
+        thumb[7..thumb.len()].contains("<thumb>") || field_text(thumb, "video_id")? != id { return .None }
+    cdn_path(field_text(thumb, "thumbnail_url")?, id)
 }
 priv fn thumbnail_header(data:[u8]) -> bool {
     if data.len()<12 || data.len()>THUMB_LIMIT {return false}
@@ -104,9 +114,19 @@ priv fn decode_image(data:[u8]) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     let n=w*h*4
     let pixels=Vec.filled<u8>(n.to_u64(),0)
     if Com.wic_pixels(slot(converter,7),converter,0,4*w,n,mut pixels)<0 {return []}
-    let result:Vec<u8>=[(w&255).to_u8(),(w>>8).to_u8(),(h&255).to_u8(),(h>>8).to_u8()]
+    let result = std.bytes.Bytes.with_capacity(4 + pixels.len())
+    result.push_u16_le(w.to_u16())
+    result.push_u16_le(h.to_u16())
     result.push_bytes(pixels)
-    move result
+    std.bytes.Bytes.into_vec(move result)
+}
+
+priv fn thumbnail_size(data: [u8]) -> Option<(u64, u64)> {
+    if data.len() < 8 { return .None }
+    let w = std.bytes.load_u16_le(data, 0).to_u64()
+    let h = std.bytes.load_u16_le(data, 2).to_u64()
+    if !allowed_size(w, h) || w > 640 || h > 640 || data.len() != 4 + 4*w*h { return .None }
+    .Some((w, h))
 }
 priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     if !valid_id(q.id) || cancelled(stop) {return []}
@@ -135,9 +155,9 @@ priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,st
         limit: THUMB_META_LIMIT
     }
     let meta = try { request_bytes(session, query)? } catch { error => { report_http(error); return [] } }
-    let key = metadata_path(std.bytes.to_str(meta) ?? return [], q.id)
-    if key == "" || cancelled(stop) || Win.ticks() - start >= 10000 { return [] }
-    let image = HttpsRequest { host: THUMB_CDN, path: key, limit: THUMB_LIMIT, content: .Binary }
+    let .Some(key) = metadata_path(std.bytes.to_str(meta) ?? return [], q.id) else { return [] }
+    if cancelled(stop) || Win.ticks() - start >= 10000 { return [] }
+    let image = HttpsRequest { host: THUMB_CDN, path: move key, limit: THUMB_LIMIT, content: .Binary }
     let body = try { request_bytes(session, image)? } catch { error => { report_http(error); return [] } }
     if cancelled(stop) || Win.ticks() - start >= 10000 { return [] }
     let pixels=decode_image(body)
@@ -150,7 +170,7 @@ priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,st
 @c_fn("bn_thumbnail")
 pub fn image_worker(block:u64) -> u32 {
     provide {std.Unsafe} {provide {Win,Com} {
-        let q=std.json.decode_bytes<ImageQuery>(input_copy(block)) ?? ImageQuery {id:"",profile:"",offline:true}
+        let q = std.json.decode_bytes<ImageQuery>(input_copy(block)) ?? return 1u32
         let stop=std.ffi.Ptr.from_raw<u64>(block).read()
         if cancelled(stop) || Win.co(0,0)<0 {return 1u32}
         defer {Win.unco()}
@@ -161,10 +181,7 @@ pub fn image_worker(block:u64) -> u32 {
 }
 priv fn as_bitmap(rt:u64,data:[u8]) -> Thumb needs {Com,std.Unsafe} {
     let bad=Thumb {failed:true}
-    if data.len()<8 {return bad}
-    let w=data[0].to_u64()+256*data[1].to_u64()
-    let h=data[2].to_u64()+256*data[3].to_u64()
-    if !allowed_size(w,h) || w>640 || h>640 || data.len()!=4+4*w*h {return bad}
+    let .Some((w, h)) = thumbnail_size(data) else { return bad }
     let out:[u64;1]=[0]
     let props:[u32;4]=[87,1,0x42c00000,0x42c00000]
     if Com.image_bytes(slot(rt,4),rt,pair(w.to_u32(),h.to_u32()),data[4..data.len()],(w*4).to_u32(),props,mut out)<0 {return bad}
@@ -173,14 +190,32 @@ priv fn as_bitmap(rt:u64,data:[u8]) -> Thumb needs {Com,std.Unsafe} {
 test "thumbnail metadata can only supply this video's public CDN key" {
     let prefix="https://nicovideo.cdn.nimg.jp/thumbnails/9/"
     let doc="<?xml version=\"1.0\"?><nicovideo_thumb_response status=\"ok\"><thumb><video_id>sm9</video_id><thumbnail_url>${prefix}9.1234.A_Z-5</thumbnail_url></thumb></nicovideo_thumb_response>"
-    assert metadata_path(doc,"sm9")=="/thumbnails/9/9.1234.A_Z-5"
-    assert metadata_path(doc,"sm10")=="" && metadata_path(doc.replace("ok","fail"),"sm9")==""
-    assert metadata_path(doc.replace("sm9","sm9</video_id><video_id>sm9"),"sm9")==""
-    for key in ["9?x","9..1","9/1","1.","a2","1.%2e","00.お","/",""] {assert cdn_path("$prefix$key","sm9")==""}
-    assert cdn_path("https://nicovideo.cdn.nimg.jp/thumbnails/19/9","sm9")==""
-    assert cdn_path("http://nicovideo.cdn.nimg.jp/thumbnails/9/9","sm9")==""
+    assert metadata_path(doc, "sm9") == .Some("/thumbnails/9/9.1234.A_Z-5")
+    assert metadata_path(doc, "sm10") is .None
+    assert metadata_path(doc.replace("ok", "fail"), "sm9") is .None
+    assert metadata_path(doc.replace("sm9", "sm9</video_id><video_id>sm9"), "sm9") is .None
+    for key in ["9?x", "9..1", "9/1", "1.", "a2", "1.%2e", "00.お", "/", ""] {
+        assert cdn_path("$prefix$key", "sm9") is .None
+    }
+    assert cdn_path("https://nicovideo.cdn.nimg.jp/thumbnails/19/9", "sm9") is .None
+    assert cdn_path("http://nicovideo.cdn.nimg.jp/thumbnails/9/9", "sm9") is .None
+}
+
+test "thumbnail fields borrow only a unique nonempty text node" {
+    let xml = "日本語<video_id> sm9 \t</video_id>"
+    assert field_text(xml, "video_id").get()? == "sm9"
+    for bad in ["", " \t", "sm9&lt;", "<x/>", "sm9</v><v>sm9"] {
+        let doc = "<v>$bad</v>"
+        assert field_text(doc, "v") is .None
+    }
+    assert field_text(xml, "thumbnail_url") is .None
 }
 test "bitmap metadata bounded before copying or scaling pixels" {
+    let pixels = [1u8, 0, 1, 0, 3, 4, 5, 255]
+    assert thumbnail_size(pixels) is .Some((1, 1))
+    assert thumbnail_size(pixels[0..7]) is .None
+    assert thumbnail_size([1u8, 0, 0, 1, 3, 4, 5, 255]) is .None
+    assert thumbnail_size([1u8, 0, 1, 0, 3, 4, 5, 255, 0]) is .None
     assert !thumbnail_header([1,2,3]) && !thumbnail_header([71,73,70,56,57,97,0,0,0,0,0,0])
     assert allowed_size(2048,1024) && !allowed_size(2048,1025) && !allowed_size(2049,1) && !allowed_size(0,3)
     assert scaled_side(1,2000)==1 && scaled_side(1280,1280)==640 && scaled_side(360,1280)==180
