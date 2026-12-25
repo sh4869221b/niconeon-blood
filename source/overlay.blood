@@ -140,10 +140,11 @@ fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
 fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} {
     if o.plan[i].ready {return}
     let c=o.track.cues[i]
-    let g=measure_label(p,rows[c.row],o.width,o.height,o.picture_height,o.font)
+    let g=o.plan[i].glyph
+    if g.layout==0 {g=measure_label(p,rows[c.row],o.width,o.height,o.picture_height,o.font)}
     let y=placement_y(mut o,i,g.w,g.h)
     let bounds=Extent {y,w:g.w,h:g.h}
-    o.plan[i]=Placement {ready:true,glyph:g,rect:bounds}
+    o.plan[i]=Placement {ready:true,glyph:g,rect:bounds,caption:o.plan[i].caption}
     if o.dense_valid {
         if o.dense_start!=c.start {o.dense_valid=false}
         else {
@@ -155,8 +156,17 @@ fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} 
 }
 fn plan_until(mut o:Overlay,p:Paint,rows:[Comment],ms:u64) needs {Com,std.Unsafe} {
     let cut=restart_point(o.track.cuts,ms)
+    let retained:Vec<u64>=[]
     if cut!=o.cut || ms<o.time {
-        reset_plan(mut o)
+        if ms<o.time {reset_plan(mut o)}
+        else {
+            // A deterministic placement checkpoint does not change a
+            // surviving caption's DWrite layout or its atlas pixels.
+            trim_live(mut o,cut)
+            retained=std.mem.replace(mut o.live,[])
+            for j in retained {o.plan[j].ready=false}
+            o.dense_valid=false
+        }
         o.cut=cut
         o.next=scan_from(o.track.cues,cut)
     }
@@ -176,6 +186,14 @@ fn plan_until(mut o:Overlay,p:Paint,rows:[Comment],ms:u64) needs {Com,std.Unsafe
             }
         }
         place_one(mut o,p,rows,i)
+    }
+    // A lookahead reservation can fall outside this window after a
+    // forward jump. Release whatever the rebuilt plan did not claim.
+    for j in retained {
+        if !o.plan[j].ready {
+            release(o.plan[j].glyph.layout)
+            o.plan[j]=Placement {}
+        }
     }
     o.time=ms
 }

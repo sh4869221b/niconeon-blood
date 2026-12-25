@@ -67,7 +67,8 @@ try {
     }
     foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok',
                           'main-loading','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok',
-                          'caption-atlas-and-direct-fallback-ok','refused-add-remove-and-reset-ok','latest-folder-and-sort-ok',
+                          'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
+                          'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok',
                           'virtual-folder-50000-rows-ok','manual-id-and-cache-fallback-ok','new-list-cancels-old-press-ok',
                           'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {
         if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }

@@ -105,12 +105,14 @@ fn image(p:Paint,bitmap:u64,r:Rect) needs { Com,std.Unsafe } {
     }
 }
 
+const LAYOUT_W:f32=65535.0
+const LAYOUT_H:f32=512.0
 fn glyph(p:Paint,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
     if text=="" { return Glyph {} }
     let value=wide(text)
     let n=(value.len()-1).to_u32()
     let out:[u64;1]=[0]
-    if Com.layout(slot(p.dw,18),p.dw,value,n,p.font,65535.0,512.0,mut out)<0 { return Glyph {} }
+    if Com.layout(slot(p.dw,18),p.dw,value,n,p.font,LAYOUT_W,LAYOUT_H,mut out)<0 { return Glyph {} }
     let layout=out[0]
     let _=Com.size(slot(layout,35),layout,size,pair(0,n))
     if bold { let _=Com.bold(slot(layout,32),layout,650,pair(0,n)) }
