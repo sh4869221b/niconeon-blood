@@ -28,7 +28,7 @@ priv struct Playback {
 }
 priv fn update_title(p: Playback) needs { Win } {
     let sound = if p.audio_ok { "音声" } else { "音声なし" }
-    let mode = if p.t.ended { "終了" } else if p.t.paused { "停止" } else { "再生" }
+    let mode = match p.t.state { .Ended => "終了", .Paused => "停止", .Playing => "再生" }
     title(p.hw,"$mode   ${speed_text(p.t.speed)}×   $sound")
 }
 
@@ -45,28 +45,30 @@ priv fn report(p: Playback, event: str) needs { Win } {
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
     let percent: u64 = p.t.speed
-    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=$percent paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()} tiles=${p.overlay.gallery.made} draws=${p.overlay.gallery.reused} tile_off=${p.overlay.gallery.disabled} avoid_overlap=${p.overlay.avoid} overlaps_skipped=${p.overlay.omitted_now}")
+    let paused = p.t.state == .Paused
+    let audio_master = p.t.source == .Voice
+    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=$percent paused=$paused audio_ms=$audio audio_master=$audio_master media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()} tiles=${p.overlay.gallery.made} draws=${p.overlay.gallery.reused} tile_off=${p.overlay.gallery.disabled} avoid_overlap=${p.overlay.avoid} overlaps_skipped=${p.overlay.omitted_now}")
 }
 
 priv fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
     close_audio(mut p.a)
     p.audio_ok = false
-    p.t.by_audio = false
+    p.t.source = .Wall
     let time = p.t.media
     anchor(mut p.t,time,std.perf.now_ns())
     update_title(p)
 }
 
 priv fn tick(mut p: Playback) needs { Win, Com, std.Unsafe } {
-    if p.t.paused || p.t.ended { return }
-    if p.t.by_audio {
+    if p.t.state != .Playing { return }
+    if p.t.source == .Voice {
         if !fill_audio(mut p.a) {
             lose_audio(mut p)
             return
         }
         advance(mut p.t,std.perf.now_ns(),audio_time(p.a))
         if source_done(p.a) && p.a.count == 0 {
-            p.t.by_audio = false
+            p.t.source = .Wall
             let now = p.t.media
             anchor(mut p.t,now,std.perf.now_ns())
         }
@@ -74,12 +76,13 @@ priv fn tick(mut p: Playback) needs { Win, Com, std.Unsafe } {
 }
 
 priv fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
-    if p.t.paused == paused || p.t.ended { return }
-    if p.t.by_audio && !play_audio(mut p.a,!paused) { lose_audio(mut p) }
+    let next = if paused { PlayState.Paused } else { PlayState.Playing }
+    if p.t.state == next || p.t.state == .Ended { return }
+    if p.t.source == .Voice && !play_audio(mut p.a,!paused) { lose_audio(mut p) }
     if paused { tick(mut p) }
     let now = p.t.media
     anchor(mut p.t,now,std.perf.now_ns())
-    p.t.paused = paused
+    p.t.state = next
     p.stats.last = 0
     p.dirty = true
     update_title(p)
@@ -88,12 +91,12 @@ priv fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
 
 priv fn change_rate(mut p: Playback, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
     if speed==p.t.speed {return true}
-    if p.t.by_audio {
+    if p.t.source == .Voice {
         let resume=p.a.running
         if p.a.voice==0 || !play_audio(mut p.a,false) {return false}
         refresh_audio(mut p.a)
         advance(mut p.t,std.perf.now_ns(),audio_time(p.a))
-        if source_done(p.a) && p.a.count==0 {p.t.by_audio=false}
+        if source_done(p.a) && p.a.count==0 {p.t.source = .Wall}
         else if !restart_rate(mut p.a,p.t.media,speed,!resume) {
             if resume && !play_audio(mut p.a,true) {lose_audio(mut p)}
             report(p,"speed-refused")
@@ -111,7 +114,7 @@ priv fn change_rate(mut p: Playback, speed: SpeedPercent) -> bool needs { Win, C
 
 priv fn prime_seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com, std.Unsafe } {
     if p.audio_ok { drop_voice(mut p.a) }
-    p.t.ended = false
+    if p.t.state == .Ended { p.t.state = .Playing }
     p.dirty = true
     p.stats.last = 0
     anchor(mut p.t,target,std.perf.now_ns())
@@ -126,11 +129,11 @@ priv fn prime_seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs 
         if p.v.pending != 0 || p.v.eof || (p.v.ready && p.v.pts >= target) { break }
     }
     if !p.v.ready { return false }
-    p.t.by_audio = p.audio_ok && p.a.count > 0
+    p.t.source = if p.audio_ok && p.a.count > 0 { .Voice } else { .Wall }
     // Publish the new comment time before the next render, even on pause.
     p.stats.comment_ms = target/10000
     anchor(mut p.t,target,std.perf.now_ns())
-    if p.t.by_audio && !p.t.paused && !play_audio(mut p.a,true) { lose_audio(mut p) }
+    if p.t.source == .Voice && p.t.state != .Paused && !play_audio(mut p.a,true) { lose_audio(mut p) }
     update_title(p)
     report(p,"seek")
     true
@@ -163,7 +166,7 @@ test "idle repaints do not inflate active playback frame intervals" {
 priv fn rendered(mut p: Playback) needs { Win } {
     let now = std.perf.now_ns()
     p.dirty = false
-    record_interval(mut p.stats,now,!p.t.paused && !p.t.ended)
+    record_interval(mut p.stats,now,p.t.state == .Playing)
     p.stats.comment_ms=if p.overlay.track.cues.len()==0 {p.t.media/10000} else {p.overlay.clock}
     if p.t.media > p.v.pts {
         let lag = (p.t.media-p.v.pts)/10000
@@ -209,7 +212,7 @@ priv fn save_state(mut app:App) needs { Win } {
     if app.m.media!="" && !app.m.demo {
         app.m.lib.prefs.last_path=app.m.media.clone()
         app.m.lib.prefs.last_id=app.m.active_id
-        app.m.lib.prefs.last_time=if app.p.t.ended {0u64} else {app.p.t.media}
+        app.m.lib.prefs.last_time=if app.p.t.state == .Ended {0u64} else {app.p.t.media}
     }
     let stored=app.m.config.clone()
     stored.volume=app.m.start_volume
@@ -313,20 +316,20 @@ priv fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
     if pos>0 && pos+SECOND<app.p.t.length {
         // After an accepted seek with unreadable preroll, keep the error
         // paused. The original first frame and voice are no longer valid.
-        if attempt_seek(mut app,pos) || app.p.t.paused {
+        if attempt_seek(mut app,pos) || app.p.t.state == .Paused {
             update_title(app.p)
             report(app.p,"start")
             return
         }
     }
-    if app.p.t.by_audio && !play_audio(mut app.p.a,true) { lose_audio(mut app.p) }
+    if app.p.t.source == .Voice && !play_audio(mut app.p.a,true) { lose_audio(mut app.p) }
     anchor(mut app.p.t,0,std.perf.now_ns())
     update_title(app.p)
     report(app.p,"start")
     mark_dirty(mut app)
 }
 priv fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
-    if app.start_pending || app.m.media=="" || app.p.t.paused || app.p.t.ended {return}
+    if app.start_pending || app.m.media=="" || app.p.t.state != .Playing {return}
     tick(mut app.p)
     let before=app.p.v.decoded
     if !frame(mut app.p.v,mut app.g,app.p.t.media) {
@@ -339,7 +342,7 @@ priv fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
     // frame past the container duration must still allow a normal end.
     if app.p.v.decoded!=before && app.p.v.pending==0 && catching_up(app.p.v,app.p.t.media) {return}
     if reached_end(app.p.t,app.p.v.eof,app.p.v.pending!=0) {
-        app.p.t.ended=true
+        app.p.t.state = .Ended
         update_title(app.p)
         after_play(mut app,true)
         report(app.p,"end")
@@ -376,7 +379,7 @@ priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         image(app.s.paint,picture_handle(app.g),area)
         let plane=comment_window(f,area)
         paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,area.h,app.p.t.media,
-            app.p.t.paused || app.p.t.ended || app.p.dirty,std.perf.now_ns(),app.s.scale)
+            app.p.t.state != .Playing || app.p.dirty,std.perf.now_ns(),app.s.scale)
     } else { draw_empty(mut app.s,app.m,f.viewport) }
     if !f.hidden {
         let warning=app.flow.warning!="" || app.rules.invalid_posters || app.rules.invalid_rules
@@ -553,7 +556,7 @@ priv fn player_step(mut app: App, began: u64) -> Step
         if text!=app.m.date { app.m.date=text;app.s.dirty=true }
         app.next_clock=now+500
     }
-    let hidden=app.m.full && app.m.media!="" && app.m.popup.kind == .Closed && !app.p.t.paused && !app.p.t.ended &&
+    let hidden=app.m.full && app.m.media!="" && app.m.popup.kind == .Closed && app.p.t.state == .Playing &&
         app.s.down==0 && app.s.focus==0 && now>app.m.last_move+2600
     if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
     if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}
@@ -570,7 +573,7 @@ priv fn player_step(mut app: App, began: u64) -> Step
     }
     if poll_images(mut app.images,app.g.rt,app.m.profile) {app.s.dirty=true}
     if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
-    let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
+    let active=app.m.media!="" && app.p.t.state == .Playing
     if active && !app.s.dirty && !app.p.dirty && app.p.v.pending==0 &&
         catching_up(app.p.v,app.p.t.media) && now<app.last_frame+100 {return .Running}
     if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}

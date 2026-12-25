@@ -13,7 +13,7 @@ priv fn readable_rows(o:Overlay) -> bool {
 priv fn probe_readability(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let original=std.mem.replace(mut app.m.all,[])
     let at=app.p.t.media
-    if app.m.config.avoid_overlap || !app.p.t.paused || at<SECOND {return false}
+    if app.m.config.avoid_overlap || app.p.t.state != .Paused || at<SECOND {return false}
     for i in 0..96u64 {
         let mode=if i%10==0 {1u64} else if i%13==0 {2u64} else {0u64}
         let rgb=if mode==0 {0xffffffu32} else if mode==1 {0x00ffffu32} else {0xffff00u32}
@@ -27,7 +27,7 @@ priv fn probe_readability(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsa
     if !child_click(mut app,SETTINGS,AVOID_OVERLAP) || !app.m.config.avoid_overlap || !app.p.overlay.avoid {return false}
     let count=app.p.overlay.active.len()
     if count==0 || count>=96 || count+app.p.overlay.omitted.len()!=96 || count+app.p.overlay.omitted_now!=96 || !app.m.status.contains("重なり軽減") || !readable_rows(app.p.overlay) {return false}
-    if !app.p.t.paused || at!=app.p.t.media || app.m.rows.len()!=96 || app.m.heat.counts!=heat || posters!=app.rules.entries.len() {return false}
+    if app.p.t.state != .Paused || at!=app.p.t.media || app.m.rows.len()!=96 || app.m.heat.counts!=heat || posters!=app.rules.entries.len() {return false}
     let before=app.p.overlay.active.clone()
     user_seek(mut app,0)
     if !advance_test(mut app,100) || app.p.overlay.active.len()!=0 {return false}

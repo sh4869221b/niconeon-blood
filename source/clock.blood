@@ -1,5 +1,13 @@
 namespace player
 
+@derive(Copy, Eq)
+priv enum PlayState { Playing, Paused, Ended }
+
+/// An opened audio track can outlive its last sample and take over the
+/// clock again on seek. Track availability and the time source are distinct.
+@derive(Copy, Eq)
+priv enum ClockSource { Wall, Voice }
+
 /// Media Foundation units, 100 ns. The voice counts output frames. The player maps
 /// them to source frames at the current speed. Wall time is used only without audio or after audio EOF.
 @derive(Copy)
@@ -8,9 +16,8 @@ priv struct Timeline {
     anchor: u64 = 0
     anchor_ns: u64 = 0
     media: u64 = 0
-    paused: bool = false
-    ended: bool = false
-    by_audio: bool = false
+    state: PlayState = .Playing
+    source: ClockSource = .Wall
     length: u64 = 0
 }
 
@@ -20,11 +27,10 @@ priv fn anchor(mut t: Timeline, media: u64, wall: u64) {
     t.anchor_ns = wall
 }
 priv fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
-    if t.paused || t.ended { return }
-    if t.by_audio {
-        t.media = sample_time
-    } else {
-        t.media = t.anchor + ((wall-t.anchor_ns)/100)*t.speed/100
+    if t.state != .Playing { return }
+    t.media = match t.source {
+        .Voice => sample_time
+        .Wall => t.anchor + ((wall-t.anchor_ns)/100)*t.speed/100
     }
     if t.length > 0 && t.media > t.length { t.media = t.length }
 }
@@ -50,11 +56,11 @@ test "silent clock continuity speed pause resume seek and audio handoff" {
     t.speed = SpeedPercent(200)
     advance(mut t,2000000100,0)
     assert t.media == SECOND*3
-    t.paused = true
+    t.state = .Paused
     advance(mut t,8000000100,0)
     assert t.media == SECOND*3
-    t.by_audio = true
-    t.paused = false
+    t.source = .Voice
+    t.state = .Playing
     advance(mut t,9000000100,SECOND*4)
     assert t.media == SECOND*4
     assert seek_target(t.media,0,false) == 0
@@ -66,16 +72,40 @@ test "silent clock continuity speed pause resume seek and audio handoff" {
 /// cannot advance beyond the duration to release such a pending sample.
 /// Always drain the audible queue, even in the presence of AAC padding.
 priv fn reached_end(t: Timeline, eof: bool, pending: bool) -> bool {
-    if t.by_audio { return false }
+    if t.source == .Voice { return false }
     if t.length > 0 { return t.media>=t.length }
     eof && !pending
 }
 test "end is reachable with a future sample, but only after audio drains" {
-    let t = Timeline { length: SECOND, media: SECOND, by_audio:true }
+    let t = Timeline { length: SECOND, media: SECOND, source: .Voice }
     assert !reached_end(t,false,true)
-    t.by_audio = false
+    t.source = .Wall
     assert reached_end(t,false,true)
     t.length = 0
     assert !reached_end(t,true,true)
     assert reached_end(t,true,false)
+}
+
+test "only playing clocks advance and voice handoff is continuous at every valid rate" (seed: u64, mut t: std.Tape) {
+    let rate = SpeedPercent.check(t.uint_span(50, 200)).get()?
+    let start = seed % (5*SECOND)
+    let heard = start + t.pick(SECOND)
+    let timeline = Timeline { speed: rate, source: .Voice, length: 8*SECOND }
+    anchor(mut timeline, start, 0)
+    advance(mut timeline, 1000000000, heard)
+    assert timeline.media == heard
+    timeline.source = .Wall
+    anchor(mut timeline, heard, 1000000000)
+    advance(mut timeline, 1000000000, 0)
+    assert timeline.media == heard
+    for state in [PlayState.Paused, .Ended] {
+        timeline.state = state
+        advance(mut timeline, 1100000000, 0)
+        assert timeline.media == heard
+    }
+    timeline.state = .Playing
+    advance(mut timeline, 2000000000, 0)
+    assert timeline.media == heard + SECOND * rate/100
+    advance(mut timeline, 20000000000, 0)
+    assert timeline.media == timeline.length
 }

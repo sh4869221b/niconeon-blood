@@ -30,7 +30,7 @@ priv fn expected_picker(p: Picker, kind: u64) -> bool {
 }
 priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let owner=app.s.hwnd
-    if !app.p.t.paused {return false}
+    if app.p.t.state != .Paused {return false}
     for kind in [OPEN,OPEN_COMMENTS,FOLDER] {
         if kind==OPEN {
             user_seek(mut app,0)
@@ -48,14 +48,14 @@ priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,st
         let at=app.p.t.media
         if !advance_test(mut app,250) || app.m.media!=first || app.m.rows.len()!=2 || picker_window(app.picker.job,owner)==0 {return false}
         if kind==OPEN {
-            if app.p.t.paused || app.p.t.ended || app.p.t.media<=at {log("probe=picker-blocked-clock");return false}
-        } else if !app.p.t.paused || app.p.t.media!=at {return false}
+            if app.p.t.state != .Playing || app.p.t.media<=at {log("probe=picker-blocked-clock");return false}
+        } else if app.p.t.state != .Paused || app.p.t.media!=at {return false}
         if Win.post(h,16,0,0)==0 || !close_picker_test(mut app,false) {
             log("probe=picker-dismiss-$kind");return false
         }
         if app.m.media!=first || app.m.rows.len()!=2 || app.m.pending!="" || app.m.problem {log("probe=picker-cancel-$kind");return false}
         if kind==OPEN {
-            if app.p.t.paused || app.p.t.ended {return false}
+            if app.p.t.state != .Playing {return false}
             pause(mut app.p,true)
             user_seek(mut app,0)
         }

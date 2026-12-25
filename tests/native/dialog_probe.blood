@@ -45,18 +45,18 @@ priv fn child_shortcut(mut app:App,key:u64,kind:u64) -> bool needs {Win,Callback
 /// device becoming inaccessible, exercise the actual settings controls
 /// and verify that nothing is published to the saved profile.
 priv fn test_refused_rate(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.p.t.by_audio || app.p.a.voice!=0 || !app.p.t.paused {return false}
+    if app.p.t.source == .Voice || app.p.a.voice!=0 || app.p.t.state != .Paused {return false}
     let before=std.json.encode(app.m.config)
     let pos=app.p.t.media
-    app.p.t.by_audio=true
-    defer {app.p.t.by_audio=false}
+    app.p.t.source = .Voice
+    defer {app.p.t.source = .Wall}
     for cmd in [APPLY,REMOVE,RESET] {
         if cmd==APPLY {
             if !child_type(mut app,SETTINGS,"1.31",true) {return false}
         } else if !child_click(mut app,SETTINGS,cmd) {return false}
         if !app.windows[i].problem || !app.windows[i].message.contains("1.15×") ||
             std.json.encode(app.m.config)!=before || app.p.t.speed!=115 ||
-            app.p.t.media!=pos || !app.p.t.paused {return false}
+            app.p.t.media!=pos || app.p.t.state != .Paused {return false}
     }
     log("probe=refused-add-remove-and-reset-ok")
     true
@@ -80,7 +80,7 @@ priv fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe}
     let _=Win.show(h,6)
     if !advance_test(mut app,90) || Win.minimized(h)==0 || !child_shortcut(mut app,188,SETTINGS) {log("probe=restore-settings");return false}
     if app.windows.len()!=1 || h!=child_hwnd(app,SETTINGS) || edit_value(app.windows[i].s)!="1.15" {log("probe=draft-lost");return false}
-    if !test_key(mut app,app.windows[i].s.edit,13) || app.m.config.speed!=115 || app.p.t.speed!=115 || !app.p.t.paused {log("probe=apply-rate");return false}
+    if !test_key(mut app,app.windows[i].s.edit,13) || app.m.config.speed!=115 || app.p.t.speed!=115 || app.p.t.state != .Paused {log("probe=apply-rate");return false}
     if !test_showpoint(mut app,"settings-speed") {return false}
     if !test_refused_rate(mut app,i) {log("probe=speed-preset-rollback-failed");return false}
     if !child_click(mut app,SETTINGS,TAB_ID+2) || !child_click(mut app,SETTINGS,FPS_ID+1) || app.m.config.fps!=30 {return false}
@@ -175,7 +175,7 @@ priv fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsa
     }
     if !close_child(mut app,ABOUT) || !test_key(mut app,app.s.hwnd,112) || !close_child(mut app,SHORTCUTS) {return false}
     log("probe=diagnostics-and-licenses-ok")
-    app.windows.len()==0 && app.m.config.offline && app.p.t.paused && app.p.t.media==5*SECOND
+    app.windows.len()==0 && app.m.config.offline && app.p.t.state == .Paused && app.p.t.media==5*SECOND
 }
 
 // Start at the bottom with the first controls completely clipped, then
@@ -205,7 +205,7 @@ priv fn probe_short_settings(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com
 }
 priv fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let time=app.p.t.media
-    if !app.m.config.offline || !app.p.t.paused || app.web.phase != WebPhase.Idle {return false}
+    if !app.m.config.offline || app.p.t.state != .Paused || app.web.phase != WebPhase.Idle {return false}
     if !size_player(mut app,1280,790) || !in_window(app.s,LOGIN_PREFS) || !in_window(app.s,COMMENT_LIST) ||
         right(area_for(app.s,COMMENT_LIST))>area_for(app.s,LOGIN_PREFS).x || !test_click(mut app,LOGIN_PREFS) {return false}
     let index=child_index(app,SETTINGS)
@@ -221,13 +221,13 @@ priv fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Un
         app.windows[rates].s.edit!=edit || Win.visible(edit)==0 || edit_value(app.windows[rates].s)!="1.27" ||
         app.m.config.speed!=old_rate {log("probe=reopen-rate-input-failed");return false}
     log("probe=reopen-rate-input-preserved-ok")
-    if !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase != WebPhase.Idle {return false}
+    if !close_child(mut app,SETTINGS) || app.p.t.media!=time || app.p.t.state != .Paused || app.web.phase != WebPhase.Idle {return false}
     if app.s.focus!=MENU || !test_key(mut app,app.s.hwnd,13) || app.m.popup.kind != .Page(.Main) {return false}
     let _=Win.send_msg(app.s.hwnd,6,0,0)
     if !advance_test(mut app,90) || app.m.popup.kind != .Closed {return false}
     if !test_click(mut app,MENU) || app.m.popup.kind != .Page(.Main) {return false}
     let _=Win.send_msg(app.s.hwnd,0x1f,0,0)
-    if !advance_test(mut app,85) || app.m.popup.kind != .Closed || app.p.t.media!=time || !app.p.t.paused {return false}
+    if !advance_test(mut app,85) || app.m.popup.kind != .Closed || app.p.t.media!=time || app.p.t.state != .Paused {return false}
     log("probe=deactivate-dismiss-and-restore-trigger-ok")
     log("probe=identity-and-settings-links-ok")
     true

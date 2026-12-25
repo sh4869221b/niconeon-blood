@@ -8,7 +8,7 @@ priv fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std
     if !probe_drop(h,path,false) || !settled(mut app) || app.m.media!=path ||
         app.p.pin==0 || !same_id(app.m.active_id,get_id(path,false)) {return false}
     focus_player(mut app,0)
-    test_key(mut app,h,32) && app.p.t.paused
+    test_key(mut app,h,32) && app.p.t.state == .Paused
 }
 priv fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !test_key(mut app,app.s.hwnd,46) || app.m.removal.method is .Some(_) {return false}
@@ -42,7 +42,7 @@ priv fn probe_abort_before_release(mut app:App,movie:str,pos:u64) -> bool needs 
     if signal==0 || Win.wait(signal,7000)!=0 {return false}
     if !test_key(mut app,h,27) || !removal_idle(mut app) || app.m.removal.cancelled!=1 ||
         app.m.removal.failed!=0 || app.m.removal.success!=0 || app.m.media!=movie || app.p.pin!=pin ||
-        !app.p.t.paused || !same_id(get_id(movie,false),app.m.active_id) || selected_pos(app.m.lib)!=pos ||
+        app.p.t.state != .Paused || !same_id(get_id(movie,false),app.m.active_id) || selected_pos(app.m.lib)!=pos ||
         !test_key(mut app,h,27) || app.m.removal.method is .Some(_) {return false}
     log("probe=escape-before-video-release-ok")
     true
@@ -83,7 +83,7 @@ priv fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool ne
     if hold==BAD_HANDLE {return false}
     defer {let _=Win.shut(hold)}
     if !review_directory(mut app,pos,3,1,false) || !allow_recycle(mut app) || app.m.media!=current ||
-        !app.p.t.paused || app.p.pin!=pin || get_id(keep,false).index==0 {return false}
+        app.p.t.state != .Paused || app.p.pin!=pin || get_id(keep,false).index==0 {return false}
     if app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
         if app.m.removal.failed!=3 || get_id(other,true).index==0 || get_id(loose,false).index==0 ||
             app.m.lib.count!=3 || !test_key(mut app,h,27) {return false}
@@ -127,7 +127,7 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
     let pos=pos_of(app.m.lib,basename(own))
     if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) ||
         !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
-        app.m.removal.method is .Some(_) || app.m.media!=movie || app.p.pin==0 || !app.p.t.paused {log("probe=folder-review-failed");return false}
+        app.m.removal.method is .Some(_) || app.m.media!=movie || app.p.pin==0 || app.p.t.state != .Paused {log("probe=folder-review-failed");return false}
     log("probe=folder-menu-only-and-cancel-ok")
     if env("NICONEON_PROBE_SHARED")=="1" && !probe_abort_before_release(mut app,movie,pos) {
         log("probe=cancel-during-preflight-failed")

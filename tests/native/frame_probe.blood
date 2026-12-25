@@ -33,7 +33,7 @@ priv fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     move data
 }
 priv fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
-    if !(app.g.target is .SwapChain) || !app.m.config.offline || app.web.view!=0 || !app.p.t.paused {return []}
+    if !(app.g.target is .SwapChain) || !app.m.config.offline || app.web.view!=0 || app.p.t.state != .Paused {return []}
     // Skip only the final buffer flip. draw_main still uses the original
     // swap-chain texture, DirectWrite layouts and Direct2D target.
     app.g.target = .Readback
@@ -147,7 +147,7 @@ priv fn probe_pixels(mut app:App,factor:u64,move theme:Theme) -> bool needs {Win
     true
 }
 priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
-    if !app.p.t.paused || !app.m.config.offline || !app.m.config.comments || !app.m.config.density {return false}
+    if app.p.t.state != .Paused || !app.m.config.offline || !app.m.config.comments || !app.m.config.density {return false}
     let time=app.p.t.media
     user_seek(mut app,5*SECOND)
     if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*SECOND {return false}

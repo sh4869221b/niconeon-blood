@@ -28,7 +28,7 @@ priv fn probe_press_row(mut app:App,press:bool) -> bool needs {Win,Callbacks,Com
     advance_test(mut app,50) && (app.windows[i].s.down==LIST_ACTION)==press
 }
 priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !app.p.t.paused || app.p.overlay.active.len()==0 {return false}
+    if app.p.t.state != .Paused || app.p.overlay.active.len()==0 {return false}
     let comment=app.p.overlay.active[0]
     if !token_valid(app.m.rows[comment.row].poster) {return false}
     let h=app.s.hwnd
@@ -43,14 +43,14 @@ priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsaf
     let target=area_for(app.s,NG_DROP)
     let to=local_point(app.s,cx(target),cy(target))
     if Win.post(h,0x200,1,to)==0 || Win.post(h,0x202,0,to)==0 || !advance_test(mut app,80) {return false}
-    if !app.p.t.paused || app.rules.entries.len()!=1 || app.m.undo=="" || app.m.rows.len()!=1 || app.m.heat.max!=1 {return false}
+    if app.p.t.state != .Paused || app.rules.entries.len()!=1 || app.m.undo=="" || app.m.rows.len()!=1 || app.m.heat.max!=1 {return false}
     key_main(mut app, KeyStroke { key: 90, ctrl: true })
     if !advance_test(mut app,85) || app.m.undo!="" || app.rules.entries.len()!=0 || app.m.rows.len()!=3 || app.m.heat.max!=2 {return false}
     log("probe=overlay-drag-block-undo-ok")
     true
 }
 priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !app.m.config.offline || app.m.media!=first || !app.p.t.paused {return false}
+    if !app.m.config.offline || app.m.media!=first || app.p.t.state != .Paused {return false}
     let movie="sm900900900"
     let signing=signer(app.m.profile)
     defer {close_signer(mut signing)}
@@ -81,7 +81,7 @@ priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,C
        !probe_press_row(mut app,false) || app.rules.entries.len()!=0 {log("probe=stale-ng-press");return false}
     log("probe=new-list-cancels-old-press-ok")
     if !child_click(mut app,COMMENT_LIST,HISTORY_ADD) || !settled(mut app) || !test_list_snapshot(app,3,2,.Loaded(.AddHistory)) ||
-       app.m.heat.counts[0]!=2 || app.m.heat.counts[3]!=1 || app.m.media!=first || app.p.t.media!=media_time || !app.p.t.paused {
+       app.m.heat.counts[0]!=2 || app.m.heat.counts[3]!=1 || app.m.media!=first || app.p.t.media!=media_time || app.p.t.state != .Paused {
         log("probe=history-publish-failed");return false
     }
     let i=child_index(app,COMMENT_LIST)
@@ -99,5 +99,5 @@ priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,C
     if !trial_past_ui(mut app,signing) {log("probe=past-workflow-failed");return false}
     if !probe_drop(app.s.hwnd,first,false) || !settled(mut app) || app.m.media!=first || !(app.flow.source is .Loaded(.Sidecar)) ||
        app.m.video_id!="sm9" || app.m.rows.len()!=2 || !test_click(mut app,PAUSE) {return false}
-    app.p.t.paused && app.m.config.offline && app.windows.len()==0
+    app.p.t.state == .Paused && app.m.config.offline && app.windows.len()==0
 }

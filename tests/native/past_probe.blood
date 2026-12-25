@@ -48,7 +48,7 @@ priv fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,s
     true
 }
 priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !app.m.config.offline || !app.p.t.paused || app.web.phase != WebPhase.Idle || app.windows.len()!=0 ||
+    if !app.m.config.offline || app.p.t.state != .Paused || app.web.phase != WebPhase.Idle || app.windows.len()!=0 ||
         app.m.config.restore_login || app.m.lib.prefs.thumbs {return false}
     let time=app.p.t.media
     let guard=std.mem.replace(mut app.past_guard,PastGuard {})
@@ -84,7 +84,7 @@ priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,st
     let i=child_index(app,COMMENT_LIST)
     if past_busy(app.flow) || !app.flow.past_summary.contains("今回保存 3") || !test_list_snapshot(app,4,3,.Past) ||
        !in_window(app.windows[i].s,HISTORY_REFRESH) || in_window(app.windows[i].s,CANCEL_PAST) ||
-       app.m.heat.counts[0]!=3 || app.m.heat.counts[3]!=1 || app.p.t.media!=time || !app.p.t.paused {return false}
+       app.m.heat.counts[0]!=3 || app.m.heat.counts[3]!=1 || app.p.t.media!=time || app.p.t.state != .Paused {return false}
     let published=cache_read(app.m.profile,ok_id,true,s)
     if !published.data.ok || published.data.rows.len()!=4 || published.doc.raw.contains("11899172") {return false}
     if !seed_past_trial(mut app,s,ok_id,3) || past_busy(app.flow) || !app.flow.past_summary.contains("保存済み 3") ||

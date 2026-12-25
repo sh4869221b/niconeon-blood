@@ -12,8 +12,8 @@ priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     }
     if !prime_audio(mut p.a) || p.a.count<1 {return false}
     p.audio_ok=true
-    p.t.by_audio=true
-    p.t.paused=true
+    p.t.source = .Voice
+    p.t.state = .Paused
     let old=p.a.voice
     let decoded=p.a.decoded
     let count=p.a.count
@@ -24,7 +24,7 @@ priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     p.a.engine=0
     let accepted=change_rate(mut p,115)
     p.a.engine=engine
-    if accepted || p.a.running || !p.t.paused || p.a.voice!=old || p.a.count!=count ||
+    if accepted || p.a.running || p.t.state != .Paused || p.a.voice!=old || p.a.count!=count ||
         p.a.buffers[p.a.head]!=head || p.a.decoded!=decoded || p.t.speed!=100 {return false}
     if !change_rate(mut p,200) || p.a.voice==old || p.a.running ||
         p.t.speed!=200 || p.a.speed!=200 || p.a.epochs!=2 || p.a.decoded!=decoded {return false}
@@ -39,7 +39,7 @@ priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     let mark=scratch.p.t.media
     user_seek(mut scratch,SECOND*7)
     p=move scratch.p
-    if !scratch.m.problem || !p.t.by_audio || p.t.paused || !p.a.running || p.a.voice!=playing ||
+    if !scratch.m.problem || p.t.source != .Voice || p.t.state == .Paused || !p.a.running || p.a.voice!=playing ||
         p.a.count!=old_count || p.t.media!=mark || !wait_for_voice(mut p) {return false}
     log("probe=refused-seek-kept-audio")
     let active=p.a.voice
@@ -48,18 +48,18 @@ priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     p.a.engine=0
     let accepted_again=change_rate(mut p,75)
     p.a.engine=engine
-    if accepted_again || p.t.paused || !p.a.running || p.a.voice!=active || p.a.epochs!=epoch ||
+    if accepted_again || p.t.state == .Paused || !p.a.running || p.a.voice!=active || p.a.epochs!=epoch ||
         p.t.speed!=200 || !wait_for_voice(mut p) || p.t.media<=pos {return false}
     for speed in [75u64,115u64,175u64,100u64,200u64] {
         let voice=p.a.voice
         let before=p.t.media
         let .Some(rate) = SpeedPercent.check(speed) else { return false }
         if !change_rate(mut p,rate) || p.t.speed!=speed || p.a.speed!=speed || !p.a.running ||
-            p.a.voice==voice || p.a.base<before || !p.t.by_audio || !p.audio_ok || !p.a.muted ||
+            p.a.voice==voice || p.a.base<before || p.t.source != .Voice || !p.audio_ok || !p.a.muted ||
             !wait_for_voice(mut p) || p.t.media<=before || p.t.media!=audio_time(p.a) {return false}
     }
     pause(mut p,true)
-    if !p.t.paused || p.a.running || p.a.underruns!=0 {return false}
+    if p.t.state != .Paused || p.a.running || p.a.underruns!=0 {return false}
     log("probe=voice-switch-and-rollback-ok")
     true
 }
@@ -68,7 +68,7 @@ priv fn wait_for_voice(mut p:Playback) -> bool needs {Win,Com,std.Unsafe} {
     let pos=p.t.media
     while Win.ticks()-start<3000 {
         tick(mut p)
-        if !p.audio_ok || !p.t.by_audio {return false}
+        if !p.audio_ok || p.t.source != .Voice {return false}
         if p.t.media>pos+SECOND/10 {return true}
         Win.sleep(5)
     }

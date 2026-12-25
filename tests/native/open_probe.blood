@@ -65,7 +65,7 @@ priv fn probe_superseded_open(mut app: App, replacement: str, broken: str) -> bo
     drop_media(mut app)
     if app.m.pending != broken || !settled(mut app) || !app.m.problem { return false }
     if app.m.media != original || app.p.pin != pin || picture_handle(app.g) != picture ||
-       app.p.v.reader != reader || app.p.a.voice != voice || !app.p.t.paused ||
+       app.p.v.reader != reader || app.p.a.voice != voice || app.p.t.state != .Paused ||
        app.p.t.media != pos || app.m.rows.len() != 2 { return false }
     log("probe=staged-rollback-preserved-session")
     true

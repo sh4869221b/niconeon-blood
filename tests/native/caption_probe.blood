@@ -1,7 +1,7 @@
 namespace player
 
 priv fn probe_tiles(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !app.p.t.paused || app.p.t.media!=5*SECOND || app.p.overlay.active.len()!=2 {return false}
+    if app.p.t.state != .Paused || app.p.t.media!=5*SECOND || app.p.overlay.active.len()!=2 {return false}
     if !checkpoint_tiles(app.s.paint,app.s.scale) {log("probe=checkpoint-failed");return false}
     log("probe=checkpoint-retained-and-seek-ok")
     let n=app.p.overlay.gallery.made

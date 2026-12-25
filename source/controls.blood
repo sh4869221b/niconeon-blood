@@ -191,7 +191,7 @@ priv fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playbac
     seek_bar(mut s,m,flow,r,playback.t,ready)
     let x=r.x+14.0
     let y=r.y+44.0
-    let paused=playback.t.paused || playback.t.ended
+    let paused=playback.t.state != .Playing
     let play=rect(x+74.0,y-2.0,40.0,40.0)
     let prev=rect(x,y,34.0,36.0)
     let back=rect(x+36.0,y,34.0,36.0)

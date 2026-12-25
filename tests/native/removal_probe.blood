@@ -114,7 +114,7 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
         if open_doc(bin,32).raw!="synthetic" {log("probe=recycle-result-uncertain");return false}
         log("probe=recycle-unavailable-original-intact")
     }
-    if !test_key(mut app,h,27) || app.m.media!=current || !app.p.t.paused || open_doc(keep,32).raw!="new file" {return false}
+    if !test_key(mut app,h,27) || app.m.media!=current || app.p.t.state != .Paused || open_doc(keep,32).raw!="new file" {return false}
     log("probe=file-actions-ok")
     true
 }

@@ -163,7 +163,7 @@ priv fn stage_session(mut app: App, move candidate: OpenCandidate, method: Decod
     next.a.muted = app.m.config.muted
     if data.audio != 0 && audio_init(mut next.a, app.m.pending, speed) && prime_audio(mut next.a) && next.a.count > 0 {
         next.audio_ok = true
-        next.t.by_audio = true
+        next.t.source = .Voice
     } else { close_audio(mut next.a) }
     if Win.user_get(app.s.hwnd, -21) != 0 { fail .Superseded }
     release_session(mut app.p)

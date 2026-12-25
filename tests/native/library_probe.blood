@@ -167,18 +167,18 @@ priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,s
     if Win.post(h,0x200,0,local_point(app.s,cx(pic),cy(pic)))==0 || !advance_test(mut app,150) {return false}
     if app.s.hot!=THUMB_ID+pos || !test_showpoint(mut app,"thumbnail-hover") {return false}
     if !post_click(app.s,ROW_ID+pos,true) || !settled(mut app) || app.m.media!=movie || app.m.rows.len()!=1 ||
-       app.m.diagnostics.route!=OpenRoute.Library || !test_key(mut app,h,32) || !app.p.t.paused {log("probe=double-click");return false}
+       app.m.diagnostics.route!=OpenRoute.Library || !test_key(mut app,h,32) || app.p.t.state != .Paused {log("probe=double-click");return false}
     if !test_key(mut app,h,36) || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
     let muted=app.m.config.muted
     if !test_click(mut app,ROW_ID+pos) || !test_key(mut app,h,32) || !test_key(mut app,h,77) ||
-       !test_key(mut app,h,39) || !app.p.t.paused || app.p.t.media!=5*SECOND || app.m.config.muted!=muted {return false}
+       !test_key(mut app,h,39) || app.p.t.state != .Paused || app.p.t.media!=5*SECOND || app.m.config.muted!=muted {return false}
     key_main(mut app, KeyStroke { key: 40, ctrl: true })
     if app.m.lib.cursor!=pos+1 || selected_pos(app.m.lib)!=pos {return false}
     key_main(mut app, KeyStroke { key: 32, ctrl: true })
     key_main(mut app, KeyStroke { key: 32, ctrl: true, repeat: true })
     if app.m.lib.count!=2 || !at(app.m.lib,pos).selected || !at(app.m.lib,pos+1).selected {return false}
     key_main(mut app, KeyStroke { key: 32, ctrl: true })
-    if selected_pos(app.m.lib)!=pos || !app.p.t.paused || app.p.t.media!=5*SECOND {return false}
+    if selected_pos(app.m.lib)!=pos || app.p.t.state != .Paused || app.p.t.media!=5*SECOND {return false}
     key_main(mut app, KeyStroke { key: 38, ctrl: true })
     if app.m.lib.cursor!=pos {return false}
     log("probe=cursor-toggle-without-playback-ok")

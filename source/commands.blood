@@ -14,7 +14,7 @@ priv const SEEK_UNREADABLE:str="指定した位置を読み込めませんでし
 // operation must not stop, unmute, re-time, or tear down current playback.
 priv fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
     if app.m.media=="" || app.p.t.length==0 {return false}
-    let ended=app.p.t.ended
+    let ended=app.p.t.state == .Ended
     let end=app.p.t.length
     let target=std.num.min(requested,end-std.num.min(end,SECOND/10))
     if !video_seek(mut app.p.v,target) {
@@ -24,14 +24,14 @@ priv fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsaf
     }
     let ready=prime_seek(mut app.p,mut app.g,target)
     if !ready {
-        app.p.t.paused=true
-        app.p.t.by_audio=false
+        app.p.t.state = .Paused
+        app.p.t.source = .Wall
         after_play(mut app,false)
         tell(mut app.m,SEEK_UNREADABLE,true)
     } else {
         if app.m.notice==SEEK_REFUSED || app.m.notice==SEEK_UNREADABLE {tell(mut app.m,"",false)}
         app.p.seek_to_end=requested>=end
-        if ended && !app.p.t.paused && !app.p.seek_to_end {start_visibility(mut app)}
+        if ended && app.p.t.state != .Paused && !app.p.seek_to_end {start_visibility(mut app)}
     }
     app.m.overlay_revision+=1
     mark_dirty(mut app)
@@ -257,8 +257,8 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     else if id>=SIZE_ID && id<SIZE_ID+3 {app.m.lib.prefs.size=id-SIZE_ID}
     else if id==PAUSE || id==VIDEO_FACE {
         if ready {
-            if app.p.t.ended {user_seek(mut app,0)}
-            else {pause(mut app.p,!app.p.t.paused)}
+            if app.p.t.state == .Ended {user_seek(mut app,0)}
+            else {pause(mut app.p,app.p.t.state != .Paused)}
         }
         return
     } else if id==START || id==BACK || id==FORWARD {
