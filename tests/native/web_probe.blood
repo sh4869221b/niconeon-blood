@@ -33,6 +33,34 @@ fn await_browser(handler:u64,timeout:u64) -> bool needs {Win,std.Unsafe} {
     }
     false
 }
+// Exercise the exact wrappers and WebView2 UTF-16/JSON boundary without
+// changing the allowlist. The blank origin must stop both requests before
+// OFFICIAL_PAGE can allocate a controller or initiate any network I/O.
+fn blank_result(view:u64,code:str) -> str needs {Win,Callbacks,Com,std.Unsafe} {
+    if view==0 || code=="" {return ""}
+    let delegate=web_handler(WEB_EXECUTE)
+    if delegate==0 {return ""}
+    defer {release(delegate)}
+    if Com.wv_script(slot(view,29),view,wide(code),delegate)<0 || !await_browser(delegate,15000) {return ""}
+    web_script_result(delegate)
+}
+fn blank_wrappers(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let key=script_key()
+    if key=="" || web.host!=0 || eval_on_page(mut web,"6*7") || web.delegate!=0 {return false}
+    if blank_result(web.view,"location.href==='about:blank'")!="true" {return false}
+    if blank_result(web.view,make_script(key,"",0))!="false" ||
+       blank_result(web.view,make_script(key,"sm9",1620012345))!="false" ||
+       blank_result(web.view,poll_script(key))!=r#""invalid""# ||
+       blank_result(web.view,abort_script(key))!="true" {return false}
+    log("probe=webview2-origin-rejected")
+    let fixture=fake_page().replace("一件目","試験 🎬")
+    let raw=blank_result(web.view,"(() => {return $fixture;})()")
+    let batch=page_batch(raw,"sm9") ?? Batch {error:PAST_BAD}
+    if !batch.complete || batch.error!="" || batch.rows.len()!=2 {return false}
+    if batch.rows[0].row.body!="試験 🎬" || batch.rows[1].row.body!="二件目" {return false}
+    log("probe=webview2-synthetic-page-decoded")
+    true
+}
 fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !browser_begin(mut web,entry,profile) || !await_browser(web.pending,30000) {log("probe=environment-unavailable");return false}
     web.env=web_take(web.pending)
@@ -77,7 +105,7 @@ fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callb
     }
     if web_script_result(script)!="42" {log("probe=webview2-unexpected-result");return false}
     log("probe=webview2-blank-page-ok")
-    true
+    blank_wrappers(mut web)
 }
 fn probe_web(profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if external_web_config() {log("probe=webview2-skipped-external-policy");return true}
