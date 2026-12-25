@@ -8,7 +8,32 @@ fn header_title(r:Rect,x:f32,full:bool,drag:bool) -> Rect {
         else {right(r)-if drag {170.0f32} else {146.0f32}}
     rect(x,3.0,maxf(0.0,end-x),48.0)
 }
-fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool) needs { Com,std.Unsafe } {
+// Keep the lasting source and count off the picture. Leave the full
+// filename width intact and reserve the lower line as a link to the list.
+fn header_source(title:Rect,measured:f32) -> Rect {
+    if title.w<90.0 || measured<=0.0 {return Rect {}}
+    rect(title.x-3.0,title.y+25.0,minf(title.w+3.0,measured+32.0),21.0)
+}
+fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
+    let name=match source {
+        SIDECAR=>"同名ファイル",MANUAL_FILE=>"ファイル",PUBLIC=>"公開",CACHE=>"保存分",DEMO=>"同期デモ",
+        HISTORY_ADD | HISTORY_REFRESH | SAVE_HISTORY | HISTORY_SHOW=>"履歴",_=>""
+    }
+    if name=="" {return ""}
+    let extra=if hidden {" · 弾幕オフ"} else if offline {" · オフライン"} else {""}
+    "$name $count 件$extra"
+}
+fn source_link(mut s:Screen,r:Rect,text:str,full_text:str,warning:bool) needs {Com,std.Unsafe} {
+    let t=s.palette
+    let hot=s.hot==COMMENT_LIST || s.down==COMMENT_LIST
+    let fg=control(mut s,COMMENT_LIST,r,"$full_text   ·   コメント一覧を開く   Ctrl+L",false)
+    let color=if hot || t.contrast {fg} else if warning {t.danger} else {t.muted}
+    let dot=if hot || t.contrast || warning {color} else {t.accent}
+    circle(s.paint,r.x+6.0,cy(r),2.6,dot)
+    fit_label(mut s,rect(r.x+14.0,r.y,r.w-31.0,r.h),text,11.5,color,false)
+    chevron(s.paint,right(r)-8.0,cy(r),3.0,0.0,color)
+}
+fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let r=f.header
@@ -24,6 +49,15 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool) needs { Com,std.Unsafe 
     } else {
         let name=basename(m.media)
         let text_area=header_title(r,x,m.full,m.dragging==NG_DROP)
+        let measured=text_glyph(mut s,m.status,11.5,false).w
+        let brief=if !warning && measured+29.0>text_area.w {
+            brief_source(source_id,m.rows.len(),m.config.offline,!m.config.comments)
+        } else {""}
+        let source=header_source(text_area,if brief!="" {text_glyph(mut s,brief,11.5,false).w} else {measured})
+        if source.w>0.0 {
+            text_area.h=24.0
+            source_link(mut s,source,if brief!="" {brief} else {m.status},m.status,warning)
+        }
         fit_label(mut s,text_area,name,14.0,t.text,true)
         hit(mut s,902,text_area,name,false)
     }
@@ -170,7 +204,8 @@ fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     let t=s.palette
     // The preview occupies the status strip, including in the compact layout.
     if s.hot==SEEK || m.dragging==SEEK {return}
-    let text=if m.pending!="" {"準備中   ${basename(m.pending)}"} else if m.notice!="" {m.notice.clone()} else {m.status.clone()}
+    let text=if m.pending!="" {"準備中   ${basename(m.pending)}"} else if m.notice!="" {m.notice.clone()}
+        else if area_for(s,COMMENT_LIST).w==0.0 {m.status.clone()} else {""}
     if text=="" { return }
     let v=f.viewport
     let w=minf(v.w-24.0,text_glyph(mut s,text,12.0,false).w+32.0)
@@ -181,6 +216,17 @@ fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     circle(s.paint,r.x+11.0,cy(r),3.0,if t.contrast {t.text} else if danger {0xff9393u32} else {0x59e3c0u32})
     fit_label(mut s,rect(r.x+21.0,r.y,w-29.0,28.0),text,12.0,if t.contrast {t.text} else if danger {0xffb7b7u32} else {0xe6f3ffu32},false)
     hit(mut s,901,r,text,false)
+}
+
+test "narrow player status keeps the source and actual count above the video" {
+    let name=header_title(rect(0.0,0.0,330.0,54.0),58.0,false,false)
+    let link=header_source(name,550.0)
+    assert link.y>=name.y+24.0 && right(link)<=right(name) && bottom(link)<54.0
+    assert header_source(rect(0.0,0.0,44.0,54.0),200.0).w==0.0
+    assert brief_source(SIDECAR,2,true,false)=="同名ファイル 2 件 · オフライン"
+    assert brief_source(CACHE,0,false,true)=="保存分 0 件 · 弾幕オフ"
+    assert brief_source(HISTORY_REFRESH,1200,false,false)=="履歴 1200 件"
+    assert brief_source(0,0,false,false)==""
 }
 
 test "the title cannot overlap the clock, buttons or NG drop target" {

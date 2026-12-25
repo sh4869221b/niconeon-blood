@@ -86,7 +86,13 @@ fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let initial=app.m.lib.prefs.width
     let h=app.s.hwnd
     if !size_player(mut app,422,370) || !test_controls(app.s) {return false}
-    if !test_showpoint(mut app,"narrow") {return false}
+    let line=area_for(app.s,COMMENT_LIST)
+    if !in_window(app.s,COMMENT_LIST) || bottom(line)>54.0 || line.y<bottom(area_for(app.s,902)) ||
+       area_for(app.s,901).w!=0.0 || !test_showpoint(mut app,"narrow") {return false}
+    let position=app.p.t.media
+    if !test_click(mut app,COMMENT_LIST) || child_hwnd(app,COMMENT_LIST)==0 ||
+       !close_child(mut app,COMMENT_LIST) || app.p.t.media!=position || !app.p.t.paused {return false}
+    log("probe=header-status-link-ok")
     focus_player(mut app,VOLUME)
     if !test_key(mut app,h,9) || app.s.focus!=FULLSCREEN || app.s.key_hint!=FULLSCREEN {return false}
     if !test_showpoint(mut app,"tab-hint") {return false}
