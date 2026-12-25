@@ -64,6 +64,7 @@ try {
                           'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {
         if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }
     }
+    $checkProfile = $trace -match 'probe=webview2-blank-page-ok'
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
     }
@@ -115,4 +116,39 @@ try {
 } finally {
     if (-not $p.HasExited) { $p.Kill($true) }
     $p.Dispose()
+}
+
+# Only the test executable maps this inert .example origin. Do not supply
+# credentials, access an account site, or reuse any real browser profile.
+if ($checkProfile) {
+    $session = Join-Path $trial ('NiconeonProbe-Site-' + [guid]::NewGuid().ToString('N'))
+    $separate = Join-Path $trial ('NiconeonProbe-Site-' + [guid]::NewGuid().ToString('N'))
+    foreach ($step in 'seed', 'verify', 'isolated', 'logout', 'cleared') {
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $path
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.Environment['NICONEON_PROFILE_STEP'] = $step
+        $start.ArgumentList.Add('--profile-dir')
+        if ($step -eq 'isolated') {
+            $start.ArgumentList.Add($separate)
+        } else {
+            $start.ArgumentList.Add($session)
+        }
+        $p = [Diagnostics.Process]::Start($start)
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        try {
+            if (-not $p.WaitForExit(95000)) { throw "Profile check timed out at $step" }
+            $trace = $out.GetAwaiter().GetResult()
+            $trace -split '\r?\n' | Where-Object { $_ -cmatch '^probe=[a-zA-Z0-9_-]+$' } | Write-Output
+            if ($p.ExitCode -ne 0 -or $trace -notmatch "(?m)^probe=profile-$step-ok\r?$") {
+                throw "Profile check failed at $step, exit code $($p.ExitCode)"
+            }
+        } finally {
+            if (-not $p.HasExited) { $p.Kill($true) }
+            $p.Dispose()
+        }
+    }
 }

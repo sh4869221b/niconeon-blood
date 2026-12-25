@@ -1,0 +1,127 @@
+namespace player
+
+// Probe only. A fixed, inert, local document has a distinct mapped origin.
+// Do not relax the application navigation policy or inspect any cookies.
+extern service MappedProbe {
+    @indirect fn mapping(fp:u64,view:u64,@ptr host:[u16],@ptr folder:[u16],access:u32) -> i32
+}
+const PROFILE_WEB_HOST:str="niconeon-profile.example"
+const PROFILE_PAGE:str="<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'\"><title>Local profile probe</title>"
+const PROFILE_MARKER:str="niconeon-local-probe-v1"
+fn profile_fixture(web:Browser,dir:str,write:bool,retained:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+    let view=web_output(web.controller,25)
+    if view==0 {return false}
+    defer {release(view)}
+    let iid=Guid {a:0x416d3b92a0d6df20,b:0x5778729c7a430caa}
+    let mapped=web_interface(view,iid)
+    if mapped==0 {return false}
+    defer {release(mapped)}
+    if !web_options(mapped) || MappedProbe.mapping(slot(mapped,71),mapped,wide(PROFILE_WEB_HOST),wide(dir),0)<0 {
+        log("probe=profile-mapping-failed")
+        return false
+    }
+    let done=web_handler(WEB_LOAD)
+    if done==0 {return false}
+    defer {release(done)}
+    let token:[u64;1]=[0]
+    if Com.wv_event(slot(mapped,15),mapped,done,mut token)<0 {return false}
+    defer {let _=Com.wv_address(slot(mapped,16),mapped,token[0])}
+    if Com.wv_text(slot(mapped,5),mapped,wide("https://$PROFILE_WEB_HOST/fixture.html"))<0 ||
+        !await_browser(done,15000) {log("probe=local-profile-navigation-failed");return false}
+    let script=web_handler(WEB_EXECUTE)
+    if script==0 {return false}
+    defer {release(script)}
+    let set=if write {"localStorage.setItem('probe','synthetic');"} else {""}
+    let check="(() => {if(location.origin!=='https://$PROFILE_WEB_HOST')return false; $set return localStorage.getItem('probe')===${if retained {"'synthetic'"} else {"null"}};})()"
+    if Com.wv_script(slot(mapped,29),mapped,wide(check),script)<0 || !await_browser(script,15000) {
+        log("probe=local-profile-storage-unavailable")
+        return false
+    }
+    web_script_result(script)=="true"
+}
+fn inspect_profile(mut web:Browser,profile:str,dir:str,stage:str) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+    let entry=runtime_procedure()
+    if entry==0 || !browser_begin(mut web,entry,profile) || !await_browser(web.pending,30000) {return false}
+    web.env=web_take(web.pending)
+    release(web.pending)
+    web.pending=0
+    if !make_controller(mut web) || !await_browser(web.pending,30000) {return false}
+    web.controller=web_take(web.pending)
+    release(web.pending)
+    web.pending=0
+    profile_fixture(web,dir,stage=="seed",stage=="seed" || stage=="verify")
+}
+
+fn profile_settings(path:str,restore:bool,clearing:bool) -> bool needs {Win} {
+    let doc=open_doc(join_path(path,"settings.json"),65536)
+    let c=load_settings(mut doc)
+    doc.raw!="" && doc.writable && c.goal==0 && !c.offline && !c.resume &&
+        c.restore_login==restore && c.clear_login==clearing
+}
+fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let app=App {}
+    if !setup(mut app,q) {log("probe=profile-startup-failed");return false}
+    defer {cleanup(mut app)}
+    if app.request!=0 || !app.m.config.restore_login || app.m.config.goal!=0 ||
+        !child_shortcut(mut app,188,SETTINGS) || !child_click(mut app,SETTINGS,TAB_ID+3) ||
+        !child_click(mut app,SETTINGS,LOGOUT) {log("probe=profile-menu-failed");return false}
+    let i=child_index(app,SETTINGS)
+    if i>=app.windows.len() || app.windows[i].s.focus!=CANCEL {log("probe=logout-default-focus-failed");return false}
+    if !in_window(app.windows[i].s,LOGOUT_YES) && !test_key(mut app,app.windows[i].s.hwnd,35) {return false}
+    // Submit and immediately request application exit without processing
+    // another message first. The confirmation must survive this race.
+    if !post_click(app.windows[i].s,LOGOUT_YES,false) || Win.post(app.s.hwnd,APP_CLOSE,0,0)==0 {
+        log("probe=profile-click-failed")
+        return false
+    }
+    let began=Win.ticks()
+    let reserved=false
+    let closing=false
+    while Win.ticks()-began<65000 {
+        let result=player_step(mut app,began)
+        if result>1 {return false}
+        if !reserved && clearing_account(app.web) {
+            if !profile_settings(q.profile,false,true) {log("probe=logout-reservation-missing");return false}
+            reserved=true
+        }
+        if app.close_after_clear {closing=true}
+        if result==1 || app.m.done {
+            if !reserved || !closing || clearing_account(app.web) || !profile_settings(q.profile,false,false) {
+                log("probe=logout-close-sequence-failed")
+                return false
+            }
+            log("probe=logout-close-waited-ok")
+            return true
+        }
+    }
+    log("probe=logout-close-timeout")
+    false
+}
+fn profile_stage(q:Launch,stage:str) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+    let stages:Vec<str> = ["seed","verify","isolated","logout","cleared"]
+    if !q.explicit || !basename(parent_dir(q.profile)).starts_with("NiconeonProbe-Site-") ||
+        external_web_config() || !stages.contains(stage) {return false}
+    let data=join_path(q.profile,"WebView2")
+    let dir=join_path(q.profile,"fixture")
+    let html=join_path(dir,"fixture.html")
+    let marker=join_path(q.profile,".local-profile-fixture")
+    if stage=="seed" || stage=="isolated" {
+        if Win.attrs_file(wide(data))!=BAD_ATTR || Win.last_error()!=2 || Win.mkdir(wide(dir),0)==0 ||
+            !atomic_write(html,PROFILE_PAGE,false) || !atomic_write(marker,PROFILE_MARKER,false) ||
+            !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(Settings {restore_login:true}),false) {
+            log("probe=profile-not-new")
+            return false
+        }
+    } else if !normal_dir(data,false) {return false}
+    if open_doc(marker,512).raw!=PROFILE_MARKER || open_doc(html,1024).raw!=PROFILE_PAGE ||
+        !profile_settings(q.profile,stage!="cleared",false) {log("probe=profile-fixture-mismatch");return false}
+    if stage=="logout" {return profile_logout(q)}
+    let h=Win.window(0,wide("STATIC"),wide("Local profile test"),0x02cf0000,0,0,550,390,0,0,Win.module(0),0)
+    if h==0 {return false}
+    defer {let _=Win.destroy(h)}
+    let _=Win.show(h,0)
+    let web=Browser {hwnd:h,mode:LOGIN,hidden:true}
+    defer {release_browser(mut web)}
+    if !inspect_profile(mut web,q.profile,dir,stage) {log("probe=profile-storage-mismatch");return false}
+    true
+}

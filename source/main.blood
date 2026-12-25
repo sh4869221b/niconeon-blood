@@ -467,7 +467,12 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
 /// timeline and D2D presentation path with synthetic WM_DROPFILES.
 fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
     pump(mut app)
-    if app.m.done && clearing_account(app.web) {app.m.done=false;app.close_after_clear=true}
+    // A confirmation click and WM_CLOSE can arrive in the same pump.
+    // Honor the committed cleanup request before destroying its window.
+    if app.m.done && (app.request==LOGOUT_YES || clearing_account(app.web)) {
+        app.m.done=false
+        app.close_after_clear=true
+    }
     if app.m.done {return 1u8}
     let now=Win.ticks()
     if app.m.timeout>0 && app.m.timeout<=3600 {
