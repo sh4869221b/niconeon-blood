@@ -1,7 +1,7 @@
 namespace player
 
 priv fn child_index(app:App,kind:u64) -> u64 {
-    for i in 0..app.windows.len() {if window_code(app.windows[i].kind) == kind {return i}}
+    for i in 0..app.windows.len() {if window_code(section_kind(app.windows[i].section)) == kind {return i}}
     app.windows.len()
 }
 priv fn child_hwnd(app:App,kind:u64) -> u64 {
@@ -209,11 +209,11 @@ priv fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Un
     if !size_player(mut app,1280,790) || !in_window(app.s,LOGIN_PREFS) || !in_window(app.s,COMMENT_LIST) ||
         right(area_for(app.s,COMMENT_LIST))>area_for(app.s,LOGIN_PREFS).x || !test_click(mut app,LOGIN_PREFS) {return false}
     let index=child_index(app,SETTINGS)
-    if index>=app.windows.len() || app.windows[index].tab!=3 || app.web.phase != WebPhase.Idle ||
+    if index>=app.windows.len() || app.windows[index].section != .Settings(.Past) || app.web.phase != WebPhase.Idle ||
         in_window(app.windows[index].s,LOGIN) || !probe_short_settings(mut app,index) || !close_child(mut app,SETTINGS) {return false}
     if !click_option(mut app,MENU,RATE_EDIT) {return false}
     let rates=child_index(app,SETTINGS)
-    if rates>=app.windows.len() || app.windows[rates].tab!=1 || app.windows[rates].s.focus!=EDIT_FIELD ||
+    if rates>=app.windows.len() || app.windows[rates].section != .Settings(.Rates) || app.windows[rates].s.focus!=EDIT_FIELD ||
         !child_type(mut app,SETTINGS,"1.27",false) {return false}
     let old_rate=app.m.config.speed
     let edit=app.windows[rates].s.edit

@@ -39,7 +39,7 @@ priv fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs
     let w=d.s.width-44.0
     let last=if reset!="" {105.0f32} else {0.0f32}
     let field=rect(22.0,y,w-126.0-last,36.0)
-    let min_y=if d.kind == .Settings {94.0f32} else {52.0f32}
+    let min_y=if d.section is .Settings(_) {94.0f32} else {52.0f32}
     if field.y>=min_y && bottom(field)<=d.s.height-58.0 {
         edit_box(mut d.s,EDIT_FIELD,field,d.text,placeholder)
     } else {
@@ -58,11 +58,8 @@ priv fn input_number(raw: str, lo: u64, hi: u64) -> Option<u64> requires lo <= h
     let n = std.text.parse_u64(s) ?? return .None
     if n < lo || n > hi { .None } else { .Some(n) }
 }
-priv fn options_height(d:Dialog) -> f32 {
-    if d.tab==1 {return 0.0}
-    if d.tab==2 {return 409.0}
-    if d.tab==3 {return 419.0}
-    427.0
+priv fn options_height(tab: SettingsTab) -> f32 {
+    match tab { .General => 427.0, .Rates => 0.0, .Captions => 409.0, .Past => 419.0 }
 }
 priv fn scroll_content(mut d:Dialog,r:Rect,desired:f32) -> f32 needs {Com,std.Unsafe} {
     d.scroll_max=maxf(0.0,desired-r.h+8.0).to_u64()
@@ -75,12 +72,12 @@ priv fn scroll_content(mut d:Dialog,r:Rect,desired:f32) -> f32 needs {Com,std.Un
     }
     r.y-d.s.scroll.to_f32()+12.0
 }
-priv fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
+priv fn draw_settings(mut d: Dialog, app: App, body: Rect, tab: SettingsTab) needs {Win,Com,std.Unsafe} {
     let c=app.m.config
-    let y=scroll_content(mut d,body,options_height(d))
+    let y=scroll_content(mut d,body,options_height(tab))
     let w=body.w
     let width=(w-52.0)/2.0
-    if d.tab==0 {
+    if tab == .General {
         option_title(mut d.s,y,"外観")
         choice_bar(mut d.s,y+31.0,["システム","ライト","ダーク"],THEME_ID,c.theme)
         let tip=if d.s.palette.contrast {"Windows のコントラストテーマを使用中"} else if d.s.palette.still {"Windows の動きの軽減を反映中"} else {"システムでは Windows の配色とアクセントに合わせます"}
@@ -93,7 +90,7 @@ priv fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe}
         switch_row(mut d.s,RESUME,y+283.0,"次回起動時に前回の動画を続きから再生",c.resume,true)
         option_title(mut d.s,y+330.0,"起動時の音量   0 ～ 100 %")
         edit_line(mut d,y+364.0,"50","適用","既定値")
-    } else if d.tab==1 {
+    } else if tab == .Rates {
         option_title(mut d.s,y,"再生速度   ${speed_text(c.speed)}×")
         option_hint(mut d.s,y+27.0,"音程を保って再生します。0.5 ～ 2 倍を小数第 2 位まで指定できます")
         edit_line(mut d,y+60.0,"例  1.15","追加して適用","標準に戻す")
@@ -110,7 +107,7 @@ priv fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe}
         let by=bottom(body)-47.0
         button(mut d.s,RATE_PICK,rect(w-251.0,by,145.0,34.0),"選択した速度に変更",false)
         if c.rates.len()>1 {button(mut d.s,REMOVE,rect(w-98.0,by,78.0,34.0),"削除",false)}
-    } else if d.tab==2 {
+    } else if tab == .Captions {
         switch_row(mut d.s,TOGGLE_COMMENTS,y,"弾幕を表示する",c.comments,true)
         switch_row(mut d.s,DENSITY,y+39.0,"シークバーにコメント密度を表示",c.density,true)
         switch_row(mut d.s,AVOID_OVERLAP,y+78.0,"重なる弾幕を省く（一覧と密度はそのまま）",c.avoid_overlap,true)
@@ -164,7 +161,7 @@ priv fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
     say(mut d,if n==0 {"自動取得をオフにしました"} else {"取得目標を $n 件に変更しました"},false)
     mark_dirty(mut app)
 }
-priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn option_action(mut app: App, mut d: Dialog, id: u64, tab: SettingsTab) needs {Win,Callbacks,Com,std.Unsafe} {
     if id>=THEME_ID && id<THEME_ID+3 {
         app.m.config.theme=id-THEME_ID
         update_palettes(mut app)
@@ -196,13 +193,13 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
         app.request = ui_request(id)
         return
     } else if id==APPLY || id==RESET {
-        if d.tab==0 {
+        if tab == .General {
             let input = if id == RESET { Option.Some(50u64) } else { input_number(d.text, 0, 100) }
             let .Some(n) = input else {say(mut d,"0 ～ 100 の整数を入力してください",true);return}
             app.m.start_volume=n
             set_input(mut d,"$n",false)
             say(mut d,"次回起動時の音量を $n % にしました",false)
-        } else if d.tab==1 {
+        } else if tab == .Rates {
             if id==RESET {
                 let normal=Settings {}
                 if normal.rates.contains(app.m.config.speed) {normal.speed=app.m.config.speed}
@@ -212,9 +209,9 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
                 if app.m.config.rates.contains(v) {say(mut d,"この速度はすでに登録されています",true);return}
                 if !set_rate(mut app,v) {say(mut d,app.m.notice,true);return}
             }
-            change_tab(mut d,1,app.m)
+            change_tab(mut d, .Settings(.Rates), app.m)
             say(mut d,"再生速度を設定しました",false)
-        } else if d.tab==2 {
+        } else if tab == .Captions {
             let input = if id == RESET { Option.Some(26u64) } else { input_number(d.text, 12, 72) }
             let .Some(size) = input else {say(mut d,"12 ～ 72 の整数を入力してください",true);return}
             app.m.config.font=size
@@ -225,14 +222,14 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
             let .Some(goal) = input_number(d.text, 0, 1200) else {say(mut d,"0 ～ 1200 の整数を入力してください",true);return}
             apply_goal(mut app,mut d,goal)
         }
-    } else if d.tab==1 && d.selected<app.m.config.rates.len() && (id==RATE_PICK || id==REMOVE) {
+    } else if tab == .Rates && d.selected<app.m.config.rates.len() && (id==RATE_PICK || id==REMOVE) {
         let .Some(rate) = SpeedPercent.check(app.m.config.rates[d.selected]) else { return }
         if id==REMOVE {
             let proposed=app.m.config.clone()
             if !remove_preset(mut proposed,rate) {say(mut d,"最後の 1 件は削除できません",true);return}
             if !commit_rate(mut app,proposed) {say(mut d,app.m.notice,true);return}
         } else if !set_rate(mut app,rate) {say(mut d,app.m.notice,true);return}
-        change_tab(mut d,1,app.m)
+        change_tab(mut d, .Settings(.Rates), app.m)
         say(mut d,if id==REMOVE {"速度を削除しました"} else {"再生速度を変更しました"},false)
     } else {return}
     mark_dirty(mut app)

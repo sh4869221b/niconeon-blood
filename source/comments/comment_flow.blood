@@ -115,7 +115,7 @@ priv fn refresh_badge(mut app:App) {
     app.m.hidden_counts=counts
     // Changes to progress, cancellation or warnings do not necessarily
     // modify the rows. Redraw the header without polling a paused window.
-    for d in mut app.windows {if d.kind == .Comments {d.s.dirty=true}}
+    for d in mut app.windows {if d.section is .Comments(_) {d.s.dirty=true}}
     app.s.dirty=true
 }
 priv fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {

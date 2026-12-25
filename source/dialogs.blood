@@ -31,61 +31,10 @@ priv const DIALOG_CONTENT:u64=37107
 priv const SELECTED_ROW:u64=37108
 priv const LOGIN_CONFIRM:u64=37109
 
-@derive(Copy, Eq)
-priv enum DialogKind { Settings, Shortcuts, About, Filters, VideoId, Comments, Login }
-
-/// A request for Settings leaves the current tab alone. A shortcut to
-/// one of its editors selects the page without resetting pending text.
-@derive(Copy, Eq)
-priv enum WindowRequest { Show(DialogKind), EditRate, EditFont, LoginPreferences }
-
-@derive(Copy, Eq)
-priv enum UiRequest { Idle, Window(WindowRequest), Account(AccountMode) }
-
-priv fn ui_request(id: u64) -> UiRequest {
-    if login_mode(id) is .Some(mode) { return .Account(mode) }
-    match id {
-        SETTINGS => .Window(.Show(.Settings))
-        SHORTCUTS => .Window(.Show(.Shortcuts))
-        ABOUT => .Window(.Show(.About))
-        FILTERS => .Window(.Show(.Filters))
-        CHANGE_ID => .Window(.Show(.VideoId))
-        COMMENT_LIST => .Window(.Show(.Comments))
-        LOGIN_VIEW => .Window(.Show(.Login))
-        RATE_EDIT => .Window(.EditRate)
-        FONT_EDIT => .Window(.EditFont)
-        LOGIN_PREFS => .Window(.LoginPreferences)
-        _ => .Idle
-    }
-}
-
-priv fn window_page(request: WindowRequest) -> (DialogKind, u64) {
-    match request {
-        .Show(kind) => (kind, 0)
-        .EditRate => (.Settings, 1)
-        .EditFont => (.Settings, 2)
-        .LoginPreferences => (.Settings, 3)
-    }
-}
-
-// WM_GETMINMAXINFO reads the numeric window code from the HWND.
-priv fn window_code(kind: DialogKind) -> u64 {
-    match kind {
-        .Settings => SETTINGS
-        .Shortcuts => SHORTCUTS
-        .About => ABOUT
-        .Filters => FILTERS
-        .VideoId => CHANGE_ID
-        .Comments => COMMENT_LIST
-        .Login => LOGIN_VIEW
-    }
-}
-
 priv struct Dialog {
     s:Screen=Screen {}
     g:Graphics=Graphics {}
-    kind: DialogKind = .Settings
-    tab:u64=0
+    section: DialogSection = .Settings(.General)
     text:str=""
     message:str=""
     problem:bool=false
@@ -123,12 +72,15 @@ priv fn say(mut d:Dialog,message:str,bad:bool) {
     d.problem=bad
     d.s.dirty=true
 }
-priv fn initial_text(mut d:Dialog,m:Model) {
-    d.text=if d.kind == .Settings {
-        match d.tab {
-            0=>"${m.start_volume}",1=>speed_text(m.config.speed),2=>"${m.config.font}",_=>"${m.config.goal}"
-        }
-    } else if d.kind == .VideoId {m.video_id.clone()} else {""}
+priv fn initial_text(mut d: Dialog, m: Model) {
+    d.text = match d.section {
+        .Settings(.General) => "${m.start_volume}"
+        .Settings(.Rates) => speed_text(m.config.speed)
+        .Settings(.Captions) => "${m.config.font}"
+        .Settings(.Past) => "${m.config.goal}"
+        .VideoId => m.video_id.clone()
+        .Comments(_) | .Shortcuts | .About | .Filters | .Login => ""
+    }
 }
 priv fn set_input(mut d:Dialog,text:str,focus:bool) needs {Win} {
     d.text=text.clone()
@@ -136,8 +88,9 @@ priv fn set_input(mut d:Dialog,text:str,focus:bool) needs {Win} {
     if focus {d.s.focus=EDIT_FIELD}
     d.s.dirty=true
 }
-priv fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
-    d.tab=tab
+priv fn change_tab(mut d: Dialog, section: DialogSection, m: Model) needs { Win } {
+    if section_kind(d.section) != section_kind(section) { return }
+    d.section = section
     d.editing=0
     d.selected=0
     d.top=0
@@ -145,19 +98,19 @@ priv fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
     d.count=0
     d.message=""
     d.more=false
-    d.s.focus=TAB_ID+tab
+    d.s.focus = TAB_ID + tab_index(section)
     d.s.edit_id=0
     d.s.dirty=true
     let _=Win.set_focus(d.s.hwnd)
-    if d.kind == .Settings {
+    if d.section is .Settings(_) {
         initial_text(mut d,m)
-        if tab==1 {
+        if section is .Settings(.Rates) {
             for i in 0..m.config.rates.len() {
                 if m.config.rates[i]==m.config.speed {d.selected=i;d.top=i;break}
             }
         }
     }
-    if d.kind == .Comments {d.change=0}
+    if d.section is .Comments(_) {d.change=0}
 }
 
 /// Keep the player unobscured when there is room on either side. If
@@ -179,16 +132,17 @@ priv fn list_bounds(work:Rect,owner:Rect,library:f32,scale:f32,desired:Rect) -> 
     rect(boundf(x,work.x,right(work)-width),y,width,desired.h)
 }
 priv fn show_dialog(mut app: App, request: WindowRequest) needs { Win, Com, std.Unsafe } {
-    let (kind, page) = window_page(request)
+    let page = window_page(request)
+    let kind = section_kind(page)
     let editing = request is .EditRate | .EditFont
     if kind == .VideoId && (app.m.media=="" || app.m.demo) {return}
     for d in mut app.windows {
-        if d.kind!=kind {continue}
+        if section_kind(d.section) != kind {continue}
         if Win.foreground()==app.s.hwnd {d.prior_focus=app.s.focus}
         let _=Win.show(d.s.hwnd,if Win.minimized(d.s.hwnd)!=0 {9u32} else {5u32})
         let _=Win.raise_window(d.s.hwnd)
         if !(request is .Show(_)) {
-            let same=d.tab==page
+            let same = d.section == page
             if !same {change_tab(mut d,page,app.m)}
             if editing {
                 // Reopening a visible editor must keep unsubmitted input
@@ -203,7 +157,7 @@ priv fn show_dialog(mut app: App, request: WindowRequest) needs { Win, Com, std.
         return
     }
     let title=wide("${dialog_title(kind)}  ·  Niconeon")
-    let d=Dialog {kind,prior_focus:app.s.focus,media:app.m.media.clone()}
+    let d=Dialog {section: page, prior_focus:app.s.focus,media:app.m.media.clone()}
     let f=if kind == .Login {960.0f32} else if kind == .Comments {774.0f32} else if kind == .VideoId {470.0f32} else {612.0f32}
     let h=if kind == .Login {740.0f32} else if kind == .VideoId {338.0f32} else if kind == .About {564.0f32} else {654.0f32}
     let scale=Win.dpi_for(app.s.hwnd).to_f32()/96.0*app.s.palette.text_percent.to_f32()/100.0
@@ -294,19 +248,20 @@ priv fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     begin_screen(mut d.s,d.g)
     let t=d.s.palette
     let w=d.s.width
-    let top=if d.kind == .Settings || d.kind == .Comments {94.0f32} else {52.0f32}
+    let kind = section_kind(d.section)
+    let top = if tab_count(kind) > 0 { 94.0f32 } else { 52.0f32 }
     box(d.s.paint,rect(0.0,0.0,w,top),t.bar)
     box(d.s.paint,rect(0.0,top-1.0,w,1.0),t.line)
-    draw_text(mut d.s,rect(21.0,5.0,w-42.0,43.0),dialog_title(d.kind),18.0,t.text,0,true)
-    if d.kind == .Settings {dialog_tabs(mut d.s,["一般","速度","コメント","過去・ログイン"],d.tab)}
-    if d.kind == .Comments {dialog_tabs(mut d.s,["コメント一覧","NG登録済み  ${app.rules.entries.len()}"],d.tab)}
+    draw_text(mut d.s,rect(21.0,5.0,w-42.0,43.0),dialog_title(kind),18.0,t.text,0,true)
+    if d.section is .Settings(_) {dialog_tabs(mut d.s,["一般","速度","コメント","過去・ログイン"],tab_index(d.section))}
+    if d.section is .Comments(_) {dialog_tabs(mut d.s,["コメント一覧","NG登録済み  ${app.rules.entries.len()}"],tab_index(d.section))}
     let body=rect(0.0,top,w,maxf(1.0,d.s.height-top-58.0))
     d.scroll_max=0
     clip(d.s.paint,body)
     let first=d.s.hits.len()
-    match d.kind {
-        .Settings => draw_settings(mut d, app, body)
-        .Comments => draw_reading(mut d, app, body)
+    match d.section {
+        .Settings(tab) => draw_settings(mut d, app, body, tab)
+        .Comments(tab) => draw_reading(mut d, app, body, tab)
         .Filters => draw_rules(mut d, app, body)
         .VideoId => draw_id(mut d, app, body)
         .Login => draw_login(mut d, app, body)
@@ -343,9 +298,9 @@ priv fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     while i<app.windows.len() {
         let d=std.mem.replace(mut app.windows[i],Dialog {})
         let hw=d.s.hwnd
-        if d.close && d.kind == .Login && hw==app.web.hwnd {login_close_request(mut app,mut d)}
-        if !d.close && Win.minimized(hw)==0 && (d.kind != .Login || !app.web.hidden) {
-            if d.kind == .Comments && (d.change!=app.flow.revision+1 || d.media!=app.m.media) {
+        if d.close && d.section is .Login && hw==app.web.hwnd {login_close_request(mut app,mut d)}
+        if !d.close && Win.minimized(hw)==0 && (d.section != .Login || !app.web.hidden) {
+            if d.section is .Comments(_) && (d.change!=app.flow.revision+1 || d.media!=app.m.media) {
                 // Do not let a pending mouse-up block the poster that replaced
                 // the row under the pointer when a history update arrived.
                 if d.s.down!=0 {
@@ -361,7 +316,7 @@ priv fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
             }
         }
         if d.close {
-            if d.kind == .Login && hw==app.web.hwnd {close_account(mut app,WEB_OPEN_ERROR,true)}
+            if d.section is .Login && hw==app.web.hwnd {close_account(mut app,WEB_OPEN_ERROR,true)}
             let active=Win.foreground()==hw
             destroy_dialog(mut d)
             let _=app.windows.try_remove(i)
@@ -404,24 +359,4 @@ test "closing a tool window only returns focus to a control the player still sho
     assert returning_focus(s,m,SEARCH)==0
     m.removal.method = .Some(.DeleteFiles)
     assert returning_focus(s,m,ACCEPT)==CANCEL && returning_focus(s,m,0)==CANCEL
-}
-
-test "dialog aliases choose a page without treating account commands as windows" {
-    for code in [SETTINGS, SHORTCUTS, ABOUT, FILTERS, CHANGE_ID, COMMENT_LIST, LOGIN_VIEW] {
-        let .Window(.Show(kind)) = ui_request(code) else { assert false; return }
-        assert window_code(kind) == code && dialog_title(kind) != ""
-    }
-    let shortcuts = [RATE_EDIT, FONT_EDIT, LOGIN_PREFS]
-    for i in 0..shortcuts.len() {
-        let .Window(request) = ui_request(shortcuts[i]) else { assert false; return }
-        let (kind, tab) = window_page(request)
-        assert kind == .Settings && tab == i+1
-    }
-    assert ui_request(LOGIN) is .Account(.Interactive)
-    assert ui_request(CHECK_LOGIN) is .Account(.Check)
-    assert ui_request(RESTORE_LOGIN) is .Account(.Restore)
-    assert ui_request(LOGOUT_YES) is .Account(.Logout)
-    for other in [0u64, TAB_ID, MENU, LOGIN_CONFIRM, LOGOUT, RECYCLE, CANCEL, PERMANENT] {
-        assert ui_request(other) is .Idle
-    }
 }

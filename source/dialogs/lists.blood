@@ -54,15 +54,15 @@ priv fn center_row(mut d:Dialog,index:u64) {
 priv fn history_view(flow:CommentFlow) -> bool {
     flow.source is .Loaded(.ShowHistory) | .Loaded(.AddHistory) | .Loaded(.RefreshHistory) | .Past
 }
-priv fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
+priv fn reading_header(mut d: Dialog, app: App, b: Rect, tab: ReadingTab) needs {Com,std.Unsafe} {
     let name=if app.m.media=="" {"動画が選択されていません"} else {basename(app.m.media).to_owned()}
     let title=rect(20.0,b.y+6.0,b.w-172.0,28.0)
     fit_label(mut d.s,title,name,14.0,d.s.palette.text,true)
     hit(mut d.s,982,title,name,false)
-    if d.tab==0 && app.m.rows.len()!=0 {
+    if tab == .Timeline && app.m.rows.len()!=0 {
         button(mut d.s,CURRENT_ROW,rect(b.w-145.0,b.y+5.0,125.0,30.0),"再生位置へ",false)
     }
-    if d.tab==1 {
+    if tab == .Blocked {
         option_hint(mut d.s,b.y+36.0,if app.rules.invalid_posters {BAD_POSTERS} else {"このプロファイルだけで使える記号です。解除すると該当する弾幕が戻ります"})
         return
     }
@@ -97,32 +97,32 @@ priv fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
         }
     } else {option_hint(mut d.s,b.y+88.0,"コメントをダブルクリック、または Enter で記録時刻へ移動します")}
 }
-priv fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
-    let h=if d.tab!=0 {69.0f32} else if app.flow.past_summary!="" {150.0f32} else {125.0f32}
+priv fn draw_reading(mut d: Dialog, app: App, body: Rect, tab: ReadingTab) needs {Com,std.Unsafe} {
+    let h=if tab == .Blocked {69.0f32} else if app.flow.past_summary!="" {150.0f32} else {125.0f32}
     let r=rect(20.0,body.y+h,body.w-40.0,body.h-h-12.0)
-    let count=if d.tab==0 {app.m.rows.len()} else {app.rules.entries.len()}
+    let count=if tab == .Timeline {app.m.rows.len()} else {app.rules.entries.len()}
     let fresh=d.change==0 || d.media!=app.m.media
     if fresh || d.change!=app.flow.revision+1 {
         d.detail=if history_view(app.flow) {history_dates(app.m.all)} else {""}
         d.media=app.m.media.clone()
         d.change=app.flow.revision+1
     }
-    reading_header(mut d,app,body)
+    reading_header(mut d, app, body, tab)
     start_list(mut d,r,count,42.0)
-    if d.tab==0 && count!=0 && (fresh || d.first_batch) {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000))}
+    if tab == .Timeline && count!=0 && (fresh || d.first_batch) {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000))}
     d.first_batch=count==0
     if count==0 {
-        let text=if d.tab==1 {"NGユーザーはいません"} else {empty_reading(app.m,app.flow)}
+        let text=if tab == .Blocked {"NGユーザーはいません"} else {empty_reading(app.m,app.flow)}
         draw_text(mut d.s,r,text,14.0,d.s.palette.muted,1,false)
         return
     }
     for i in d.top..std.num.min(count,d.top+d.page) {
         let b=list_item(mut d,r,i)
         let fg=list_ink(d,i)
-        let token=if d.tab==0 {app.m.rows[i].poster.clone()} else {app.rules.entries[i].clone()}
+        let token=if tab == .Timeline {app.m.rows[i].poster.clone()} else {app.rules.entries[i].clone()}
         let who=token_label(token)
         let narrow=b.w<500.0
-        if d.tab==0 {
+        if tab == .Timeline {
             let row=app.m.rows[i]
             let time=time_text(row.ms)
             let tw=if time.len()>5 {79.0f32} else {59.0f32}
@@ -136,21 +136,21 @@ priv fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
             if !narrow {fit_label(mut d.s,rect(right(b)-216.0,b.y,137.0,b.h),who,11.5,fg,false)}
         } else {label(mut d.s,rect(b.x+15.0,b.y,b.w-101.0,b.h),who,14.0,fg)}
         if token_valid(token) && !app.rules.invalid_posters {
-            let action=if d.tab==0 {"NG登録"} else {"解除"}
+            let action=if tab == .Timeline {"NG登録"} else {"解除"}
             let a=rect(right(b)-73.0,b.y+5.0,66.0,30.0)
             pill(d.s.paint,a,5.0,d.s.palette.raised)
             button(mut d.s,LIST_ACTION+i,a,action,false)
         }
     }
 }
-priv fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn reading_action(mut app: App, mut d: Dialog, id: u64, tab: ReadingTab) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.change!=app.flow.revision+1 || d.media!=app.m.media {d.s.dirty=true;return}
     if id==CANCEL_PAST {
         if !publishing_past(app.flow) {cancel_past(mut app,true)}
         return
     }
     if id==CURRENT_ROW {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000));return}
-    if id==SELECTED_ROW && d.tab==0 && d.selected<app.m.rows.len() {
+    if id==SELECTED_ROW && tab == .Timeline && d.selected<app.m.rows.len() {
         let ms=app.m.rows[d.selected].ms
         if app.m.media=="" || app.p.t.length==0 {
             say(mut d,"再生位置を変更できる動画がありません",true)
@@ -161,9 +161,9 @@ priv fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com
     }
     if id>=LIST_ACTION && id<LIST_ACTION+d.count {
         let i=id-LIST_ACTION
-        if (d.tab==0 && i>=app.m.rows.len()) || (d.tab==1 && i>=app.rules.entries.len()) {return}
-        let token=if d.tab==0 {app.m.rows[i].poster.clone()} else {app.rules.entries[i].clone()}
-        poster_action(mut app,token,d.tab==0)
+        if (tab == .Timeline && i>=app.m.rows.len()) || (tab == .Blocked && i>=app.rules.entries.len()) {return}
+        let token=if tab == .Timeline {app.m.rows[i].poster.clone()} else {app.rules.entries[i].clone()}
+        poster_action(mut app,token,tab == .Timeline)
         say(mut d,app.m.notice,app.m.problem)
         d.s.focus=LIST_AREA
         d.selected=i

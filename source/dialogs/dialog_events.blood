@@ -4,14 +4,16 @@ priv fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
     d.s.dirty=true
     if id==CLOSE_DIALOG {d.close=true;return}
     if id>=TAB_ID && id<TAB_ID+4 {
-        if d.kind == .Settings || (d.kind == .Comments && id<TAB_ID+2) {change_tab(mut d,id-TAB_ID,app.m)}
+        if dialog_tab(section_kind(d.section), id - TAB_ID) is .Some(section) {
+            change_tab(mut d, section, app.m)
+        }
         return
     }
     if id==EDIT_FIELD || id==LIST_AREA || id==0 {return}
-    match d.kind {
+    match d.section {
         .Filters => rule_action(mut app, mut d, id)
-        .Comments => reading_action(mut app, mut d, id)
-        .Settings => option_action(mut app, mut d, id)
+        .Comments(tab) => reading_action(mut app, mut d, id, tab)
+        .Settings(tab) => option_action(mut app, mut d, id, tab)
         .Login => login_action(mut app, mut d, id)
         .About => info_action(app, mut d, id)
         .Shortcuts => {}
@@ -31,16 +33,19 @@ priv fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
 }
 priv fn list_activate(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.selected>=d.count {return}
-    if d.kind == .Filters {dialog_action(mut app,mut d,RULE_EDIT_ID+d.selected)}
-    else if d.kind == .Comments {
-        let action=if d.tab==0 {SELECTED_ROW} else {LIST_ACTION+d.selected}
-        dialog_action(mut app,mut d,action)
-    } else if d.kind == .Settings && d.tab==1 {dialog_action(mut app,mut d,RATE_PICK)}
+    let action = match d.section {
+        .Filters => RULE_EDIT_ID + d.selected
+        .Comments(.Timeline) => SELECTED_ROW
+        .Comments(.Blocked) => LIST_ACTION + d.selected
+        .Settings(.Rates) => RATE_PICK
+        _ => return
+    }
+    dialog_action(mut app, mut d, action)
 }
 priv fn reveal_control(d:Dialog,id:u64) -> u64 {
     let offset=d.s.scroll
     if d.scroll_max==0 || id==CLOSE_DIALOG || (id>=TAB_ID && id<TAB_ID+4) {return offset}
-    let top=if d.kind == .Settings {94.0f32} else {52.0f32}
+    let top=if d.section is .Settings(_) {94.0f32} else {52.0f32}
     for target in d.s.hits {
         if target.id!=id {continue}
         let r=target.bounds
@@ -73,16 +78,15 @@ priv fn dialog_key(mut app: App, mut d: Dialog, stroke: KeyStroke, edit: bool) -
     let KeyStroke { key, ctrl, shift, repeat } = stroke
     let focus=d.s.focus
     if key==9 {
-        if ctrl && (d.kind == .Settings || d.kind == .Comments) {
-            let n=if d.kind == .Settings {4u64} else {2u64}
-            change_tab(mut d,if shift {(d.tab+n-1)%n} else {(d.tab+1)%n},app.m)
-        } else {dialog_focus(mut d,next_tab(d.s,shift))}
+        if ctrl && adjacent_tab(d.section, shift) is .Some(section) {
+            change_tab(mut d, section, app.m)
+        } else { dialog_focus(mut d, next_tab(d.s, shift)) }
         return true
     }
     if key==27 {
         if !repeat {
-            if d.kind == .Filters && d.editing!=0 {rule_action(mut app,mut d,ABORT_EDIT)}
-            else if d.kind == .Settings && d.more {option_action(mut app,mut d,CANCEL)}
+            if d.section == .Filters && d.editing!=0 {rule_action(mut app,mut d,ABORT_EDIT)}
+            else if d.section is .Settings(tab) && d.more { option_action(mut app, mut d, CANCEL, tab) }
             else {d.close=true}
         }
         return true
@@ -97,8 +101,7 @@ priv fn dialog_key(mut app: App, mut d: Dialog, stroke: KeyStroke, edit: bool) -
         return true
     }
     if focus>=TAB_ID && focus<TAB_ID+4 && (key==37 || key==39) {
-        let n=if d.kind == .Settings {4u64} else {2u64}
-        change_tab(mut d,if key==37 {(d.tab+n-1)%n} else {(d.tab+1)%n},app.m)
+        if adjacent_tab(d.section, key == 37) is .Some(section) { change_tab(mut d, section, app.m) }
         return true
     }
     if key==13 || key==32 {
@@ -118,7 +121,7 @@ priv fn dialog_key(mut app: App, mut d: Dialog, stroke: KeyStroke, edit: bool) -
         d.s.dirty=true
         return true
     }
-    if focus==LIST_AREA && d.kind == .Comments && d.tab==0 && key==78 && !repeat && !ctrl && !shift {
+    if focus==LIST_AREA && d.section is .Comments(.Timeline) && key==78 && !repeat && !ctrl && !shift {
         dialog_action(mut app,mut d,LIST_ACTION+d.selected)
     }
     true
@@ -202,7 +205,7 @@ priv fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win
 }
 
 test "a clipped tab target scrolls fully into view without exposing hidden controls to the mouse" {
-    let d=Dialog {kind:.Settings,scroll_max:190}
+    let d=Dialog {section: .Settings(.General), scroll_max:190}
     d.s.height=398.0
     hit(mut d.s,EDIT_FIELD,rect(20.0,470.0,142.0,36.0),"volume",true)
     d.s.hits[0].area.h=0.0
