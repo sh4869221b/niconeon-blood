@@ -1,6 +1,6 @@
 namespace player
 
-priv const PROJECT_VERSION:str="0.1.0-dev"
+priv const PROJECT_VERSION:str="0.1.0"
 priv const ARCH_LABEL:str="x64"
 priv const TARGET_ARM64:bool=false
 priv const COMMIT_ID:str="development"

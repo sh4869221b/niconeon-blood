@@ -4,10 +4,26 @@
 
 **開発段階のソフトウェアです。** 現在の対象は Windows x64 です。実アカウントでのログイン・再起動後のセッション復帰・過去コメントの取得・ログアウト、スピーカーでの聴感、日本語 IME の入力、モニター間の DPI 変更は実機での確認が残っています。Windows ARM64 はリンクまで確認し、実行は未確認です。
 
+## ダウンロード
+
+[GitHub Releases](https://github.com/sh4869221b/niconeon-blood/releases/latest) から `Niconeon-Blood-win-x64.zip` と `SHA256SUMS.txt` を同じフォルダーに保存します。PowerShell でそのフォルダーを開き、展開前に下記の結果とリリース本文の SHA-256 が一致することを確認してください。実行ファイルは未署名です。
+
+```powershell
+(Get-FileHash .\Niconeon-Blood-win-x64.zip -Algorithm SHA256).Hash
+Get-Content .\SHA256SUMS.txt
+```
+
+[Scoop](https://scoop.sh/) では次のコマンドを使います。バケットを追加済みなら 2 行目から実行します。起動コマンドは `niconeon-blood`、スタートメニューの名前は **Niconeon Blood** です。
+
+```powershell
+scoop bucket add sh4869221b https://github.com/sh4869221b/scoop-bucket
+scoop install sh4869221b/niconeon-blood
+```
+
 ## 最初に動作を確認する
 
 1. Windows 10 / 11 x64、AVX2 対応 CPU、Media Foundation、Direct3D 11、音声出力を用意します。Windows N などで必要なメディア機能が欠けると起動や再生に失敗します。公式ログインにはインストール済みの Microsoft Edge WebView2 Evergreen ランタイムが必要です。
-2. ZIP 全体を新しいフォルダーに展開し、`BloodNiconeon.exe` を起動します。未署名の検証用バイナリです。ZIP の SHA-256 は受領した値と照合できます。`COMMIT.txt` にソースの版、`SHA256SUMS.txt` に同梱ファイルのハッシュがあります。
+2. 手動でインストールする場合は ZIP 全体を新しいフォルダーに展開し、`BloodNiconeon.exe` を起動します。展開先の `COMMIT.txt` にソースの版、`SHA256SUMS.txt` に同梱ファイルのハッシュがあります。
 3. 音量を下げ、右上の **… → 同期デモ** を選びます。16 秒の合成映像に秒数が出て、短い同期音が鳴ります。黄の上固定、白の下固定、右から左へ流れる水色の文字を確認します。4 秒台と 12 秒台の密度は各 3 件です。`sync.mp4` を普通に開いたときはデモ用弾幕を付けません。
 4. 一時停止したまま先頭へ戻り、5 秒進めます。**C** で弾幕を一度隠して戻し、現在の位置に再現されることを確認します。再開後は下部の倍率から **2×** と **1×** を試せます。
 
@@ -109,6 +125,6 @@
 
 [ビルド・再現手順](docs/BUILD.md) · [Blood の設計と全ソース](docs/BLOOD.md) · [機能と検証の対応表](docs/PARITY.md) · [UI と実画面](docs/UI.md) · [実機確認票](docs/NUCBOX.md) · [出典とライセンス](NOTICES.md)
 
-[検証記録](docs/VERIFICATION.md) に、合成素材によるテストと端末で確認した版を分けて記載しています。GitHub Actions の成果物は検証用です。正式なバイナリリリースは行っていません。
+[検証記録](docs/VERIFICATION.md) に、合成素材によるテストと端末で確認した版を分けて記載しています。GitHub Actions の中間成果物には開発用の検査プログラムが含まれます。通常の利用にはリリースの ZIP を使ってください。
 
 不具合を報告するときは、ログイン画面、ユーザー名を含むパス、個人の動画やコメントが画像・ログに含まれていないことを確認してください。

@@ -157,7 +157,7 @@ priv fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
         primary(mut d.s,COPY_INFO,rect(w-200.0,y+356.0,178.0,35.0),"表示内容をコピー")
     } else {
         draw_text(mut d.s,rect(22.0,y+5.0,w-44.0,56.0),"Niconeon  ·  Blood",28.0,t.text,0,true)
-        option_title(mut d.s,y+63.0,"$PROJECT_VERSION     Windows $ARCH_LABEL    ·    試用版   署名なし")
+        option_title(mut d.s,y+63.0,"$PROJECT_VERSION     Windows $ARCH_LABEL    ·    署名なし")
         option_hint(mut d.s,y+93.0,"github.com/sh4869221b/niconeon-blood")
         let commit=rect(22.0,y+120.0,w-45.0,27.0)
         fit_label(mut d.s,commit,COMMIT_ID,13.0,t.text,false)

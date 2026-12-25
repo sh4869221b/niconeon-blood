@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -27,7 +28,15 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Check portable documentation and image links
-        run: python3 tools/package.py --check-docs
+        run: |
+          python3 tools/package.py --check-docs
+          version=$(sed -n 's/^priv const PROJECT_VERSION:str="\([^"]*\)"$/\1/p' source/version.blood)
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            test -s "docs/releases/v$version.md"
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          fi
       - name: Verify Blood and Zig archives
         run: tools/ci-toolchain.sh
       - name: Check, run VM tests, cross-build x64 and inspect the portable archive
@@ -56,7 +65,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - *checkout
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
           merge-multiple: true
@@ -82,3 +92,37 @@ jobs:
             dist/frames/windows-150.png
           retention-days: 3
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && github.repository == 'sh4869221b/niconeon-blood'
+    needs: [build, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - *download
+      - name: Publish the exact Windows-tested x64 ZIP and its checksum
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          for ref in heads/main "tags/$GITHUB_REF_NAME"; do
+            test "$(gh api "$repo/git/ref/$ref" --jq .object.sha)" = "$GITHUB_SHA"
+          done
+          archive=Niconeon-Blood-win-x64.zip
+          printf '%s  %s\n' "$SHA256" "$archive" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          test "$(unzip -p "$archive" COMMIT.txt)" = "$GITHUB_SHA"
+          gh api "$repo/contents/docs/releases/$GITHUB_REF_NAME.md?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > notes.md
+          test -s notes.md
+          printf '\n\nSHA-256 (`%s`)\n\n`%s`\n\n[GitHub Actions](%s/%s/actions/runs/%s) · `%s`\n' \
+            "$archive" "$SHA256" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" >> notes.md
+          gh release create "$GITHUB_REF_NAME" "$archive" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" \
+            --title "Niconeon Blood $GITHUB_REF_NAME" --notes-file notes.md
