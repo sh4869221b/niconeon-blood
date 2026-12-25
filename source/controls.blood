@@ -50,7 +50,8 @@ fn identity_link(mut s:Screen,r:Rect,text:str) needs {Com,std.Unsafe} {
     let hint="$text   ·   過去・ログイン設定を開く"
     let fg=control(mut s,LOGIN_PREFS,r,hint,false)
     let ink=if s.palette.contrast || s.hot==LOGIN_PREFS || s.down==LOGIN_PREFS {fg} else {s.palette.muted}
-    draw_text(mut s,r,text,11.5,ink,1,false)
+    draw_text(mut s,rect(r.x+6.0,r.y,r.w-23.0,r.h),text,11.5,ink,0,false)
+    chevron(s.paint,right(r)-8.0,cy(r),3.0,0.0,ink)
 }
 fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64,web:Browser) needs { Com,std.Unsafe } {
     let p=s.paint
@@ -71,7 +72,7 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u
         // Preserve the title width, source/count and priority of warnings.
         // On narrow screens the full identity is in the link hint and list.
         let account=playback_identity(m,web)
-        let need=if account=="" {0.0f32} else {text_glyph(mut s,account,11.5,false).w+18.0}
+        let need=if account=="" {0.0f32} else {text_glyph(mut s,account,11.5,false).w+25.0}
         let available=text_area
         let link=need>0.0 && text_area.w>=need+150.0 && !warning && m.dragging!=NG_DROP
         if link {available.w-=need+8.0}

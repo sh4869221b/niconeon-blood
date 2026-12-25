@@ -139,8 +139,16 @@ fn show_dialog(mut app:App,id:u64) needs {Win,Com,std.Unsafe} {
         let _=Win.show(d.s.hwnd,if Win.minimized(d.s.hwnd)!=0 {9u32} else {5u32})
         let _=Win.raise_window(d.s.hwnd)
         if id!=kind {
-            if d.tab!=page {change_tab(mut d,page,app.m)}
-            if id==FONT_EDIT || id==RATE_EDIT {d.s.focus=EDIT_FIELD}
+            let same=d.tab==page
+            if !same {change_tab(mut d,page,app.m)}
+            if id==FONT_EDIT || id==RATE_EDIT {
+                // Reopening a visible editor must keep unsubmitted input
+                // and move keyboard focus back into its native EDIT.
+                if same {
+                    dialog_focus(mut d,EDIT_FIELD)
+                    d.s.edit_id=0
+                } else {d.s.focus=EDIT_FIELD}
+            }
         }
         d.s.dirty=true
         return

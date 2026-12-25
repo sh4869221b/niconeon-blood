@@ -82,6 +82,7 @@ try {
                           'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
                           'main-loading','header-status-link-ok','header-count-100-ok','header-count-150-ok','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok',
                           'playing-file-confirmed-permanent-ok','playing-file-confirmed-recycle-ok',
+                          'reopen-rate-input-preserved-ok','replaced-folder-rejected-neighbor-ok','two-folders-recycled-ok',
                           'folder-menu-only-and-cancel-ok','hidden-junction-declined-ok',
                           'mixed-confirm-cancel-and-selection-ok','folder-mixed-partial-and-unrelated-video-ok',
                           'locked-nested-video-stopped-folder-intact','folder-playing-released-recycled-neighbor-ok',

@@ -213,7 +213,14 @@ fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe}
     if !click_option(mut app,MENU,RATE_EDIT) {return false}
     let rates=child_index(app,SETTINGS)
     if rates>=app.windows.len() || app.windows[rates].tab!=1 || app.windows[rates].s.focus!=EDIT_FIELD ||
-        !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase!=0 {return false}
+        !child_type(mut app,SETTINGS,"1.27",false) {return false}
+    let old_rate=app.m.config.speed
+    let edit=app.windows[rates].s.edit
+    if !click_option(mut app,MENU,RATE_EDIT) || child_index(app,SETTINGS)!=rates ||
+        app.windows[rates].s.edit!=edit || Win.visible(edit)==0 || edit_value(app.windows[rates].s)!="1.27" ||
+        app.m.config.speed!=old_rate {log("probe=reopen-rate-input-failed");return false}
+    log("probe=reopen-rate-input-preserved-ok")
+    if !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase!=0 {return false}
     if app.s.focus!=MENU || !test_key(mut app,app.s.hwnd,13) || app.m.popup.kind!=MENU {return false}
     let _=Win.send_msg(app.s.hwnd,6,0,0)
     if !advance_test(mut app,90) || app.m.popup.kind!=0 {return false}
