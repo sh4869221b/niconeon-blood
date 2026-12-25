@@ -114,18 +114,14 @@ priv fn merge_history(old:[Comment],incoming:[Comment]) -> CommentData {
     if (old.len()!=0 && !history_valid(old)) || !history_valid(incoming) {
         return CommentData {error:"投稿IDと投稿日時を確認できないため履歴を更新しませんでした"}
     }
-    let seen:Map<str,bool>=Map.new()
+    let seen:Set<str> = Set.new()
     let result=CommentData {ok:true,complete:true,matched:true}
     for prior in old {
-        if !seen.contains(prior.origin) {
-            seen.insert(prior.origin.clone(),true)
-            result.rows.push(prior.clone())
-        }
+        if seen.insert_str_view(prior.origin) { result.rows.push(prior.clone()) }
     }
     for row in incoming {
-        if seen.contains(row.origin) {continue}
+        if !seen.insert_str_view(row.origin) { continue }
         if result.rows.len()>=MAX_ROWS {return CommentData {error:"履歴が 15,000 件を超えるため更新しませんでした"}}
-        seen.insert(row.origin.clone(),true)
         result.rows.push(row.clone())
         result.added+=1
     }

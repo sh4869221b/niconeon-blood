@@ -32,17 +32,14 @@ priv fn bounded_array(src:str,field:str,cap:u64) -> bool fails {std.json.Bad} {
 priv fn valid_cache(snap:Snapshot,video:str,history:bool) -> bool {
     if snap.version!=1 || snap.video!=video || snap.history!=history || !valid_id(video) ||
        !hash_string(snap.tag) || snap.rows.len()>MAX_ROWS || (history && !history_valid(snap.rows)) {return false}
-    let seen:Map<str,bool>=Map.new()
+    let seen:Set<str> = Set.new()
     let prev=0u64
     for i in 0..snap.rows.len() {
         let row=snap.rows[i]
         if row.order!=i || row.ms<prev || row.ms>86400000 || row.body=="" || row.body.len()>16390 || blank_text(row.body) ||
             row.rgb>0xffffff || caption_mode(row.mode) is .None || (row.size!=15 && row.size!=26 && row.size!=38) ||
             (row.poster!="" && !token_valid(row.poster)) || (row.origin!="" && !hash_string(row.origin)) {return false}
-        if history {
-            if seen.contains(row.origin) {return false}
-            seen.insert(row.origin.clone(),true)
-        }
+        if history && !seen.insert_str_view(row.origin) { return false }
         prev=row.ms
     }
     true

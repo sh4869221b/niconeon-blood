@@ -22,7 +22,7 @@ priv const PAST_DURATION:u64=180000
 
 priv struct PastGuard {
     next:u64=0
-    tried:Map<str,bool>=Map.new()
+    tried:Set<str> = Set.new()
     stopped:bool=false
 }
 priv struct PastFetch {
@@ -67,7 +67,7 @@ priv fn reserve_past(mut guard:PastGuard,id:str,now:u64,first:bool) -> str {
     if first && guard.tried.contains(id) {return PAST_REPEAT}
     if now<guard.next {return PAST_WAIT}
     if !first && !guard.tried.contains(id) {return PAST_BAD}
-    guard.tried.insert(id.clone(),true)
+    let _ = guard.tried.insert_str_view(id)
     guard.next=now+PAGE_INTERVAL
     ""
 }
@@ -81,12 +81,11 @@ priv fn past_union(old:[Comment],seed:[Comment],goal:u64) -> PastResponse {
     if goal==0 || goal>1200 || next==0 {return PastResponse {error:PAST_BAD}}
     let merged=merge_history(old,seed)
     if !merged.ok {return PastResponse {error:merged.error.clone()}}
-    let seen:Map<str,bool>=Map.new()
-    for r in seed {seen.insert(r.origin.clone(),true)}
+    let seen:Set<str> = Set.new()
+    for r in seed { let _ = seen.insert_str_view(r.origin) }
     let count=0u64
     for r in old {
-        if count<goal && r.posted<next && !seen.contains(r.origin) {
-            seen.insert(r.origin.clone(),true)
+        if count < goal && r.posted < next && seen.insert_str_view(r.origin) {
             count+=1
         }
     }
@@ -98,25 +97,23 @@ priv fn past_increment(old:[Comment],page:[Comment],before:u64,need:u64) -> Past
         (page.len()!=0 && !history_valid(page)) {return PastResponse {error:PAST_BAD,block:true}}
     let next=past_boundary(page)
     let same=page.len()>=PAGE_SIZE && next!=0
-    let seen:Map<str,bool>=Map.new()
-    for r in old {seen.insert(r.origin.clone(),true)}
+    let seen:Set<str> = Set.new()
+    for r in old { let _ = seen.insert_str_view(r.origin) }
     let extra:Vec<Comment>=[]
     for r in page {
         same=same && r.posted+1==next
-        if r.posted>=before || seen.contains(r.origin) {continue}
-        seen.insert(r.origin.clone(),true)
+        if r.posted >= before || !seen.insert_str_view(r.origin) { continue }
         let copy=r.clone()
         copy.order=extra.len()
         extra.push(move copy)
     }
-    extra.sort_by_key(|r:Comment| -> u64 {(9223372036-r.posted)*65536+r.order})
+    extra.sort_by_key { r => (9223372036 - r.posted) * 65536 + r.order }
     let count=std.num.min(std.num.min(need,PAGE_SIZE),extra.len())
     let reason=if same {PAST_SECOND} else if count==0 {PAST_EMPTY} else if count==need {""}
         else if extra.len()>PAGE_SIZE {PAST_PAGE_SIZE} else if next==before {PAST_SECOND}
         else if next==0 || next>before {PAST_CURSOR} else {""}
     if count==0 {
-        let prior:Vec<Comment>=[]
-        for r in old {prior.push(r.clone())}
+        let prior = [r.clone() for r in old]
         return PastResponse {rows:move prior,reason:reason.clone()}
     }
     extra.truncate(count)

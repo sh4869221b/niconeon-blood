@@ -17,7 +17,7 @@ priv struct Moderation {
     posters:Document=Document {}
     rules:Document=Document {}
     entries:Vec<str>=[]
-    blocked:Map<str,bool>=Map.new()
+    blocked:Set<str> = Set.new()
     patterns:Vec<str>=[]
     compiled:Vec<regex.Matcher>=[]
     hidden_text:u64=0
@@ -61,10 +61,9 @@ priv fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
 }
 priv fn valid_posters(values:[str]) -> bool {
     if values.len()>MAX_BLOCKED {return false}
-    let seen:Map<str,bool>=Map.new()
+    let seen:Set<str> = Set.new()
     for token in values {
-        if !token_valid(token) || seen.contains(token) {return false}
-        seen.insert(token.clone(),true)
+        if !token_valid(token) || !seen.insert_str_view(token) { return false }
     }
     true
 }
@@ -74,8 +73,8 @@ priv fn token_label(token:str) -> str {
     "$kind  ${token[1..9]}"
 }
 priv fn reindex(mut m:Moderation) {
-    m.blocked=Map.new()
-    for t in m.entries {m.blocked.insert(t.clone(),true)}
+    m.blocked = Set.new()
+    for token in m.entries { let _ = m.blocked.insert_str_view(token) }
 }
 priv fn read_posters(mut m:Moderation,profile:str) -> bool needs {Win} {
     m.posters=open_doc(join_path(profile,"posters.json"),196608)
@@ -99,10 +98,9 @@ priv fn read_rules(mut m:Moderation,profile:str) -> bool needs {Win} {
     let doc:RuleDoc=std.json.decode(m.rules.raw) ?? RuleDoc {version:0,patterns:[]}
     if doc.version!=1 {return false}
     let rules:Vec<regex.Matcher>=[]
-    let seen:Map<str,bool>=Map.new()
+    let seen:Set<str> = Set.new()
     for text in doc.patterns {
-        if seen.contains(text) || parse_rule(mut rules,text)!="" {return false}
-        seen.insert(text.clone(),true)
+        if !seen.insert_str_view(text) || parse_rule(mut rules,text)!="" {return false}
     }
     m.compiled=move rules
     m.patterns=doc.patterns.clone()
@@ -130,8 +128,7 @@ priv fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
     if app.rules.invalid_posters {return BAD_POSTERS}
     if block==app.rules.blocked.contains(token) {return "すでに変更されています"}
     if block && app.rules.entries.len()>=MAX_BLOCKED {return "NGの上限は 2,048 人です"}
-    let values:Vec<str>=[]
-    for id in app.rules.entries {if id!=token {values.push(id.clone())}}
+    let values = [id.clone() for id in app.rules.entries if id != token]
     if block {values.push(token.clone())}
     let key=signer(app.m.profile)
     defer {close_signer(mut key)}

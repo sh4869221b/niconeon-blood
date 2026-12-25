@@ -54,7 +54,7 @@ priv fn posted_time(raw:str) -> u64 {
 
 priv fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad} {
     let fields=item
-    let seen:Map<str,bool>=Map.new()
+    let seen:Set<str> = Set.new()
     let result=RawRow {}
     let style=Style {}
     let ms=-1i64
@@ -64,8 +64,7 @@ priv fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad
         let name=field.key_str()?
         let alias=std.text.ascii_lower_str(name).replace("_","").replace("-","")
         let key=if alias=="userid" || alias=="videoid" {alias.clone()} else {name.clone()}
-        if seen.len()>=128 || seen.contains(key) {return RawRow {error:BAD_FILE}}
-        seen.insert(key,true)
+        if seen.len() >= 128 || !seen.insert(move key) { return RawRow { error: BAD_FILE } }
         let value=field.value
         if name=="body" {body=formatted(value.as_str()?, .List)}
         else if name=="vposMs" {ms=value.as_i64()?}
@@ -130,12 +129,11 @@ priv fn parse_sidecar(bytes:[u8],video:str,filename:str) -> Batch fails {std.jso
 }
 priv fn unique_fields(c:std.json.Cursor) -> bool fails {std.json.Bad} {
     let fields=c
-    let seen:Map<str,bool>=Map.new()
+    let seen:Set<str> = Set.new()
     loop {
         let field=match fields.next_field()? {.None=>break,.Some(x)=>x}
         let name=field.key_str()?
-        if seen.len()>=256 || seen.contains(name) {return false}
-        seen.insert(name,true)
+        if seen.len() >= 256 || !seen.insert(move name) { return false }
     }
     true
 }
