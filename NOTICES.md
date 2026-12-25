@@ -2,6 +2,8 @@
 
 Niconeon Blood は sh4869221b の依頼に基づく Windows 用移植です。
 
+このリポジトリには、アプリケーション全体に適用するライセンスを設定していません。各ライセンスの適用範囲は、以下に示すそれぞれの著作物です。ソースの公開によってアプリケーション全体の再配布や改変を一律に許諾するものではありません。
+
 - [Niconeon v0.1.25](https://github.com/sh4869221b/niconeon/tree/9b3723deb8d24b27a42277713578a2205491f18f) の操作仕様、動作テスト、コメントの取得手順、保存時の検証方法を参照しました。公式ページ内で実行する `source/account/official_page.blood` は同版の [past_page.js](https://github.com/sh4869221b/niconeon/blob/9b3723deb8d24b27a42277713578a2205491f18f/past_page.js) を組み込んでいます。同期デモの sync.mp4 と試験用の silent.mp4 は同版の testdata にある作者の合成素材です。silent.mp4 は開発用です。
 - `testdata/bars-*.mp4` は検査専用です。FFmpeg 7.1.5 の `smptebars` フィルター出力を libx264 で符号化した 3 秒の無音映像です。ダウンロードした映像や音楽、外部の DLL、FFmpeg 自体は含みません。検査用の 4 ファイルはアプリの ZIP にも含みません。
 - [Niconeon v0.1.25 のアイコン](https://github.com/sh4869221b/niconeon/blob/9b3723deb8d24b27a42277713578a2205491f18f/tools/generate-app-icon.py) は同版の Windows リソースから 7 サイズの画像データを変更せず取り出し、ICO に収録しました。Go オブジェクトファイルは組み込んでいません。

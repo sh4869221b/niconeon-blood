@@ -60,4 +60,4 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 設定・診断とライセンス | `settings*.go`、`profile_windows.go`、`diagnostics.go`、`app_about_window.go` を参照。`storage`、`settings`、`info`、`license_view`。試用先の分離、破損時の保護、診断表示とコピー、ライセンス閲覧。Go 版のプロファイル、NG やログインを自動移行しない |
 | 描画に関する既存の実装 | 共有版の先読みや配置再利用を調査。Blood 版では可視範囲のレイアウト保持、固定コメントの先読み、再構築開始点と混雑時の計算を制限。共有版のバックグラウンド区間計算や全ベンチマークの同等性は未検証 |
 | 移植先の範囲 | 日時指定・全期間取得・代替ゲスト経路は参照版でも見送り。既存アプリ、Scoop、Renovate、共有リポジトリの設定に変更なし |
-| ビルドと配布 | Linux x64 と Windows x64 の非公開 PR 検証。Windows ARM64 は [リンク検査](BUILD.md) まで。未署名で公開リリースはしていない |
+| ビルドと配布 | Linux x64 でビルドし、Windows x64 で PR と main の動作を検証。Windows ARM64 は [リンク検査](BUILD.md) まで。未署名で公開リリースはしていない |

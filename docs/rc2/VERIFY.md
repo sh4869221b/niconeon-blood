@@ -2,7 +2,7 @@
 
 ## 試験を始める前に
 
-1. ZIP の SHA-256 を別途通知した値と比較する。空の別フォルダ（例 C:\Users\sh4869\BloodNiconeon-rc2-test）に展開する。既存の BloodNiconeon フォルダ、ショートカット、既定のアプリ、コーデック設定には触れない。管理者権限は不要。
+1. ZIP の SHA-256 を別途通知した値と比較する。空の別フォルダ（例 %USERPROFILE%\BloodNiconeon-rc2-test）に展開する。既存の BloodNiconeon フォルダ、ショートカット、既定のアプリ、コーデック設定には触れない。管理者権限は不要。
 2. 展開先で下の確認を実行する。ファイルが違うときは起動しない。署名のない試験版のため、OS の保護を無効にしない。
 3. 使用許可のある既存の非音楽素材を使用する。話し声のあるローカルの H.264/AAC MP4、音声なしの動画、先頭に短い無音部がある素材、できれば口元や手拍子と音を照合できる素材を準備する。長時間計測には計測秒数×速度より長い動画を使う。ファイル名に動画 ID があると公開 API に接続する。不要なら -NoComments を使う。ログインと過去コメントは対象外。
 
@@ -42,7 +42,7 @@ $video = 'D:\Test\sample.mp4'
 .\Measure.ps1 -Video $video -Speed 2 -Seconds 60 -Software -NoComments
 .\Measure.ps1 -Video $video -Speed 1 -Seconds 60
 .\Measure.ps1 -Video $video -Speed 2 -Seconds 60
-$old = 'C:\Users\sh4869\BloodNiconeon\BloodNiconeon.exe'
+$old = Join-Path $env:USERPROFILE 'BloodNiconeon\BloodNiconeon.exe'
 .\Measure.ps1 -Exe $old -Video $video -Speed 1 -Seconds 60 -NoComments
 .\Measure.ps1 -Exe $old -Video $video -Speed 2 -Seconds 60 -NoComments
 ```
