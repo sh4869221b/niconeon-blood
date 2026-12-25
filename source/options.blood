@@ -115,7 +115,7 @@ fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
         edit_line(mut d,y+121.0,"26","適用","既定値")
         option_hint(mut d.s,y+162.0,"映像の高さに合わせて拡大・縮小します")
         option_title(mut d.s,y+201.0,"弾幕の描画周期")
-        choice_bar(mut d.s,y+235.0,["自動","30 fps","60 fps","120 fps"],FPS_ID,fps_index(c.fps))
+        choice_bar(mut d.s,y+235.0,["画面同期","30 fps","60 fps","120 fps"],FPS_ID,fps_index(c.fps))
         option_hint(mut d.s,y+272.0,"映像のフレームレートと独立して更新します。実効値は描画環境によります")
         button(mut d.s,COMMENT_LIST,rect(22.0,y+316.0,width,37.0),"一覧・NGユーザー",true)
         button(mut d.s,FILTERS,rect(30.0+width,y+316.0,width,37.0),"本文フィルター",true)

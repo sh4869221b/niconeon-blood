@@ -53,6 +53,16 @@ def check(path, expect_end, expect_switch):
         if event == 'tick' and active:
             ticks += 1
             require(n['media_ms'] == n['comment_ms'], 'comment clock')
+            if n.get('cues') and 'sample_age_us' in n:
+                hz = n['comment_fps']
+                require(hz in (0, 30, 60, 120), 'invalid comment rate')
+                period_us = (1000000 + hz - 1) // hz if hz else 0
+                require(n['sample_age_us'] <= period_us, 'overlay missed a sampling deadline')
+                # XAudio2 reports samples in mixer quanta. One interval of
+                # position reuse plus 25 ms tolerance covers both clocks.
+                lag = n['media_ms'] - n['sample_ms']
+                allowed = 0 if not hz else (period_us + 25000)*pct//100000 + 1
+                require(0 <= lag <= allowed, 'visible overlay is stale')
             end = n.get('length_ms', 0)
             expected = min(n['audio_ms'], end) if end else n['audio_ms']
             require(n['media_ms'] == expected, 'audio clock (use aligned test tracks)')

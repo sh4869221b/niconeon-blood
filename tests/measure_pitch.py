@@ -1,6 +1,7 @@
 """Offline regression for the repeated Front Left speaker-test recording.
 Python 3 + NumPy. Only reads existing WAV loopback captures. Not used by the app.
 """
+import argparse
 import sys
 import wave
 from pathlib import Path
@@ -21,7 +22,9 @@ def measure(path):
         raise ValueError('Record at least four seconds of active audio')
     env -= np.mean(env)
     ac = np.correlate(env,env,'full')[len(env)-1:]
-    period = np.argmax(ac[100:360])+100
+    # 0.5× can expand a 1.48 s repetition to 2.96 s. Search the
+    # full playable range without using the expected speed as input.
+    period = np.argmax(ac[100:min(650, len(env)//2)]) + 100
     # 40 ms windows every 10 ms, box average to 12 kHz. Find the earliest
     # strong normalized autocorrelation peak between 90 and 550 Hz.
     y = x[:len(x)//4*4].reshape(-1,4).mean(axis=1)
@@ -55,13 +58,18 @@ def measure(path):
     return f0, peak, period, ac[period]/ac[0]
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        sys.exit('Usage: python measure_pitch.py capture1.wav capture2.wav')
-    one, two = [measure(path) for path in sys.argv[1:]]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('normal', type=Path, help='1.00x loopback WAV')
+    parser.add_argument('changed', type=Path, help='Time-stretched loopback WAV')
+    parser.add_argument('--speed', type=float, default=2.0, help='Expected rate, 0.50 to 2.00')
+    args = parser.parse_args()
+    if not 0.5 <= args.speed <= 2:
+        parser.error('Expected speed outside player range')
+    one, two = measure(args.normal), measure(args.changed)
     ratio = two[0]/one[0]
     speed = one[2]/two[2]
     print(f'F0 ratio={ratio:.4f}, tempo ratio={speed:.4f}')
-    if not (0.97 <= ratio <= 1.03 and 1.94 <= speed <= 2.06 and
+    if not (0.97 <= ratio <= 1.03 and 0.97 <= speed/args.speed <= 1.03 and
             0.95 <= two[1]/one[1] <= 1.05 and min(one[3],two[3]) > 0.5):
         sys.exit('FAIL: pitch, tempo, spectral peak or repetition confidence')
     print('PASS')

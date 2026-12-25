@@ -12,7 +12,7 @@ OUT = ROOT / "dist"
 APP = "BloodNiconeon.exe"
 NAME = "Niconeon-Blood-win-x64.zip"
 FILES = (
-    "README.md", "NOTICES.md", "notices/LICENSE",
+    "README.md", "NOTICES.md", "Measure.ps1", "notices/LICENSE",
     "notices/THIRD-PARTY-NOTICES.md", "notices/UNICODE-LICENSE.txt",
     "notices/MyGo-LICENSE",
 )

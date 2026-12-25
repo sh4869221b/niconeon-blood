@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Video,
     [string]$Exe = (Join-Path $PSScriptRoot 'BloodNiconeon.exe'),
-    [ValidateSet(1,2)][int]$Speed = 1,
+    [ValidateRange(0.5,2.0)][decimal]$Speed = 1,
+    [ValidateSet(0,30,60,120)][int]$CommentFPS = 0,
     [ValidateRange(5,3600)][int]$Seconds = 60,
     [switch]$NoComments,
     [switch]$Software,
@@ -15,15 +16,24 @@ $videoPath = (Get-Item -LiteralPath $Video -ErrorAction Stop).FullName
 if ($videoPath.StartsWith('\\') -or $videoPath.Contains('"')) { throw 'Choose a local file.' }
 [void][IO.Directory]::CreateDirectory($OutDir)
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')
-$prefix = Join-Path $OutDir "$stamp-${Speed}x"
+$value = $Speed.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+if ([decimal]::Round($Speed, 2) -ne $Speed) { throw 'Speed must use at most two decimal places.' }
+$prefix = Join-Path $OutDir "$stamp-${value}x-${CommentFPS}fps"
+# Never reuse the normal profile, fetch comments or share a login.
+$profile = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonMeasure-' + [guid]::NewGuid().ToString('N'))
+$root = Join-Path $profile 'NiconeonBlood'
+[void][IO.Directory]::CreateDirectory($root)
+$settings = @{version=1;offline=$true;fps=$CommentFPS} | ConvertTo-Json -Compress
+[IO.File]::WriteAllText((Join-Path $root 'settings.json'), $settings)
+[IO.File]::WriteAllText((Join-Path $root 'file-panel.json'), '{"version":1,"show":false}')
 $info = New-Object System.Diagnostics.ProcessStartInfo
 $info.FileName = $exePath
 $info.WorkingDirectory = [IO.Path]::GetDirectoryName($exePath)
-$info.Arguments = '"' + $videoPath + '"'
+$info.Arguments = '--profile-dir "' + $profile + '" "' + $videoPath + '"'
 $info.UseShellExecute = $false
 $info.RedirectStandardOutput = $true
 $info.CreateNoWindow = $true
-$info.EnvironmentVariables['BLOOD_POC_SPEED'] = "$Speed"
+$info.EnvironmentVariables['BLOOD_POC_SPEED'] = $value
 $info.EnvironmentVariables['BLOOD_POC_SECONDS'] = "$Seconds"
 $info.EnvironmentVariables['BLOOD_POC_COMMENTS'] = $(if ($NoComments) {'0'} else {'1'})
 $info.EnvironmentVariables['BLOOD_SOFTWARE'] = $(if ($Software) {'1'} else {'0'})

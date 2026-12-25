@@ -33,9 +33,14 @@ function Invoke-PlayerTrial {
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.ArgumentList.Add('--profile-dir')
-    $start.ArgumentList.Add($profile)
-    $start.ArgumentList.Add($Movie)
+    if ($Name -eq 'demo') {
+        $start.ArgumentList.Add("--profile-dir=$profile")
+        $start.ArgumentList.Add('--demo')
+    } else {
+        $start.ArgumentList.Add('--profile-dir')
+        $start.ArgumentList.Add($profile)
+        $start.ArgumentList.Add($Movie)
+    }
     $start.Environment['BLOOD_TRACE'] = '1'
     $start.Environment['BLOOD_POC_SPEED'] = $Speed
     $start.Environment['BLOOD_POC_SECONDS'] = '4'
@@ -90,3 +95,13 @@ Invoke-PlayerTrial -Movie $movie -Speed '1' -ExpectedCues 3 -Name 'silent'
 '{"body":' | Set-Content -LiteralPath $sidecar -Encoding utf8
 Invoke-PlayerTrial -Movie $movie -Speed '2' -ExpectedCues 0 -Name 'broken'
 Invoke-PlayerTrial -Movie (Join-Path $dest 'sync.mp4') -Speed '2' -ExpectedCues 0 -Name 'with-audio'
+Invoke-PlayerTrial -Movie '' -Speed '2' -ExpectedCues 12 -Name 'demo'
+
+# Run the optional diagnostic command shipped in the ZIP. Its offline
+# profile must be separate from every other test and the user's profile.
+$metrics = Join-Path $trial 'measurements'
+& (Join-Path $dest 'Measure.ps1') -Video (Join-Path $root 'testdata/silent.mp4') -Speed 1.25 -CommentFPS 30 -Seconds 5 -NoComments -OutDir $metrics
+$trace = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $metrics -Filter '*.log').FullName
+if ($trace -notmatch '(?m)^event=tick .* rate_pct=125 .* cues=0 ' -or $trace -notmatch '(?m)^event=close ') {
+    throw 'Bundled measurement script failed'
+}

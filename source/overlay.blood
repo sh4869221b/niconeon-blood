@@ -20,7 +20,13 @@ struct Overlay {
     font:u64=0
     width:f32=0.0
     height:f32=0.0
+    // A new media time arrives with each presented picture. A capped
+    // overlay can reuse the prior sampled positions until the next deadline.
+    clock:u64=0
     sample:u64=0
+    sampled_at:u64=0
+    age_us:u64=0
+    fps:u64=0
     due:u64=0
     stamps:u64=0
     dense_start:u64=0
@@ -177,11 +183,23 @@ fn paint_label(p:Paint,layout:u64,at:Rect,rgb:u32,dense:bool) needs {Com,std.Uns
     Com.draw(draw,p.rt,point(x,y),layout,p.ink,1)
 }
 fn overlay_period(fps:u64) -> u64 {
-    if fps==30 {33333333u64} else if fps==120 {8333333u64} else {16666667u64}
+    if fps==0 {0u64} else if fps==30 {33333333u64} else if fps==120 {8333333u64} else {16666667u64}
 }
 fn next_sample(due:u64,now:u64,period:u64) -> u64 {
+    if period==0 {return 0}
     if due==0 || due>now {return now+period}
     due+((now-due)/period+1)*period
+}
+fn advance_overlay(mut o:Overlay,media:u64,ns:u64,fps:u64,force:bool) {
+    o.clock=media/10000
+    if force || o.fps!=fps || ns>=o.due || o.clock<o.sample {
+        o.fps=fps
+        o.sample=o.clock
+        o.sampled_at=ns
+        o.due=next_sample(o.due,ns,overlay_period(fps))
+        o.stamps+=1
+    }
+    o.age_us=(ns-o.sampled_at)/1000
 }
 fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,media:u64,force:bool,ns:u64) needs {Com,std.Unsafe} {
     if !model.config.comments || model.rows.len()==0 || area.h<5.0 || area.w<5.0 {
@@ -203,11 +221,7 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,media:u64,force:bo
             o.plan=Vec.filled<Placement>(model.rows.len(),Placement {})
         }
     }
-    if force || reset || resized || ns>=o.due {
-        o.sample=media/10000
-        o.due=next_sample(o.due,ns,overlay_period(model.config.fps))
-        o.stamps+=1
-    }
+    advance_overlay(mut o,media,ns,model.config.fps,force || reset || resized)
     let ms=o.sample+LEAD
     plan_until(mut o,p,model.rows,ms)
     o.active.clear()
@@ -246,4 +260,22 @@ test "independent frame scheduler stays phase locked and scales narrow pictures"
     o.active.push(Visible {area,row:7})
     assert comment_at(o,200.0,10.0)==7 && comment_at(o,100.0,10.0)==3
     assert comment_at(o,200.0,360.0)==MAX_ROWS
+}
+
+test "overlay follows actual presentations or a wall-clock cap at either playback speed" {
+    for speed in [100u64,200u64] {
+        for fps in [0u64,30u64,60u64,120u64] {
+            let o=Overlay {}
+            for i in 0..2000u64 {
+                let ns=i*1000000
+                let ms=i*speed/100
+                advance_overlay(mut o,ms*10000,ns,fps,false)
+                assert o.clock==ms && o.sample<=ms && o.age_us*1000<=overlay_period(fps)
+                assert ms-o.sample<=o.age_us*speed/100000
+            }
+            if fps==0 {assert o.stamps==2000} else {assert o.stamps==2*fps}
+            advance_overlay(mut o,SECOND,2000000000,fps,true)
+            assert o.clock==1000 && o.sample==1000 && o.age_us==0
+        }
+    }
 }

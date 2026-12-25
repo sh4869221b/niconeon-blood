@@ -71,7 +71,7 @@ fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
     }
 }
 
-fn seek_bar(mut s:Screen,m:Model,r:Rect,t:Timeline,ready:bool) needs { Com,std.Unsafe } {
+fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:bool) needs { Com,std.Unsafe } {
     let p=s.paint
     let theme=s.palette
     let track=rect(r.x+18.0,r.y+1.0,r.w-36.0,34.0)
@@ -99,7 +99,7 @@ fn seek_bar(mut s:Screen,m:Model,r:Rect,t:Timeline,ready:bool) needs { Com,std.U
     focus_ring(s,SEEK,track)
     if s.hot==SEEK || m.dragging==SEEK {
         let preview=slider_value(track,s.x,duration_ms)
-        let text=if m.config.density {density_hint(m.heat,preview)} else {time_text(preview)}
+        let text=if m.config.density {density_status(m,flow,preview)} else {time_text(preview)}
         let w=minf(track.w,text_glyph(mut s,text,13.0,false).w+24.0)
         let b=rect(boundf(s.x-w*0.5,track.x,right(track)-w),track.y-33.0,w,30.0)
         pill(p,b,5.0,theme.raised)
@@ -107,13 +107,13 @@ fn seek_bar(mut s:Screen,m:Model,r:Rect,t:Timeline,ready:bool) needs { Com,std.U
     }
 }
 
-fn transport(mut s:Screen,m:Model,f:Frame,playback:Playback) needs { Com,std.Unsafe } {
+fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playback) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let r=f.footer
     let ready=m.media!=""
     shade(p,r,0.0,t.bar,if m.full {0.95f32} else {1.0f32})
-    seek_bar(mut s,m,r,playback.t,ready)
+    seek_bar(mut s,m,flow,r,playback.t,ready)
     let x=r.x+14.0
     let y=r.y+44.0
     let paused=playback.t.paused || playback.t.ended
@@ -147,7 +147,7 @@ fn transport(mut s:Screen,m:Model,f:Frame,playback:Playback) needs { Com,std.Uns
     let rate=rect(last-226.0,yy+1.0,66.0,34.0)
     pill(p,rate,7.0,t.raised)
     dropdown(mut s,RATE,rate,"${speed_text(m.config.speed)}×")
-    icon_button(mut s,MUTE,rect(last-151.0,yy,34.0,36.0),if m.config.muted {"消音を解除   M"} else {"消音   M"},m.config.muted || m.config.volume==0)
+    gain_button(mut s,rect(last-151.0,yy,34.0,36.0),m.config.volume,m.config.muted)
     let vol=rect(last-108.0,yy+2.0,88.0,32.0)
     let part=vol.w*m.config.volume.to_f32()/100.0
     let col=if m.config.muted {t.muted} else {t.accent}

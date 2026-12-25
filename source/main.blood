@@ -43,7 +43,7 @@ fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
-    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()}")
+    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()}")
 }
 
 fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
@@ -136,7 +136,7 @@ fn rendered(mut p: Playback) needs { Win } {
         if us > 25000 { p.stats.slow += 1 }
         if us > p.stats.peak_us { p.stats.peak_us = us }
     }
-    p.stats.comment_ms=if p.overlay.track.cues.len()==0 {p.t.media/10000} else {p.overlay.sample}
+    p.stats.comment_ms=if p.overlay.track.cues.len()==0 {p.t.media/10000} else {p.overlay.clock}
     if p.t.media > p.v.pts {
         let lag = (p.t.media-p.v.pts)/10000
         if lag > p.stats.peak_lag { p.stats.peak_lag = lag }
@@ -309,7 +309,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         app.m.lib.page=page_count(f.library,app.m.lib.prefs)
         clamp_top(mut app.m.lib)
     }
-    update_visible(mut app.images,visible_ids(app.m.lib,f.library.w>0.0),app.m.config.offline)
+    update_visible(mut app.images,visible_ids(app.m.lib,f.library.w>0.0),app.m.config.offline || app.m.demo || app.m.pending_demo)
     if ready && !app.g.shared && (app.g.picture==0 || app.last_picture!=app.p.v.uploaded) {
         if !standalone_bitmap(mut app.g,app.p.v.cpu.bgra) {return false}
     }
@@ -327,7 +327,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     } else { draw_empty(mut app.s,app.m,f.viewport) }
     if !f.hidden {
         draw_header(mut app.s,app.m,f,ready)
-        transport(mut app.s,app.m,f,app.p)
+        transport(mut app.s,app.m,app.flow,f,app.p)
         status_bar(mut app.s,app.m,f)
     }
     draw_clock(mut app.s,app.m,f)
@@ -377,18 +377,23 @@ fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
         if !app.m.config.rates.contains(initial) { let _=add_preset(mut app.m.config,initial) }
         app.m.config.speed=initial
     }
+    let comments=env("BLOOD_POC_COMMENTS")
+    if comments=="0" || comments=="1" {app.m.config.comments=comments=="1"}
     app.m.timeout=std.text.parse_u64(env("BLOOD_POC_SECONDS")) ?? 0u64
     app.s.hwnd=make_window()
     if app.s.hwnd==0 {return false}
     apply_theme(mut app.s,current_theme(app.m.config.theme))
     if !graphics(app.s.hwnd,mut app.g) {return false}
     if app.m.lib.prefs.show { read_saved_library(mut app.m.lib,absolute(q.media)) }
-    if q.media!="" {request_media(mut app,q.media,ROUTE_START)}
+    if q.media!="" {
+        request_media(mut app,q.media,if q.demo {ROUTE_DEMO} else {ROUTE_START})
+        app.m.pending_demo=q.demo
+    }
     else if app.m.config.resume && app.m.lib.prefs.last_path!="" {
         let path=app.m.lib.prefs.last_path.clone()
         if normal_dir(parent_dir(path),false) && same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,ROUTE_RESUME); app.restart_at=app.m.lib.prefs.last_time }
     }
-    if can_restore(app.m.config) {app.request=RESTORE_LOGIN}
+    if !q.demo && can_restore(app.m.config) {app.request=RESTORE_LOGIN}
     else if app.m.config.clear_login {app.m.login_status=WEB_PURGE_ERROR}
     else if app.m.config.restore_login {app.m.login_status="ログイン未確認"}
     app.m.last_move=Win.ticks()

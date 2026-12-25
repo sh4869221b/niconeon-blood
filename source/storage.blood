@@ -218,20 +218,39 @@ struct Launch {
     profile: str = ""
     media: str = ""
     explicit: bool = false
+    demo: bool = false
     invalid: bool = false
 }
 fn parse_args(args: [str]) -> Launch {
     let q = Launch {}
     let n: u64 = 0
-    if args.len() > 0 && args[0] == "--profile-dir" {
-        q.explicit = true
-        if args.len() < 2 || !local_absolute(args[1]) || args[1].len()<=3 { q.invalid=true; return q }
-        q.profile = args[1].clone()
-        n = 2
+    let prefix="--profile-dir"
+    let option=if args.len()>0 {std.text.ascii_lower_str(args[0])} else {""}
+    if option==prefix || option.starts_with("$prefix=") {
+        q.explicit=true
+        let path=""
+        if option==prefix {
+            if args.len()<2 {q.invalid=true;return q}
+            path=args[1].clone()
+            n=2
+        } else {
+            path=args[0][prefix.len()+1..args[0].len()].clone()
+            n=1
+        }
+        path=path.replace("/","\\")
+        if path.ends_with("\\") {path=path[0..path.len()-1].clone()}
+        if path.len()<=3 || !local_absolute(path) {q.invalid=true;return q}
+        q.profile=path
     }
-    if n < args.len() {
-        if args.len() != n+1 || args[n].starts_with("--") { q.invalid=true; return q }
-        q.media = args[n].clone()
+    if n<args.len() && args[n]=="--demo" {q.demo=true;n+=1}
+    if n<args.len() {
+        let value=std.text.ascii_lower_str(args[n])
+        if args.len()!=n+1 || value==prefix || value.starts_with("$prefix=") ||
+            ((q.explicit || q.demo || value.starts_with("--")) && !video_name(value)) {
+            q.invalid=true
+            return q
+        }
+        q.media=args[n].clone()
     }
     q
 }
@@ -257,12 +276,18 @@ fn launch() -> Launch needs { Win, std.Unsafe } {
         if lock==BAD_HANDLE {q.invalid=true;return q}
         let _=Win.shut(lock)
     }
-    if q.media == "" { q.media=env("BLOOD_POC_VIDEO") }
+    if q.media=="" {q.media=if q.demo {join_path(app_dir(),"sync.mp4")} else {env("BLOOD_POC_VIDEO")}}
     q
 }
 
 test "keep trial profiles and Windows paths local, unambiguous and separate" {
     let q = parse_args(["--profile-dir",r"D:\試用 A",r"C:\日本語 [sm9].mp4"])
+    let tour=parse_args(["--profile-dir=C:/試用 設定/A=1/","--demo","動画 A.mp4"])
+    assert tour.profile==r"C:\試用 設定\A=1" && tour.demo && !tour.invalid && tour.media=="動画 A.mp4"
+    assert parse_args(["--demo"]).demo && !parse_args(["--profile-dir.mp4"]).invalid
+    assert parse_args(["--demo","--profile-dir=C:/trial"]).invalid
+    assert parse_args(["--profile-dir",r"C:\trial","--profile-dir=C:/other"]).invalid
+    assert parse_args(["--profile-dir",r"C:\trial","unquoted"]).invalid
     assert !q.invalid && q.explicit && q.profile == r"D:\試用 A"
     assert parent_dir(q.media)==r"C:\"
     assert stem(q.media)==r"C:\日本語 [sm9]"
