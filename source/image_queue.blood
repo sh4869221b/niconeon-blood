@@ -26,13 +26,8 @@ priv fn update_visible(mut images:Images,ids:Vec<str>,offline:bool) needs {Win,C
         clear_images(mut images)
         images.offline=offline
     }
-    if images.wanted.len()==ids.len() {
-        let same=true
-        for i in 0..ids.len() {if ids[i]!=images.wanted[i] {same=false;break}}
-        if same {return}
-    }
-    let drop:Vec<str>=[]
-    for id in images.cache.keys_view() {if !ids.contains(id) {drop.push(id.clone())}}
+    if images.wanted == ids { return }
+    let drop = [id.clone() for id in images.cache.keys_view() if !ids.contains(id)]
     for key in drop {
         if images.cache.remove(key) is .Some(t) {release(t.bitmap)}
     }
@@ -45,8 +40,7 @@ priv fn update_visible(mut images:Images,ids:Vec<str>,offline:bool) needs {Win,C
     images.wanted=ids.clone()
 }
 priv fn image_pending(images:Images,id:str) -> bool {
-    for item in images.active {if item.id==id {return true}}
-    false
+    std.slice.any(images.active) { item => item.id == id }
 }
 priv fn poll_images(mut images:Images,rt:u64,profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=false

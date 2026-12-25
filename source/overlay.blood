@@ -140,9 +140,9 @@ priv fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
     if crowded {
         o.dense_valid=simultaneous
         o.dense_start=c.start
-        o.dense_gap=full
-        o.dense=tight
-        return dense_position(full,tight,o.height,h,reverse)
+        o.dense_gap = move full
+        o.dense = move tight
+        return dense_position(o.dense_gap, o.dense, o.height, h, reverse)
     }
     choose_y(mut padded,mut hard,h,o.height,reverse,o.avoid)
 }

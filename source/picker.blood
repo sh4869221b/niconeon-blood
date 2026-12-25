@@ -2,7 +2,7 @@ namespace player
 
 /// The Shell owns its modal loop on a separate STA. Keep the owner thread
 /// free to render, service audio and reject stale selections.
-@derive(std.Json)
+@derive(Copy, std.Json)
 priv struct PickerRequest {owner:u64,mode:u64}
 @derive(std.Json)
 priv struct PickerResult {path:str="",failed:bool=false}

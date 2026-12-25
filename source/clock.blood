@@ -2,6 +2,7 @@ namespace player
 
 /// Media Foundation units, 100 ns. The voice counts output frames. The player maps
 /// them to source frames at the current speed. Wall time is used only without audio or after audio EOF.
+@derive(Copy)
 priv struct Timeline {
     speed: u64 = 100
     anchor: u64 = 0

@@ -12,6 +12,7 @@ priv struct Entry {
     modified: u64 = 0
     selected: bool = false
 }
+@derive(Copy)
 priv struct PriorRow { id:Identity, pos:u64, dir:bool, selected:bool }
 priv struct Library {
     prefs: PanelPrefs = PanelPrefs {}

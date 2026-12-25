@@ -152,15 +152,12 @@ priv fn response_batch(bytes:[u8],video:str,mut targets:Vec<ThreadKey>) -> Batch
         if !unique_fields(thread)? {return invalid}
         let id=thread.field("id")?.as_str()?
         let fork=thread.field("fork")?.as_str()?
-        let known=false
         for target in mut targets {
-            if target.id==id && target.fork==fork && !target.seen {
-                target.seen=true
-                known=true
+            if target.id == id && target.fork == fork && !target.seen {
+                target.seen = true
                 break
             }
-        }
-        if !known {return invalid}
+        } else { return invalid }
         let before=batch.rows.len()
         let erased=false
         if thread.opt_field("comments")? is .Some(items) {

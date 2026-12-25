@@ -146,9 +146,9 @@ priv fn dialog_mouse(mut app:App,mut d:Dialog,msg:u32,w:u64,l:u64) needs {Win,Ca
             if msg==0x203 {list_activate(mut app,mut d)}
             return
         }
-        let can_focus=false
-        for target in d.s.hits {if target.id==hot && target.tab {can_focus=true;break}}
-        if can_focus {dialog_focus(mut d,hot)}
+        if std.slice.any(d.s.hits, { target => target.id == hot && target.tab }) {
+            dialog_focus(mut d,hot)
+        }
         if hot==EDIT_FIELD {return}
         d.s.down=hot
         let _=Win.capture(d.s.hwnd)

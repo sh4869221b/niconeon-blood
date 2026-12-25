@@ -73,7 +73,6 @@ priv const LIST_ID:u64=3000000
 priv const MENU_ID:u64=4000000
 priv const FOLDER_ROW_ID:u64=5000000
 
-@derive(Copy)
 priv struct Frame {
     library:Rect=Rect {}
     header:Rect=Rect {}

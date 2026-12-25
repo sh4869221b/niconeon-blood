@@ -19,18 +19,17 @@ priv fn formatted(body:str,overlay:bool) -> str {
     let n=0u64
     let lines=1u64
     let last_cr=false
-    let truncated=false
-    for raw in body.chars() {
+    let truncated = for raw in body.chars() {
         if last_cr && raw==10 {last_cr=false;continue}
         last_cr=raw==13
         let c:u32=raw
         if raw==13 {c=10} else if raw==9 {c=0x3000}
         if (c<32 && c!=10) || (c>=127 && c<=159) {continue}
-        if n==cap || (c==10 && lines==max_lines) {truncated=true;break}
+        if n==cap || (c==10 && lines==max_lines) { break true }
         if c==10 {lines+=1}
         if last_cr {text.push_str("\n")} else if raw==9 {text.push_str("　")} else {text.push_char(raw)}
         n+=1
-    }
+    } else { false }
     let result=text.to_str()
     if blank_text(result) {return ""}
     if truncated && !overlay {
@@ -61,6 +60,7 @@ priv fn color_value(cmd:str) -> u32 {
         "purple2"|"nobleviolet"=>0x6633cc,"black2"=>0x666666,_=>NO_COLOR
     }
 }
+@derive(Copy)
 priv struct Style {
     position:u64=3
     size:u32=0

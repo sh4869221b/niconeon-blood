@@ -17,6 +17,7 @@ priv const OPEN_STOP:u64=8
 priv const INFO_REFRESH:u64=37200
 
 /// No path, media identifiers, user data or raw errors enter this record.
+@derive(Copy)
 priv struct Diagnosis {
     route:u64=0
     stage:u64=0

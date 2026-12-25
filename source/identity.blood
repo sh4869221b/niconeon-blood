@@ -24,9 +24,7 @@ priv fn profile_key(profile:str) -> Vec<u8> needs {Win} {
 priv fn signer(profile:str) -> Signing needs {Win} {
     let key=profile_key(profile)
     if key.len()!=32 {return Signing {}}
-    let nonzero=false
-    for value in key {if value!=0 {nonzero=true;break}}
-    if !nonzero {return Signing {}}
+    if std.slice.all(key, { value => value == 0 }) { return Signing {} }
     let out:[u64;1]=[0]
     if Win.hash_open(mut out,wide("SHA256"),0,8)!=0 {return Signing {}}
     Signing {provider:out[0],key:move key}

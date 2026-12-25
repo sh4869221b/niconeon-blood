@@ -152,6 +152,7 @@ priv fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult need
     ReadResult { exists:true, valid:true, data:move data }
 }
 
+@derive(Copy)
 priv struct CommitGuard {stop:u64=0,gate:u64=0}
 /// Cancellation can wait only for the final atomic rename. Serialization,
 /// disk writes, flushing and comparison never hold this gate.

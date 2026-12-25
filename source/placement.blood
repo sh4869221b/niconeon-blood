@@ -132,7 +132,6 @@ priv fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_
 
 // For crowded intervals accumulate outward-rounded coverage into 180 bands.
 // Only occupancy is rounded. All glyphs use their actual dimensions.
-@derive(Copy)
 priv struct Coverage {delta:[i32;181]=[0;181]}
 priv fn cover(mut c:Coverage,b:Band,height:f32) {
     let a=boundf(b.a*180.0/height,0.0,180.0).to_u64()
