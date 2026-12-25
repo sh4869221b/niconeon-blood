@@ -18,8 +18,14 @@ export WIN_ABI=x86_64-windows-gnu
 [[ "$("$ZIG" version)" == "0.14.1" ]]
 work="$(mktemp -d "$root/rebuild-XXXXXX")"
 mkdir -p "$work/app" "$work/obj"
-cp "$root"/source/*.blood "$work/app/"
-cp "$root/source/package.lock" "$work/app/"
+# One Blood package. Copy plain subdirectories without a local cache,
+# developer artifacts or symlinks. The native probe replaces only main.
+(
+  cd "$root/source"
+  cp package.lock "$work/app/"
+  find . -mindepth 1 -name '.*' -prune -o -type f -name '*.blood' \
+    -exec cp --parents --target-directory="$work/app" '{}' +
+)
 if [[ "$kind" == --probe ]]; then
   artifact=NiconeonProbe.exe
   sed -i '/^pub fn main()/,$d' "$work/app/main.blood"

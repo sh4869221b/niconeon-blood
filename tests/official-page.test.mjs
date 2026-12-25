@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
 
-const unit = readFileSync(new URL('../source/official_page.blood', import.meta.url), 'utf8')
+const unit = readFileSync(new URL('../source/account/official_page.blood', import.meta.url), 'utf8')
 const source = unit.split('const OFFICIAL_PAGE:str=r#"')[1].split('"#')[0].trim()
 const site = 'https://www.nicovideo.jp'
 const host = 'https://public.nvcomment.nicovideo.jp'
