@@ -68,40 +68,6 @@ fn play_entry(mut app:App,pos:u64) needs {Win} {
     else {tell(mut app.m,"再生できる動画ファイルを選んでください",true)}
     app.s.dirty=true
 }
-fn selection_contains(lib:Library,id:Identity) -> bool {
-    if id.index==0 {return false}
-    for e in lib.rows {if e.selected && !e.dir && same_id(id,e.id) {return true}}
-    false
-}
-fn remove_selected(mut app:App) needs {Win,Com,std.Unsafe} {
-    let permanent=app.m.modal==PERMANENT
-    if (!permanent && app.m.modal!=RECYCLE) || !files_only(app.m.lib) {return}
-    let dir=app.m.lib.prefs.folder.clone()
-    let count=app.m.lib.count
-    let cursor=app.m.lib.cursor
-    let top=app.m.lib.top
-    let filter=app.m.lib.filter.clone()
-    if selection_contains(app.m.lib,app.m.active_id) {close_media(mut app)}
-    let reason=""
-    let done:u64=0
-    for e in app.m.lib.rows {
-        if !e.selected {continue}
-        let result=confirmed_remove(dir,app.m.lib.dir_id,e,permanent)
-        if result!="" {reason=result;break}
-        done+=1
-    }
-    read_folder(mut app.m.lib,dir,false)
-    app.m.lib.filter=filter
-    rebuild_library(mut app.m.lib,"","")
-    app.m.lib.top=top
-    clamp_top(mut app.m.lib)
-    let n=app.m.lib.visible.len()
-    if n>0 {app.m.lib.cursor=std.num.min(n-1,cursor);app.m.lib.anchor=app.m.lib.cursor}
-    if reason!="" {tell(mut app.m,"$done / $count 件完了   $reason",true)}
-    else if permanent {tell(mut app.m,"$done 件を完全に削除しました",false)}
-    else {tell(mut app.m,"$done 件をごみ箱に移動しました",false)}
-    mark_dirty(mut app)
-}
 fn menu_at(mut app:App,id:u64,x:f32,y:f32) {
     open_popup(mut app.m,app.s,id,x,y)
     app.s.dirty=true
@@ -122,8 +88,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=app.m.media!=""
     app.s.dirty=true
     if app.m.modal!=0 {
-        if id==ACCEPT {remove_selected(mut app)}
-        if id==ACCEPT || id==CANCEL {app.m.modal=0;focus_player(mut app,LIBRARY)}
+        confirm_remove(mut app,id)
         return
     }
     if app.m.popup.kind!=0 {
@@ -216,11 +181,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if id==RECYCLE || id==PERMANENT {
-        if app.s.focus==LIBRARY && files_only(app.m.lib) {
-            app.m.modal=id
-            app.m.modal_top=0
-            focus_player(mut app,CANCEL)
-        }
+        begin_remove(mut app,id)
         return
     }
     if id==DIRECTION || (id>=SORT_ID && id<SORT_ID+3) {

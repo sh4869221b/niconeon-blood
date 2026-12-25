@@ -3,6 +3,7 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "bn_remove",
         "bn_past",
         "bn_web_purge",
         "bn_web_callback",

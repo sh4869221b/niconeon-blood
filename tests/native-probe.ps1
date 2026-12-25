@@ -36,6 +36,13 @@ try {
     if ($trace -notmatch 'probe=profile-hardlink-refused' -or [IO.File]::ReadAllText($shared) -cne 'synthetic') {
         throw 'A shared profile file was accepted or modified.'
     }
+    if ($trace -notmatch 'probe=file-only-default-cancel-ok' -or $trace -notmatch 'probe=changed-item-retained' -or
+        $trace -notmatch 'probe=temporary-file-permanent-ok' -or $trace -notmatch 'probe=file-actions-ok') {
+        throw 'NTFS file operation checks did not complete.'
+    }
+    if ($trace -match 'probe=recycle-unavailable-original-intact') {
+        Write-Warning 'Recycle Bin unavailable. The synthetic original survived, positive transfer remains unverified.'
+    }
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
     }

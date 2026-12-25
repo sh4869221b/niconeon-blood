@@ -185,7 +185,7 @@ fn mouse(mut app:App,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     else if msg==0x205 {context_command(mut app,hot,app.s.x,app.s.y)}
     else if msg==0x20a {
         let up=signed_word(w>>16)>0
-        if app.m.modal!=0 {app.m.modal_top=move_by(app.m.modal_top,3,last_top(app.m.lib.count,confirmation_rows(app.s.height)),!up)}
+        if app.m.modal!=0 {app.m.modal_top=move_by(app.m.modal_top,3,last_top(app.m.removal.items.len(),confirmation_rows(app.s.height)),!up)}
         else if app.m.popup.kind!=0 {popup_wheel(mut app.m,popup_capacity(app.s),up)}
         else if inside(area_for(app.s,LIBRARY),app.s.x,app.s.y) {
             app.m.lib.top=move_by(app.m.lib.top,3,last_top(app.m.lib.visible.len(),app.m.lib.page),!up)

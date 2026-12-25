@@ -1,0 +1,206 @@
+namespace player
+
+const REVIEW_FILES:u64=0
+const REMOVE_RUNNING:u64=1
+const REMOVE_DONE:u64=2
+const CASE_OK:u64=1
+const CASE_ERROR:u64=2
+const CASE_CANCEL:u64=3
+const RESULT_ITEM:u64=6000000
+const REMOVE_UNKNOWN:str="結果を確認できません。元の場所を確認してください"
+
+/// Capture exactly the file names and identities visible at confirmation.
+/// The worker is never given a folder operation or the mutable selection.
+@derive(std.Json)
+struct RemovalTarget {
+    dir:str=""
+    folder:Identity=Identity {}
+    name:str=""
+    id:Identity=Identity {}
+    bytes:u64=0
+    modified:u64=0
+    method:u64=0
+}
+struct RemovalCase {
+    target:RemovalTarget
+    state:u64=0
+    detail:str=""
+}
+struct Removal {
+    phase:u64=0
+    items:Vec<RemovalCase>=[]
+    index:u64=0
+    success:u64=0
+    failed:u64=0
+    cancelled:u64=0
+    stop:bool=false
+    player:bool=false
+    job:Job=Job {}
+}
+@derive(std.Json)
+struct RemoveReply {reason:str=REMOVE_UNKNOWN}
+
+fn materialize_remove(lib:Library,method:u64,playing:Identity) -> Removal {
+    let batch=Removal {}
+    if (method!=RECYCLE && method!=PERMANENT) || !files_only(lib) {return batch}
+    for item in lib.rows {
+        if !item.selected {continue}
+        if item.dir {return Removal {}}
+        let target=RemovalTarget {dir:lib.prefs.folder.clone(),folder:lib.dir_id,name:item.name.clone(),
+            id:item.id,bytes:item.bytes,modified:item.modified,method}
+        if same_id(playing,item.id) {batch.player=true}
+        batch.items.push(RemovalCase {target:move target})
+    }
+    move batch
+}
+fn target_entry(item:RemovalTarget) -> Entry {
+    Entry {name:item.name.clone(),id:item.id,modified:item.modified,bytes:item.bytes}
+}
+fn file_ready(item:RemovalTarget) -> bool needs {Win} {
+    if !ntfs_drive(item.dir) || !normal_dir(item.dir,false) || !same_id(item.folder,get_id(item.dir,true)) {return false}
+    let path=join_path(item.dir,item.name)
+    if item.name!=basename(item.name) || !local_absolute(path) || wide(path).len()>260 {return false}
+    let h=Win.create_file(wide(path),0x80,7,0,3,0x00200000,0)
+    if h==BAD_HANDLE {return false}
+    defer {let _=Win.shut(h)}
+    matches_entry(h,path,target_entry(item))
+}
+fn dispatch_remove(item:RemovalTarget) -> str needs {Win,Com,std.Unsafe} {
+    if (item.method!=RECYCLE && item.method!=PERMANENT) || item.name=="" || item.folder.index==0 {return REMOVE_CHANGED}
+    confirmed_remove(item.dir,item.folder,target_entry(item),item.method==PERMANENT)
+}
+@c_fn("bn_remove")
+pub fn remove_worker(p:u64) -> u32 {
+    provide {std.Unsafe} {provide {Win,Com} {
+        let stop=std.ffi.Ptr.from_raw<u64>(p).read()
+        let item=std.json.decode_bytes<RemovalTarget>(input_copy(p)) ?? RemovalTarget {}
+        if Win.co(0,2)<0 {return 1u32}
+        defer {Win.unco()}
+        if item.method==0 || cancelled(stop) {return 1u32}
+        let result=RemoveReply {reason:dispatch_remove(item)}
+        publish_result(p,std.json.encode(result))
+        0u32
+    }}
+}
+fn record_remove(mut batch:Removal,reason:str,stopped:bool) {
+    let i=batch.index
+    if i>=batch.items.len() {return}
+    if stopped {
+        batch.items[i].state=CASE_CANCEL
+        batch.items[i].detail="キャンセル"
+        batch.cancelled+=1
+    } else if reason!="" {
+        batch.items[i].state=CASE_ERROR
+        batch.items[i].detail=reason.clone()
+        batch.failed+=1
+    } else {
+        batch.items[i].state=CASE_OK
+        batch.items[i].detail=if batch.items[i].target.method==RECYCLE {"ごみ箱へ移動しました"} else {"完全に削除しました"}
+        batch.success+=1
+    }
+    batch.index+=1
+}
+fn begin_remove(mut app:App,id:u64) needs {Win} {
+    if app.s.focus!=LIBRARY || app.m.pending!="" || app.m.modal!=0 {return}
+    let batch=materialize_remove(app.m.lib,id,app.m.active_id)
+    if batch.items.len()==0 {return}
+    app.m.removal=move batch
+    app.m.modal=id
+    app.m.modal_top=0
+    focus_player(mut app,CANCEL)
+}
+fn confirm_remove(mut app:App,id:u64) needs {Win} {
+    if app.m.modal!=RECYCLE && app.m.modal!=PERMANENT {return}
+    if app.m.removal.phase==REMOVE_RUNNING {
+        if id==CANCEL {app.m.removal.stop=true;app.s.dirty=true}
+        return
+    }
+    if id==CANCEL {
+        app.m.modal=0
+        app.m.removal=Removal {}
+        focus_player(mut app,LIBRARY)
+    } else if id==ACCEPT && app.m.removal.phase==REVIEW_FILES && app.m.removal.items.len()>0 {
+        app.m.removal.phase=REMOVE_RUNNING
+        app.m.modal_top=0
+        focus_player(mut app,CANCEL)
+    }
+}
+fn finish_removal(mut app:App) needs {Win} {
+    let top=app.m.lib.top
+    let pos=app.m.lib.cursor
+    let dir=app.m.lib.prefs.folder.clone()
+    let filter=app.m.lib.filter.clone()
+    let pending:Map<str,Identity>=Map.new()
+    for row in app.m.removal.items {
+        if row.state!=CASE_OK {pending.insert(row.target.name.clone(),row.target.id)}
+    }
+    read_folder(mut app.m.lib,dir,false)
+    for row in mut app.m.lib.rows {
+        if pending.get_view(row.name) is .Some(id) {
+            if !row.dir && same_id(row.id,id) {row.selected=true}
+        }
+    }
+    app.m.lib.filter=filter
+    rebuild_library(mut app.m.lib,"","")
+    app.m.lib.top=top
+    clamp_top(mut app.m.lib)
+    let n=app.m.lib.visible.len()
+    if n>0 {
+        app.m.lib.cursor=std.num.min(pos,n-1)
+        for i in 0..n {if at(app.m.lib,i).selected {app.m.lib.cursor=i;break}}
+        app.m.lib.anchor=app.m.lib.cursor
+        reveal(mut app.m.lib)
+    }
+    app.m.removal.phase=REMOVE_DONE
+    app.m.modal_top=0
+    focus_player(mut app,CANCEL)
+    mark_dirty(mut app)
+}
+fn service_remove(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.m.modal==0 || app.m.removal.phase!=REMOVE_RUNNING {return}
+    let job=app.m.removal.job
+    if job.thread!=0 {
+        if !ready_job(job) {return}
+        let answer=std.json.decode_bytes<RemoveReply>(collect(job,false)) ?? RemoveReply {}
+        app.m.removal.job=Job {}
+        record_remove(mut app.m.removal,answer.reason,false)
+        app.s.dirty=true
+    }
+    let n=app.m.removal.items.len()
+    if app.m.removal.stop {
+        while app.m.removal.index<n {record_remove(mut app.m.removal,"",true)}
+    }
+    if app.m.removal.index==n {finish_removal(mut app);return}
+    let index=app.m.removal.index
+    let item=app.m.removal.items[index].target.clone()
+    if item.method!=app.m.modal {app.m.removal.stop=true;return}
+    if same_id(item.id,app.m.active_id) {
+        if !file_ready(item) {record_remove(mut app.m.removal,REMOVE_CHANGED,false);return}
+        close_media(mut app)
+        focus_player(mut app,CANCEL)
+    }
+    app.m.removal.job=submit(Callbacks.removal_fn().raw(),std.json.encode(item))
+    if app.m.removal.job.thread==0 {record_remove(mut app.m.removal,"処理を開始できませんでした",false)}
+    app.m.modal_top=std.num.min(index,last_top(n,confirmation_rows(app.s.height)))
+    app.s.dirty=true
+}
+
+test "batch review cannot drift with selection or repeat a completed action" {
+    assert join_path(r"C:\","$$RECYCLE.BIN\\")==r"C:\$RECYCLE.BIN\"
+    let lib=Library {prefs:PanelPrefs {folder:r"D:\動画"}}
+    let id=Identity {index:123}
+    lib.rows.push(Entry {name:"a.mp4",id,selected:true})
+    lib.rows.push(Entry {name:"b.txt",id:Identity {index:456},selected:true})
+    lib.rows.push(Entry {name:"folder",dir:true})
+    rebuild_library(mut lib,"","")
+    let batch=materialize_remove(lib,RECYCLE,id)
+    assert batch.items.len()==2 && batch.player
+    select_all(mut lib)
+    assert materialize_remove(lib,PERMANENT,id).items.len()==0
+    lib.rows.clear()
+    assert batch.items[0].target.name=="a.mp4" && batch.items[0].target.method==RECYCLE
+    record_remove(mut batch,REMOVE_CHANGED,false)
+    record_remove(mut batch,"",true)
+    record_remove(mut batch,"",false)
+    assert batch.failed==1 && batch.cancelled==1 && batch.success==0
+}

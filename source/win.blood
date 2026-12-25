@@ -273,6 +273,7 @@ extern service Com {
     @indirect fn present(fp: u64, p: u64, arg0: u32, arg1: u32) -> i32
 }
 extern service Callbacks {
+    @c_symbol("bn_remove") fn removal_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_past") fn past_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_web_purge") fn web_purge() -> std.ffi.CFn<fn(u64, u64) -> i32>
     @c_symbol("bn_web_callback") fn web_callback() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>

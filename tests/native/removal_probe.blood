@@ -1,0 +1,74 @@
+namespace player
+
+fn pos_of(lib:Library,name:str) -> u64 {
+    for i in 0..lib.visible.len() {if at(lib,i).name==name {return i}}
+    lib.visible.len()
+}
+fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let pos=pos_of(app.m.lib,name)
+    if pos>=app.m.lib.visible.len() || !test_click(mut app,ROW_ID+pos) {return false}
+    if app.m.lib.count!=1 || app.s.focus!=LIBRARY {log("probe=selection-missing");return false}
+    key_main(mut app,46,false,method==PERMANENT,false)
+    if !advance_test(mut app,75) || app.s.focus!=CANCEL || app.m.modal!=method {return false}
+    if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=name {return false}
+    in_window(app.s,ACCEPT) && in_window(app.s,CANCEL)
+}
+fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let start=Win.ticks()
+    while Win.ticks()-start<18000 {
+        if !advance_test(mut app,10) {return false}
+        if app.m.removal.phase==REMOVE_DONE {return app.s.focus==CANCEL && area_for(app.s,ACCEPT).w==0.0}
+    }
+    false
+}
+/// Only runs against CREATE_NEW fixtures inside an exclusively created
+/// child of the new test profile. A folder is never a valid target.
+fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let root=join_path(app.m.profile,"処理専用")
+    if Win.mkdir(wide(root),0)==0 || Win.mkdir(wide(join_path(root,"触れないフォルダー")),0)==0 {return false}
+    let keep=join_path(root,"a.txt")
+    let perm=join_path(root,"b.txt")
+    let bin=join_path(root,"c.txt")
+    for file in [keep.clone(),perm.clone(),bin.clone()] {if !atomic_write(file,"synthetic",false) {return false}}
+    let current=app.m.media.clone()
+    let h=app.s.hwnd
+    if !probe_drop(h,root,false) || !advance_test(mut app,150) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
+    if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
+    key_main(mut app,46,false,true,false)
+    key_main(mut app,65,true,false,false)
+    if app.m.lib.count!=4 || app.m.modal!=0 || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
+    if !review_probe(mut app,"a.txt",RECYCLE) || !test_showpoint(mut app,"delete-review") {return false}
+    if !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}
+    if !review_probe(mut app,"b.txt",PERMANENT) || !test_showpoint(mut app,"permanent-review") {return false}
+    if !test_key(mut app,h,27) || app.m.modal!=0 || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
+    log("probe=file-only-default-cancel-ok")
+    if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file",true) {return false}
+    if !test_click(mut app,ACCEPT) || !removal_idle(mut app) || app.m.removal.failed!=1 || app.m.lib.count!=0 {return false}
+    if open_doc(keep,32).raw!="new file" || !test_key(mut app,h,27) {return false}
+    log("probe=changed-item-retained")
+    let pin=Win.create_file(wide(keep),0x80000000,1,0,3,0x00200000,0)
+    if pin==BAD_HANDLE {return false}
+    if !review_probe(mut app,"a.txt",RECYCLE) || !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+    if Win.shut(pin)==0 || app.m.removal.failed!=1 || app.m.lib.count!=1 || open_doc(keep,32).raw!="new file" {return false}
+    if !test_showpoint(mut app,"held-file-retained") || !test_key(mut app,h,27) {return false}
+    if !review_probe(mut app,"b.txt",PERMANENT) {return false}
+    confirm_remove(mut app,ACCEPT)
+    confirm_remove(mut app,CANCEL)
+    if !removal_idle(mut app) || app.m.removal.cancelled!=1 || open_doc(perm,32).raw!="synthetic" || !test_key(mut app,h,27) {return false}
+    log("probe=held-and-cancelled-retained")
+    if !ntfs_drive(root) {log("probe=ntfs-actions-skipped");return true}
+    if !review_probe(mut app,"b.txt",PERMANENT) || !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+    if app.m.removal.success!=1 || Win.attrs_file(wide(perm))!=BAD_ATTR || Win.last_error()!=2 {log("probe=permanent-failed");return false}
+    log("probe=temporary-file-permanent-ok")
+    if !test_key(mut app,h,27) || !review_probe(mut app,"c.txt",RECYCLE) || !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+    if app.m.removal.success==1 {
+        if Win.attrs_file(wide(bin))!=BAD_ATTR || Win.last_error()!=2 {return false}
+        log("probe=recycle-same-id-ok")
+    } else {
+        if open_doc(bin,32).raw!="synthetic" {log("probe=recycle-result-uncertain");return false}
+        log("probe=recycle-unavailable-original-intact")
+    }
+    if !test_key(mut app,h,27) || app.m.media!=current || !app.p.t.paused || open_doc(keep,32).raw!="new file" {return false}
+    log("probe=file-actions-ok")
+    true
+}

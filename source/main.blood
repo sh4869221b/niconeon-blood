@@ -334,7 +334,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     if f.floating {draw_shade(mut app.s)}
     draw_library(mut app.s,app.m,f.library,app.images)
     if f.floating {draw_drawer_edge(mut app.s,f.library,app.m)}
-    if app.m.modal!=0 { draw_confirmation(mut app.s,app.m) }
+    if app.m.modal!=0 {draw_confirmation(mut app.s,app.m);tooltip(mut app.s,now)}
     else if app.m.popup.kind!=0 { draw_popup(mut app.s,app.m.popup) }
     else if app.s.hot>=THUMB_ID && app.s.hot<LIST_ID {hover_image(app.s,app.m.lib,app.images)}
     else if app.s.hot!=SEEK {tooltip(mut app.s,now)}
@@ -345,6 +345,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
 }
 fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
     cancel_open(mut app)
+    if app.m.removal.job.thread!=0 {let _=collect(app.m.removal.job,false)}
     release_browser(mut app.web)
     for d in mut app.windows {destroy_dialog(mut d)}
     stop_lookup(mut app.flow)
@@ -430,6 +431,7 @@ fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe}
            (app.p.stats.started==0 && now-began>=app.m.timeout*1000+5000) {return 1u8}
     }
     service_open(mut app)
+    service_remove(mut app)
     service_comments(mut app)
     service_account(mut app)
     service_past(mut app)
