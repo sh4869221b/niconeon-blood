@@ -1,7 +1,7 @@
 namespace player
 
 priv fn child_index(app:App,kind:u64) -> u64 {
-    for i in 0..app.windows.len() {if app.windows[i].kind==kind {return i}}
+    for i in 0..app.windows.len() {if window_code(app.windows[i].kind) == kind {return i}}
     app.windows.len()
 }
 priv fn child_hwnd(app:App,kind:u64) -> u64 {

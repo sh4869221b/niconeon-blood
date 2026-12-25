@@ -137,7 +137,7 @@ priv fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     }
     if command==COMMENT_MENU || command==MENU {menu_at(mut app,command,x,y);return}
     run_command(mut app,command)
-    if dialog_request(app.request) {focus_player(mut app,trigger)}
+    if app.request is .Window(_) {focus_player(mut app,trigger)}
 }
 // Both the settings window and player menu can change these preferences.
 // A modal confirmation in the owner must never consume a settings click.
@@ -150,7 +150,7 @@ priv fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std
             if app.m.login_status=="オフライン" {
                 app.m.login_status=login_label(app.m.config,app.web,app.m.login_unknown)
             }
-            if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request=RESTORE_LOGIN}
+            if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request = .Account(.Restore)}
         }
         update_visible(mut app.images,[],app.m.config.offline)
         online_changed(mut app)
@@ -272,7 +272,7 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     } else if id==TOGGLE_COMMENTS || id==OFFLINE || id==DENSITY {toggle_comments_setting(mut app,id)}
     else if id==901 {app.m.notice="";return}
-    else {app.request=id;return}
+    else {app.request = ui_request(id);return}
     mark_dirty(mut app)
 }
 test "bounded adjustments keep unsigned limits" {

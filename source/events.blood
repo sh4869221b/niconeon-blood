@@ -172,7 +172,7 @@ priv fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
             if key==65 && Win.key(17)<0 {let _=Win.send_msg(h,0xb1,0,BAD_HANDLE);continue}
         }
         if h!=0 && h!=app.s.hwnd && h!=app.s.edit && route_dialog(mut app,h,id,key,l) {
-            if app.request==LOGOUT_YES {return}
+            if app.request is .Account(.Logout) {return}
             continue
         }
         let _=Win.translate(msg)

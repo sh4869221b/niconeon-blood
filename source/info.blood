@@ -138,7 +138,7 @@ priv fn draw_shortcuts(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
     }
 }
 priv fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
-    if d.kind==SHORTCUTS {draw_shortcuts(mut d,b);return}
+    if d.kind == .Shortcuts {draw_shortcuts(mut d,b);return}
     if d.notice!=0 {draw_notice(mut d,b);return}
     let w=b.w
     let t=d.s.palette

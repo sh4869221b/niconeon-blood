@@ -46,7 +46,7 @@ priv fn save_account(mut app: App, choice: SessionPreference) -> bool needs { Wi
 }
 priv fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Unsafe} {
     for d in mut app.windows {
-        if d.kind==LOGIN_VIEW && d.s.hwnd==app.web.hwnd {d.close=true}
+        if d.kind == .Login && d.s.hwnd==app.web.hwnd {d.close=true}
     }
     if app.web.phase==WebPhase.History {let _=accept_past_result(mut app.flow,app.m.video_id,app.web.key,"\"network\"")}
     let wrong=app.web.wrong_folder
@@ -126,7 +126,7 @@ priv fn login_window(mut app: App, mode: AccountMode) needs {Win,Callbacks,Com,s
         cancel_past(mut app,true)
         let persisted=save_account(mut app, .PendingClear)
         release_browser(mut app.web)
-        for d in mut app.windows {if d.kind==LOGIN_VIEW {d.close=true}}
+        for d in mut app.windows {if d.kind == .Login {d.close=true}}
         if !persisted {account_status(mut app,"ログアウト予約を記録できません。設定の保存先を確認してください",true);return}
     }
     if external_web_config() {account_status(mut app,WEB_POLICY_ERROR,true);return}
@@ -134,14 +134,14 @@ priv fn login_window(mut app: App, mode: AccountMode) needs {Win,Callbacks,Com,s
     if app.web_entry==0 {account_status(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true);return}
     app.web=Browser {mode,hidden:mode!=AccountMode.Interactive,status:"WebView2 を準備しています…"}
     for d in mut app.windows {
-        if d.kind==LOGIN_VIEW {
+        if d.kind == .Login {
             d.close=false
             app.web.hwnd=d.s.hwnd
             if app.web.hidden {let _=Win.show(d.s.hwnd,0)}
             break
         }
     }
-    if app.web.hwnd==0 {show_dialog(mut app,LOGIN_VIEW)}
+    if app.web.hwnd==0 {show_dialog(mut app, .Show(.Login))}
     if app.web.hwnd==0 || !browser_begin(mut app.web,app.web_entry,app.m.profile) {
         close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true)
         return
@@ -283,8 +283,8 @@ priv fn update_navigation(mut app: App, now: u64) needs { Win, Callbacks, Com, s
     refresh_dialogs(mut app)
 }
 priv fn service_account(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
-    if login_mode(app.request) is .Some(request) {
-        app.request=0
+    if app.request is .Account(request) {
+        app.request = .Idle
         login_window(mut app,request)
     }
     update_login(mut app,Win.ticks())

@@ -39,7 +39,7 @@ priv fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs
     let w=d.s.width-44.0
     let last=if reset!="" {105.0f32} else {0.0f32}
     let field=rect(22.0,y,w-126.0-last,36.0)
-    let min_y=if d.kind==SETTINGS {94.0f32} else {52.0f32}
+    let min_y=if d.kind == .Settings {94.0f32} else {52.0f32}
     if field.y>=min_y && bottom(field)<=d.s.height-58.0 {
         edit_box(mut d.s,EDIT_FIELD,field,d.text,placeholder)
     } else {
@@ -159,7 +159,7 @@ priv fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
     if n==0 && !clearing_account(app.web) {
         app.m.config.restore_login=false
         close_account(mut app,"セッションの自動再開はオフです",false)
-    } else if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request=RESTORE_LOGIN}
+    } else if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request = .Account(.Restore)}
     set_input(mut d,"$n",false)
     say(mut d,if n==0 {"自動取得をオフにしました"} else {"取得目標を $n 件に変更しました"},false)
     mark_dirty(mut app)
@@ -193,7 +193,7 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
     else if id==CANCEL {d.more=false;d.s.focus=LOGOUT}
     else if id==LOGIN || id==CHECK_LOGIN || id==LOGOUT_YES || id==COMMENT_LIST || id==FILTERS {
         d.more=false
-        app.request=id
+        app.request = ui_request(id)
         return
     } else if id==APPLY || id==RESET {
         if d.tab==0 {

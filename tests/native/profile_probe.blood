@@ -62,7 +62,7 @@ priv fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let app=App {}
     if (try setup(mut app, q)) is .Err(_) {log("probe=profile-startup-failed");return false}
     defer {cleanup(mut app)}
-    if app.request!=0 || !app.m.config.restore_login || app.m.config.goal!=0 ||
+    if app.request != .Idle || !app.m.config.restore_login || app.m.config.goal!=0 ||
         !child_shortcut(mut app,188,SETTINGS) || !child_click(mut app,SETTINGS,TAB_ID+3) ||
         !child_click(mut app,SETTINGS,LOGOUT) {log("probe=profile-menu-failed");return false}
     let i=child_index(app,SETTINGS)

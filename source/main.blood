@@ -201,7 +201,7 @@ priv struct App {
     last_picture:u64=0
     start_pending:bool=false
     restart_at:u64=0
-    request:u64=0
+    request: UiRequest = .Idle
 }
 
 priv fn save_state(mut app:App) needs { Win } {
@@ -471,7 +471,7 @@ priv fn setup(mut app: App, q: Launch)
         let path=app.m.lib.prefs.last_path.clone()
         if normal_dir(parent_dir(path),false) && same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,.Resume); app.restart_at=app.m.lib.prefs.last_time }
     }
-    if !q.demo && can_restore(app.m.config) {app.request=RESTORE_LOGIN}
+    if !q.demo && can_restore(app.m.config) {app.request = .Account(.Restore)}
     else if app.m.config.clear_login {app.m.login_status=WEB_PURGE_ERROR}
     else if app.m.config.restore_login {app.m.login_status="ログイン未確認"}
     app.m.last_move=Win.ticks()
@@ -519,7 +519,7 @@ priv fn player_step(mut app: App, began: u64) -> Step
     service_picker(mut app)
     // A confirmation click and WM_CLOSE can arrive in the same pump.
     // Honor the committed cleanup request before destroying its window.
-    if app.m.done && (app.request==LOGOUT_YES || clearing_account(app.web)) {
+    if app.m.done && (app.request is .Account(.Logout) || clearing_account(app.web)) {
         app.m.done=false
         app.close_after_clear=true
     }
