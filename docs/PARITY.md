@@ -33,7 +33,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | フォルダー、親子移動、更新、選択、並べ替え。`folder*.go`、`app_file_panel.go` | `catalog`、`library`、`library_view`。検索、単独・範囲・追加選択、名前・日時・サイズ、開閉と可変幅 | VM、Windows と Wine で検索、ドラッグ、選択、ダブルクリック、狭幅を検査。巨大ディレクトリの応答は環境依存 |
 | 選択・先頭行・列の復元。`app_panel_state.go`、`panel_store_windows.go` | `settings`、`storage`、`library`。単独選択の識別情報、先頭の名前、ソート、比率と表示設定を保存 | Windows で独立プロセスから復元。VM と Wine で差し替えと再読み込みを検査 |
 | 5 列と中央省略。`panel_columns.go`、`panel_display.go` | `catalog`、`paint`。先頭 3 区切りと最後の区切りを使い、タイトル内の全角縦線を保持。7 種の区切り、全角空白、末尾の話数を考慮。名前は変更しない | VM と Wine の実画面。全列非表示や形式不一致は元の名前で表示 |
-| 画像サイズ、拡大。`thumbnail.go`、共有 thumbnail | `image_queue`、`thumbnail`、`library_view`。表示範囲の画像を取得、保存、WIC でデコード。行・文字も 3 段階。非表示やオフラインでは新規取得を抑制 | VM と Windows で合成画像、Wine で拡大と列操作。実サービスの画像取得は未確認 |
+| 画像サイズ、拡大。`thumbnail.go`、共有 thumbnail | `image_queue`、`thumbnail`、`library_view`。表示範囲の画像を取得、保存、WIC でデコード。行・文字も 3 段階。非表示やオフラインでは新規取得を抑制 | VM と Windows で合成画像、Wine で拡大と列操作。Wine の展開版で公開 JPEG 取得・保存を確認 |
 | ごみ箱と永久削除。`app_recycle.go`、`recycle*_windows.go`、`app_file_delete_test.go` | `file_actions`、`removals`、`menus`。別の確認、初期キャンセル、項目単位の再照合、処理中の未着手分の中止、結果一覧。**両方ともファイルのみ** | Windows で使い捨て NTFS ファイルの同一 ID の移動と完全削除。Wine でごみ箱が使えない時に元を保持。フォルダー、リンク、固定 NTFS 以外や確認不能な対象を除外 |
 
 ## コメント・過去分・弾幕
@@ -41,7 +41,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 操作・参照元 | Blood の対応 | 検証・残る確認 |
 | --- | --- | --- |
 | 同名・手動の yt-dlp JSON。`app_local_comments.go`、`local_comments*.go`、共有 bounded | `decode`、`style`、`jobs`、`comment_flow`。UTF-8/BOM、配列、ID 矛盾、破損、サイズと件数。自動でのオンライン代替を抑止 | VM と Windows。破損・空・ID・形式・表示状態を検査 |
-| 公開取得、キャッシュ、オフライン。`comments.go`、`comment_cache.go`、`app_offline_test.go`、共有 comment | `http`、`comments`、`cache`、`identity`、`comment_flow`。WinHTTP で応答の対象・範囲を検査。先に有効な保存分を表示し、失敗時も維持 | VM、Windows の合成コメント、キャッシュ破損・古い更新・競合。実際の公開 API は未確認 |
+| 公開取得、キャッシュ、オフライン。`comments.go`、`comment_cache.go`、`app_offline_test.go`、共有 comment | `http`、`comments`、`cache`、`identity`、`comment_flow`。WinHTTP で応答の対象・範囲を検査。先に有効な保存分を表示し、失敗時も維持 | VM、Windows の合成コメント、キャッシュ破損・古い更新・競合。Wine で公開 API の取得・解析を 1 回確認 |
 | 追加・履歴表示・差分更新。`app_comment_history.go`、`comment_history.go` | `cache`、`identity`、`lists`、`comment_flow`。動画・スレッドと投稿の識別情報で重複を防ぎ、成功時に一覧と密度を更新 | VM、Windows の保存・読み戻し・取り消し。模擬応答で ID 入力、履歴追加・再表示・NG 後の密度、表示中の投稿者変更を検査。サービスとの一連の操作は未確認 |
 | 公式ログイン、再確認、ログアウト。`past_login*.go`、MyGo の WebView2 | `web_host`、`web_callbacks`、`web_session`、`account`。公式ページに限定した専用プロファイル。前回の結果と目標に従って再確認。消去未完了時は再開を抑止 | Windows のローカルページ、環境初期化、配色、消去。実認証・再起動後の再確認・ログアウトは未確認 |
 | 目標件数、取得停止と再開制限。`past_comments.go`、`past_page.js`、`past_pages_test.go` | `official_page`、`web_script`、`past_history`、`past_flow`。目標 0～1,200。1 分以上、最大 3 ページ、各 500 件まで。拒否・集中・重複・不正な範囲・取消で停止 | Node と VM の模擬応答、Windows の保存検査。本人のアカウントでの取得は未確認 |

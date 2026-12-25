@@ -61,6 +61,22 @@ $probeSha = '検査専用EXEの64桁のSHA-256'
 
 [Actions ワークフロー](https://github.com/sh4869221b/niconeon-blood/blob/codex/blood-player/.github/workflows/windows.yml) は PR の head SHA を両方のジョブでチェックアウトし、Linux でのビルドと Windows 試験をつなぎます。中間成果物の保持は 1 日です。検査用 EXE、コンパイラー、SDK、WebView2 ランタイムは配布 ZIP の対象外です。
 
+## 公開コメントを 1 回だけ試す場合
+
+CI はオフラインのままです。端末から公開コメントへの通信を希望する場合だけ、Windows で検査専用の EXE を以下のように起動できます。Go 版の `live_test.go` と同じ公開テスト ID を使用します。動画や音声の取得、ログイン、本文の出力、コメントの保存はありません。専用フォルダーには一時プロファイルの検査用データが残ります。
+
+```powershell
+$trial = Join-Path $env:LOCALAPPDATA ('NiconeonProbe-' + [guid]::NewGuid().ToString('N'))
+$oldCheck = $env:NICONEON_CHECK_PUBLIC
+try {
+    $env:NICONEON_CHECK_PUBLIC = '1'
+    & .\dist\NiconeonProbe.exe --profile-dir "$trial" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "公開コメントを確認できませんでした" }
+} finally {
+    $env:NICONEON_CHECK_PUBLIC = $oldCheck
+}
+```
+
 ## 音声と同期
 
 実際に出力できる端末で [NUCBOX の手順](NUCBOX.md) を使います。実時間検査には 30 fps で音声と映像の長さが揃った、利用可能な素材を使用します。ログは 1 動画ずつ分けます。
