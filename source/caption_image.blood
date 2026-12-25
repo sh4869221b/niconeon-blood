@@ -3,11 +3,11 @@ namespace player
 // Transparent D2D pages are allocated on demand and shared between
 // captions. A page is 4 MiB. Retire excess pages after a burst and cap
 // all backing pixels at 64 MiB. There is no frame readback.
-const PLATES:u64=16
-const PLATE_WIDTH:u32=2048
-const PLATE_HEIGHT:u32=512
+priv const PLATES:u64=16
+priv const PLATE_WIDTH:u32=2048
+priv const PLATE_HEIGHT:u32=512
 @derive(Copy)
-struct Caption {
+priv struct Caption {
     page:u64=PLATES
     x:u32=0
     y:u32=0
@@ -17,31 +17,31 @@ struct Caption {
     top:f32=0.0
 }
 @derive(Copy)
-struct Shelf {
+priv struct Shelf {
     x:u32=0
     y:u32=0
     line:u32=0
     expiry:u64=0
 }
 @derive(Copy)
-struct Plate {
+priv struct Plate {
     rt:u64=0
     ink:u64=0
     bitmap:u64=0
     per_dip:f32=1.0
     shelf:Shelf=Shelf {}
 }
-struct Gallery {
+priv struct Gallery {
     pages:[Plate;16]=[Plate {};16]
     current:u64=0
     made:u64=0
     reused:u64=0
     disabled:bool=false
 }
-fn caption_rect(image:Caption,r:Rect,scale:f32) -> Rect {
+priv fn caption_rect(image:Caption,r:Rect,scale:f32) -> Rect {
     rect(r.x-image.padding,r.y-image.top,image.w.to_f32()/scale,image.h.to_f32()/scale)
 }
-fn caption_size(w:f32,h:f32,scale:f32) -> Caption {
+priv fn caption_size(w:f32,h:f32,scale:f32) -> Caption {
     if scale<0.5 || scale>5.0 || w<=0.0 || h<=0.0 {return Caption {}}
     let padding=boundf(h*0.16,5.0,20.0)
     let width=(w+padding*2.0)*scale
@@ -52,7 +52,7 @@ fn caption_size(w:f32,h:f32,scale:f32) -> Caption {
 /// DWRITE_OVERHANG_METRICS are signed distances outside the *layout
 /// box*. Whitespace inside an edge contributes a negative distance.
 /// Keep the same logical bounds for collision, centering and hit tests.
-fn trim_caption(g:Glyph,f:Caption,scale:f32,over:[f32;4]) -> Caption {
+priv fn trim_caption(g:Glyph,f:Caption,scale:f32,over:[f32;4]) -> Caption {
     if f.w==0 {return f}
     let w=LAYOUT_W+over[2]+over[0]
     let h=LAYOUT_H+over[3]+over[1]
@@ -66,14 +66,14 @@ fn trim_caption(g:Glyph,f:Caption,scale:f32,over:[f32;4]) -> Caption {
     if width>=PLATE_WIDTH.to_f32() || height>=PLATE_HEIGHT.to_f32() {return f}
     Caption {w:width.to_u32()+1,h:height.to_u32()+1,padding:pad+over[0],top:pad+over[1]}
 }
-fn measured_caption(g:Glyph,scale:f32) -> Caption needs {Com,std.Unsafe} {
+priv fn measured_caption(g:Glyph,scale:f32) -> Caption needs {Com,std.Unsafe} {
     let f=caption_size(g.w,g.h,scale)
     if f.w==0 || g.layout==0 {return f}
     let over:[f32;4]=[0.0;4]
     if Com.metrics(slot(g.layout,61),g.layout,mut over)<0 {return f}
     trim_caption(g,f,scale,over)
 }
-fn reserve_caption(mut s:Shelf,mut tile:Caption,expiry:u64) -> bool {
+priv fn reserve_caption(mut s:Shelf,mut tile:Caption,expiry:u64) -> bool {
     if tile.w==0 || tile.w>PLATE_WIDTH || tile.h==0 || tile.h>PLATE_HEIGHT {return false}
     let x=s.x
     let y=s.y
@@ -88,16 +88,16 @@ fn reserve_caption(mut s:Shelf,mut tile:Caption,expiry:u64) -> bool {
     s.expiry=std.num.max(s.expiry,expiry)
     true
 }
-fn reset_gallery(mut g:Gallery) {
+priv fn reset_gallery(mut g:Gallery) {
     g.current=0
     for i in 0..PLATES {g.pages[i].shelf=Shelf {}}
 }
-fn release_plate(page:Plate) needs {Com,std.Unsafe} {
+priv fn release_plate(page:Plate) needs {Com,std.Unsafe} {
     release(page.bitmap)
     release(page.ink)
     release(page.rt)
 }
-fn free_page(g:Gallery,ms:u64) -> u64 {
+priv fn free_page(g:Gallery,ms:u64) -> u64 {
     // Prefer already allocated surfaces, including the last page after
     // a quiet interval. A page cannot be overwritten before its last
     // caption expires, even with a mixture of fixed and moving text.
@@ -109,11 +109,11 @@ fn free_page(g:Gallery,ms:u64) -> u64 {
     }
     unused
 }
-fn release_gallery(mut g:Gallery) needs {Com,std.Unsafe} {
+priv fn release_gallery(mut g:Gallery) needs {Com,std.Unsafe} {
     for page in g.pages {release_plate(page)}
     g=Gallery {}
 }
-fn create_plate(p:Paint,mut page:Plate,scale:f32) -> bool needs {Com,std.Unsafe} {
+priv fn create_plate(p:Paint,mut page:Plate,scale:f32) -> bool needs {Com,std.Unsafe} {
     let out:[u64;1]=[0]
     if Com.compatible(slot(p.rt,12),p.rt,0,[PLATE_WIDTH,PLATE_HEIGHT],[87,1],0,mut out)<0 || out[0]==0 {return false}
     page.rt=out[0]
@@ -131,13 +131,13 @@ fn create_plate(p:Paint,mut page:Plate,scale:f32) -> bool needs {Com,std.Unsafe}
     page.per_dip=dx[0]/96.0
     true
 }
-fn finish_plate(mut g:Gallery,index:u64) needs {Com,std.Unsafe} {
+priv fn finish_plate(mut g:Gallery,index:u64) needs {Com,std.Unsafe} {
     if index<PLATES {
         let rt=g.pages[index].rt
         if Com.end_draw(slot(rt,49),rt,0,0)<0 {g.disabled=true}
     }
 }
-fn prepare_tiles(mut o:Overlay,p:Paint,rows:[Comment],first:u64,ms:u64,scale:f32) needs {Com,std.Unsafe} {
+priv fn prepare_tiles(mut o:Overlay,p:Paint,rows:[Comment],first:u64,ms:u64,scale:f32) needs {Com,std.Unsafe} {
     if o.gallery.disabled {return}
     for i in 4..PLATES {
         let page=o.gallery.pages[i]
@@ -199,7 +199,7 @@ fn prepare_tiles(mut o:Overlay,p:Paint,rows:[Comment],first:u64,ms:u64,scale:f32
         }
     }
 }
-fn draw_tile(p:Paint,page:Plate,tile:Caption,r:Rect,scale:f32) needs {Com,std.Unsafe} {
+priv fn draw_tile(p:Paint,page:Plate,tile:Caption,r:Rect,scale:f32) needs {Com,std.Unsafe} {
     let dest=caption_rect(tile,r,scale)
     let k=page.per_dip
     let src=[tile.x.to_f32()/k,tile.y.to_f32()/k,(tile.x+tile.w).to_f32()/k,(tile.y+tile.h).to_f32()/k]

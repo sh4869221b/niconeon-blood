@@ -4,7 +4,7 @@ namespace player
 /// into a Blood vector lives in the worker block. The window thread alone
 /// uploads pixels, manages D2D objects and publishes the active session.
 @derive(Copy)
-struct OpenPacket {
+priv struct OpenPacket {
     manager:u64=0
     path:u64=0
     stop:u64=0
@@ -18,14 +18,14 @@ struct OpenPacket {
     id:Identity=Identity {}
     fallback_color:VideoColor=VideoColor {}
 }
-struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false }
-fn drop_packet(q:OpenPacket) needs { Win,Com,std.Unsafe } {
+priv struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false }
+priv fn drop_packet(q:OpenPacket) needs { Win,Com,std.Unsafe } {
     release(q.first)
     release(q.reader)
     release(q.audio)
     if q.pin!=0 && q.pin!=BAD_HANDLE { let _=Win.shut(q.pin) }
 }
-fn read_first(mut q:OpenPacket,path:str) -> bool needs { Win,Com,std.Unsafe } {
+priv fn read_first(mut q:OpenPacket,path:str) -> bool needs { Win,Com,std.Unsafe } {
     q.pin=Win.create_file(wide(path),0x80000000,1,0,3,0x00200000,0)
     if q.pin==BAD_HANDLE { return false }
     let info:[u32;13]=[0;13]
@@ -68,7 +68,7 @@ pub fn open_worker(block:u64) -> u32 {
         0u32
     }}
 }
-fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win,Callbacks,std.Unsafe } {
+priv fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win,Callbacks,std.Unsafe } {
     let name=wide(path)
     let offset=std.mem.size_of<OpenPacket>()
     let block=Win.alloc(64,offset+name.len()*2)
@@ -83,7 +83,7 @@ fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win,Call
     if thread==0 { let _=Win.free(block); let _=Win.shut(cancel); return Opening {} }
     Opening {task:Job {thread,cancel,block},generation,gpu:manager!=0}
 }
-fn finish_open(mut pending:Opening) -> OpenPacket needs { Win,std.Unsafe } {
+priv fn finish_open(mut pending:Opening) -> OpenPacket needs { Win,std.Unsafe } {
     let job=pending.task
     if job.thread==0 { return OpenPacket {} }
     let _=Win.signal(job.cancel)
@@ -96,7 +96,7 @@ fn finish_open(mut pending:Opening) -> OpenPacket needs { Win,std.Unsafe } {
     packet
 }
 
-fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
+priv fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
     if p.stats.started!=0 {report(p,"close")}
     close_audio(mut p.a)
     release(p.v.pending)
@@ -106,7 +106,7 @@ fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
     p=Playback {}
     p.stats.trace=env("BLOOD_TRACE")=="1"
 }
-fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
+priv fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
     release_processor(mut g)
     release(g.picture)
     release(g.video)
@@ -115,7 +115,7 @@ fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
     g.raster=Raster {}
     g.shared=false
 }
-fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
+priv fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
     dest.dev=src.dev
     dest.ctx=src.ctx
     dest.rt=src.rt
@@ -127,7 +127,7 @@ fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool)
     if !software_frame(mut v.cpu,dest,sample) {return false}
     dest.shared || standalone_bitmap(mut dest,v.cpu.bgra)
 }
-fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe } {
+priv fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe } {
     release_picture(mut dest)
     dest.video=src.video
     dest.raster=src.raster
@@ -140,7 +140,7 @@ fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe } {
     dest.height=src.height
 }
 
-fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
+priv fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
     if q.first==0 { drop_packet(q); return false }
     defer { release(q.first) }
     let next=Playback {hw:app.s.hwnd,pin:q.pin}
@@ -181,7 +181,7 @@ fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.
     true
 }
 
-fn cancel_open(mut app:App) needs { Win } {
+priv fn cancel_open(mut app:App) needs { Win } {
     app.m.pending_demo=false
     app.restart_at=0
     if app.m.pending!="" {mark_open(mut app.m,OPEN_CANCELLED)}
@@ -189,7 +189,7 @@ fn cancel_open(mut app:App) needs { Win } {
     app.m.pending=""
     if app.opening.task.thread!=0 { let _=Win.signal(app.opening.task.cancel) }
 }
-fn request_media(mut app:App,raw:str,route:u64) needs { Win } {
+priv fn request_media(mut app:App,raw:str,route:u64) needs { Win } {
     cancel_open(mut app)
     app.m.diagnostics=Diagnosis {route,stage:OPEN_WAIT,since:Win.ticks()}
     app.s.dirty=true
@@ -204,14 +204,14 @@ fn request_media(mut app:App,raw:str,route:u64) needs { Win } {
     app.m.problem=false
     app.m.prepared=0
 }
-fn current_generation(active:u64,candidate:u64,pending:str) -> bool {
+priv fn current_generation(active:u64,candidate:u64,pending:str) -> bool {
     active==candidate && pending!=""
 }
-fn open_expired(m:Model,now:u64) -> bool {
+priv fn open_expired(m:Model,now:u64) -> bool {
     m.pending!="" && m.diagnostics.stage==OPEN_WAIT && now>=m.diagnostics.since &&
         now-m.diagnostics.since>=30000
 }
-fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+priv fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     // An MF source reader can still be inside a blocking operation when
     // its cancellation event is set. Allow one retiring reader and one
     // current request. Never start an unbounded worker per item dropped.

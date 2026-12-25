@@ -3,7 +3,7 @@ namespace player
 // Measure only the fixed, pre-existing testdata/sync.mp4 fixture. These tests
 // never submit the PCM to a voice and do not emit any audio files. The source
 // has one short pulse per second with an accent every fourth second.
-fn fixture_period(pcm:[u8],start:u64) -> u64 {
+priv fn fixture_period(pcm:[u8],start:u64) -> u64 {
     // Use an independent, normalized 20 ms autocorrelation window. The first
     // strong positive maximum is the fundamental, not a multiple of a period.
     let best=0u64
@@ -23,7 +23,7 @@ fn fixture_period(pcm:[u8],start:u64) -> u64 {
     }
     best
 }
-fn check_sync_clips(pcm:[u8],speed:u64) -> bool needs {Win} {
+priv fn check_sync_clips(pcm:[u8],speed:u64) -> bool needs {Win} {
     let largest=0u64
     let pitch_error=0u64
     let first=0u64
@@ -66,7 +66,7 @@ fn check_sync_clips(pcm:[u8],speed:u64) -> bool needs {Win} {
     log("probe=sync-pcm-$speed-16-max-delay-${largest/48}-ms-pitch-$pitch_error-bp")
     true
 }
-fn probe_sync_pcm(path:str) -> bool needs {Win,Com,std.Unsafe} {
+priv fn probe_sync_pcm(path:str) -> bool needs {Win,Com,std.Unsafe} {
     let source=FixturePCM {}
     if !fixture_input(path,2,mut source) {log("probe=sync-decode-failed");return false}
     for speed in [100u64,50u64,75u64,115u64,125u64,175u64,200u64] {

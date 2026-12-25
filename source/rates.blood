@@ -1,15 +1,15 @@
 namespace player
 
-fn two(n: u64) -> str {
+priv fn two(n: u64) -> str {
     if n < 10 { return "0$n" }
     "$n"
 }
-fn speed_text(pct: u64) -> str {
+priv fn speed_text(pct: u64) -> str {
     if pct%100 == 0 { return "${pct/100}" }
     if pct%10 == 0 { return "${pct/100}.${pct%100/10}" }
     "${pct/100}.${two(pct%100)}"
 }
-fn rate_percent(text: str) -> u64 {
+priv fn rate_percent(text: str) -> u64 {
     let parts = text.trim().split(".")
     if parts.len() > 2 || parts[0].len() > 1 { return 0 }
     let n: u64 = 0
@@ -23,7 +23,7 @@ fn rate_percent(text: str) -> u64 {
     if n < 50 || n > 200 { return 0 }
     n
 }
-fn nearest_normal(values: [u64]) -> u64 {
+priv fn nearest_normal(values: [u64]) -> u64 {
     let best = values[0]
     for v in values {
         if distance(v,100) < distance(best,100) { best = v }

@@ -1,6 +1,6 @@
 namespace player
 
-struct Entry {
+priv struct Entry {
     name: str
     folded: str = ""
     title: Vec<str> = []
@@ -12,8 +12,8 @@ struct Entry {
     modified: u64 = 0
     selected: bool = false
 }
-struct PriorRow { id:Identity, pos:u64, dir:bool, selected:bool }
-struct Library {
+priv struct PriorRow { id:Identity, pos:u64, dir:bool, selected:bool }
+priv struct Library {
     prefs: PanelPrefs = PanelPrefs {}
     dir_id: Identity = Identity {}
     rows: Vec<Entry> = []
@@ -40,30 +40,30 @@ struct Library {
     error: str = ""
     revision: u64 = 0
 }
-fn at(lib: Library, pos: u64) -> view Entry from { lib } {
+priv fn at(lib: Library, pos: u64) -> view Entry from { lib } {
     lib.rows[lib.visible[pos]]
 }
-fn row_path(lib: Library, pos: u64) -> str {
+priv fn row_path(lib: Library, pos: u64) -> str {
     if pos>=lib.visible.len() { return "" }
     join_path(lib.prefs.folder,at(lib,pos).name)
 }
-fn compare_entry(a: Entry,b: Entry,key: u64,down: bool) -> Ordering {
+priv fn compare_entry(a: Entry,b: Entry,key: u64,down: bool) -> Ordering {
     if a.dir!=b.dir { return if a.dir { .Less } else { .Greater } }
     let order = if key==1 { a.modified.cmp(b.modified) } else if key==2 { a.bytes.cmp(b.bytes) } else { a.folded.cmp(b.folded) }
     order=order.then(a.folded.cmp(b.folded)).then(a.name.cmp(b.name))
     if down { return order.reverse() }
     order
 }
-fn last_top(n: u64, page: u64) -> u64 { if n>page { n-page } else { 0 } }
-fn clamp_top(mut lib: Library) {
+priv fn last_top(n: u64, page: u64) -> u64 { if n>page { n-page } else { 0 } }
+priv fn clamp_top(mut lib: Library) {
     lib.top=std.num.min(lib.top,last_top(lib.visible.len(),lib.page))
 }
-fn reveal(mut lib: Library) {
+priv fn reveal(mut lib: Library) {
     if lib.cursor<lib.top { lib.top=lib.cursor }
     if lib.cursor>=lib.top+lib.page { lib.top=lib.cursor+1-lib.page }
     clamp_top(mut lib)
 }
-fn resize_page(mut lib:Library,new_page:u64) {
+priv fn resize_page(mut lib:Library,new_page:u64) {
     // A selected cursor already in view should stay in view when the
     // thumbnails grow. Scrolling away from it is an independent action.
     let on_screen=lib.cursor>=lib.top && lib.cursor<lib.top+lib.page && lib.cursor<lib.visible.len()
@@ -72,7 +72,7 @@ fn resize_page(mut lib:Library,new_page:u64) {
     if changed && on_screen && lib.count>0 {reveal(mut lib)}
     else {clamp_top(mut lib)}
 }
-fn rebuild_library(mut lib: Library, focus: str, first: str) {
+priv fn rebuild_library(mut lib: Library, focus: str, first: str) {
     let key = lib.prefs.sort
     let down = lib.prefs.descending
     let filter = std.text.ascii_lower_str(trim_field(lib.filter))
@@ -103,7 +103,7 @@ fn rebuild_library(mut lib: Library, focus: str, first: str) {
     clamp_top(mut lib)
     lib.revision+=1
 }
-fn sort_library(mut lib: Library, order: u64, desc: bool) {
+priv fn sort_library(mut lib: Library, order: u64, desc: bool) {
     let focus = if lib.cursor<lib.visible.len() { at(lib,lib.cursor).name.clone() } else { "" }
     let first = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
     let together=lib.cursor>=lib.top && lib.cursor<lib.top+lib.page && lib.count>0
@@ -112,7 +112,7 @@ fn sort_library(mut lib: Library, order: u64, desc: bool) {
     rebuild_library(mut lib,focus,first)
     if together {reveal(mut lib)}
 }
-fn toggle_movies(mut lib:Library) {
+priv fn toggle_movies(mut lib:Library) {
     lib.prefs.videos_only=!lib.prefs.videos_only
     lib.enter_when_ready=false
     let old_top=lib.top
@@ -128,13 +128,13 @@ fn toggle_movies(mut lib:Library) {
     }
     if old_cursor>=old_top && old_cursor<old_top+lib.page {reveal(mut lib)}
 }
-fn read_u32_at(data: [u16], pos: u64) -> u32 {
+priv fn read_u32_at(data: [u16], pos: u64) -> u32 {
     data[pos].to_u32() | (data[pos+1].to_u32()<<16)
 }
 
-fn sort_code(key:u64,descending:bool) -> u64 {key+if descending {3u64} else {0u64}}
+priv fn sort_code(key:u64,descending:bool) -> u64 {key+if descending {3u64} else {0u64}}
 
-fn read_folder(mut lib: Library, path: str, restore: bool) {
+priv fn read_folder(mut lib: Library, path: str, restore: bool) {
     lib.generation+=1
     lib.loading=true
     lib.enter_when_ready=false
@@ -165,7 +165,7 @@ fn read_folder(mut lib: Library, path: str, restore: bool) {
 // Reconnect by both name and identity. A replacement at the old array
 // index must never become a selected deletion target. Prefer surviving
 // selections, then the nearest former neighbor (the next row wins a tie).
-fn remember_rows(lib:Library) -> Map<str,PriorRow> {
+priv fn remember_rows(lib:Library) -> Map<str,PriorRow> {
     let previous:Map<str,PriorRow>=Map.new()
     for i in 0..lib.visible.len() {
         let row=at(lib,i)
@@ -173,7 +173,7 @@ fn remember_rows(lib:Library) -> Map<str,PriorRow> {
     }
     move previous
 }
-fn restore_after_removal(mut lib:Library) {
+priv fn restore_after_removal(mut lib:Library) {
     lib.after_remove=false
     // This is a display decision after the operation. Some providers
     // change the parent's creation stamp on a child rename. Require the
@@ -210,7 +210,7 @@ fn restore_after_removal(mut lib:Library) {
     lib.retained=Map.new()
     lib.retained_dir=Identity {}
 }
-fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
+priv fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
     lib.loaded=true
     lib.loading=false
     lib.error=result.error.clone()
@@ -243,7 +243,7 @@ fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
 }
 // Parse yt-dlp columns and thumbnail IDs on first display, never for
 // 50,000 items merely because the user entered a large directory.
-fn materialize_view(mut lib:Library) {
+priv fn materialize_view(mut lib:Library) {
     let end=std.num.min(lib.visible.len(),lib.top+lib.page)
     for pos in lib.top..end {
         let i=lib.visible[pos]
@@ -256,7 +256,7 @@ fn materialize_view(mut lib:Library) {
     }
 }
 
-fn snapshot_library(mut lib: Library) {
+priv fn snapshot_library(mut lib: Library) {
     if !lib.loaded || lib.error!="" { return }
     lib.prefs.top_id = if lib.top<lib.visible.len() {at(lib,lib.top).id} else {Identity {}}
     lib.prefs.top = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
@@ -273,14 +273,14 @@ fn snapshot_library(mut lib: Library) {
         }
     }
 }
-fn read_saved_library(mut lib: Library, media: str) needs { Win } {
+priv fn read_saved_library(mut lib: Library, media: str) needs { Win } {
     if lib.loaded { return }
     let folder=lib.prefs.folder.clone()
     if folder=="" { folder=if media!="" {parent_dir(media)} else {app_dir()} }
     read_folder(mut lib,folder,true)
 }
 
-fn select_row(mut lib: Library, pos: u64, shift: bool, ctrl: bool, cursor_only: bool) {
+priv fn select_row(mut lib: Library, pos: u64, shift: bool, ctrl: bool, cursor_only: bool) {
     if pos>=lib.visible.len() { return }
     lib.cursor=pos
     if !shift { lib.anchor=pos }
@@ -299,11 +299,11 @@ fn select_row(mut lib: Library, pos: u64, shift: bool, ctrl: bool, cursor_only: 
     }
     reveal(mut lib)
 }
-fn select_all(mut lib: Library) {
+priv fn select_all(mut lib: Library) {
     for i in lib.visible { lib.rows[i].selected=true }
     lib.count=lib.visible.len()
 }
-fn page_move(cursor: u64, first: u64, page: u64, n: u64, key: u64) -> u64 {
+priv fn page_move(cursor: u64, first: u64, page: u64, n: u64, key: u64) -> u64 {
     if n==0 { return 0 }
     let last=std.num.min(first+page-1,n-1)
     match key {
@@ -315,13 +315,13 @@ fn page_move(cursor: u64, first: u64, page: u64, n: u64, key: u64) -> u64 {
         _=>cursor
     }
 }
-fn selected_pos(lib: Library) -> u64 {
+priv fn selected_pos(lib: Library) -> u64 {
     if lib.count==1 {
         for i in 0..lib.visible.len() { if at(lib,i).selected { return i } }
     }
     lib.visible.len()
 }
-fn files_only(lib: Library) -> bool {
+priv fn files_only(lib: Library) -> bool {
     if lib.count==0 { return false }
     let count=0u64
     for index in lib.visible {
@@ -331,7 +331,7 @@ fn files_only(lib: Library) -> bool {
     }
     count==lib.count
 }
-fn size_label(bytes: u64) -> str {
+priv fn size_label(bytes: u64) -> str {
     if bytes<1024 {return "$bytes B"}
     let units=["KB","MB","GB","TB","PB","EB"]
     let unit=1024u64
@@ -344,10 +344,10 @@ fn size_label(bytes: u64) -> str {
     if rest>unit/2 || (rest==unit/2 && tenths%2==1) {tenths+=1}
     "${tenths/10}.${tenths%10} ${units[index]}"
 }
-fn date_label(time: [u16]) -> str {
+priv fn date_label(time: [u16]) -> str {
     "${time[0]}/${two(time[1].to_u64())}/${two(time[3].to_u64())}  ${two(time[4].to_u64())}:${two(time[5].to_u64())}"
 }
-fn date_modified(t: u64) -> str needs { Win } {
+priv fn date_modified(t: u64) -> str needs { Win } {
     let data: [u16;8] = [0;8]
     let local: [u64;1] = [0]
     if Win.local_filetime([t],mut local)==0 || Win.filetime(local,mut data)==0 { return "" }

@@ -1,22 +1,22 @@
 namespace player
 
-const LOGIN_ACCOUNT:str="https://account.nicovideo.jp"
-const LOGIN_HOME:str="https://www.nicovideo.jp/"
-const RUNTIME_KEY:str=r"SOFTWARE\Microsoft\EdgeUpdate\ClientState\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-const VERIFY_FILE:Guid=Guid {a:0x11d0cd4400aac56b,b:0xee95c24fc000c28c}
-const WEB_ENV7:Guid=Guid {a:0x43a43bbd43c22296,b:0xa229ddf60d5c009c}
-const WEB_FOLDER_ERROR:str="専用の保存先を確認できないため、ログインとサイトデータの消去を停止しました"
-const WEB_CORE:Guid=Guid {a:0x49b228be7a626017,b:0x902d52b3a23b65b8}
-const WEB_SETTINGS4:Guid=Guid {a:0x4d534168cb56846c,b:0xf26f79d6b6034fb0}
-const WEB_PROFILE2:Guid=Guid {a:0x43445eaefa740d4b,b:0x97539231be74ada8}
-const WEB_RUNTIME_ERROR:str="WebView2 Runtime をインストールまたは更新してください"
-const WEB_POLICY_ERROR:str="WebView2 の外部設定があるため、ログインを開始できません"
-const WEB_OPEN_ERROR:str="公式ページを開けませんでした。接続または WebView2 を確認してください"
-const WEB_VERIFY_ERROR:str="ログインを確認できませんでした。設定から再確認してください"
-const WEB_PURGE_ERROR:str="保存済みサイトデータを消去できません。もう一度ログアウトしてください"
-const WEB_NEED_LOGIN:str="未ログインです。公式サイトでログインを完了してください"
+priv const LOGIN_ACCOUNT:str="https://account.nicovideo.jp"
+priv const LOGIN_HOME:str="https://www.nicovideo.jp/"
+priv const RUNTIME_KEY:str=r"SOFTWARE\Microsoft\EdgeUpdate\ClientState\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+priv const VERIFY_FILE:Guid=Guid {a:0x11d0cd4400aac56b,b:0xee95c24fc000c28c}
+priv const WEB_ENV7:Guid=Guid {a:0x43a43bbd43c22296,b:0xa229ddf60d5c009c}
+priv const WEB_FOLDER_ERROR:str="専用の保存先を確認できないため、ログインとサイトデータの消去を停止しました"
+priv const WEB_CORE:Guid=Guid {a:0x49b228be7a626017,b:0x902d52b3a23b65b8}
+priv const WEB_SETTINGS4:Guid=Guid {a:0x4d534168cb56846c,b:0xf26f79d6b6034fb0}
+priv const WEB_PROFILE2:Guid=Guid {a:0x43445eaefa740d4b,b:0x97539231be74ada8}
+priv const WEB_RUNTIME_ERROR:str="WebView2 Runtime をインストールまたは更新してください"
+priv const WEB_POLICY_ERROR:str="WebView2 の外部設定があるため、ログインを開始できません"
+priv const WEB_OPEN_ERROR:str="公式ページを開けませんでした。接続または WebView2 を確認してください"
+priv const WEB_VERIFY_ERROR:str="ログインを確認できませんでした。設定から再確認してください"
+priv const WEB_PURGE_ERROR:str="保存済みサイトデータを消去できません。もう一度ログアウトしてください"
+priv const WEB_NEED_LOGIN:str="未ログインです。公式サイトでログインを完了してください"
 
-fn official_host(url:str) -> u64 {
+priv fn official_host(url:str) -> u64 {
     if url.len()>8192 {return 0}
     for c in url.chars() {if c<=32 || c==92 || c==127 {return 0}}
     if url==LOGIN_ACCOUNT || url.starts_with("$LOGIN_ACCOUNT/") ||
@@ -24,7 +24,7 @@ fn official_host(url:str) -> u64 {
     if url=="https://www.nicovideo.jp" || url==LOGIN_HOME || url.starts_with("$LOGIN_HOME?") || url.starts_with("$LOGIN_HOME#") {return 2}
     0
 }
-fn external_web_config() -> bool needs {Win} {
+priv fn external_web_config() -> bool needs {Win} {
     for name in ["WEBVIEW2_USER_DATA_FOLDER","WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
         "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS","WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER"] {
         let probe:[u16;1]=[0]
@@ -32,7 +32,7 @@ fn external_web_config() -> bool needs {Win} {
     }
     false
 }
-fn read_runtime(machine:bool) -> str needs {Win} {
+priv fn read_runtime(machine:bool) -> str needs {Win} {
     let key=if machine {-2147483646i64} else {-2147483647i64}
     let path=Vec.filled<u16>(32768,0)
     let size:[u32;1]=[65536]
@@ -46,7 +46,7 @@ fn read_runtime(machine:bool) -> str needs {Win} {
     for v in parts {if !digits(v) || v.len()>10 {return ""}}
     version
 }
-fn trusted_component(path:str) -> bool needs {Win,std.Unsafe} {
+priv fn trusted_component(path:str) -> bool needs {Win,std.Unsafe} {
     let name=wide(path)
     let h=Win.create_file(name,0x80000000,1,0,3,0x00200000,0)
     if h==BAD_HANDLE {return false}
@@ -65,7 +65,7 @@ fn trusted_component(path:str) -> bool needs {Win,std.Unsafe} {
     let trust:[u64;11]=[88,0,0,2,1,data,0,0,0,0x1000,0]
     Win.trust(BAD_HANDLE,VERIFY_FILE,mut trust)==0
 }
-fn client_procedure(dir:str) -> u64 needs {Win,std.Unsafe} {
+priv fn client_procedure(dir:str) -> u64 needs {Win,std.Unsafe} {
     if dir=="" {return 0}
     let exe=join_path(dir,"msedgewebview2.exe")
     let path=if TARGET_ARM64 {r"EBWebView\arm64\EmbeddedBrowserWebView.dll"} else {r"EBWebView\x64\EmbeddedBrowserWebView.dll"}
@@ -81,22 +81,22 @@ fn client_procedure(dir:str) -> u64 needs {Win,std.Unsafe} {
 }
 /// Use the installed Evergreen client following the MyGo Windows adapter.
 /// No WebView2 binaries are copied or looked up in the current directory.
-fn runtime_procedure() -> u64 needs {Win,std.Unsafe} {
+priv fn runtime_procedure() -> u64 needs {Win,std.Unsafe} {
     let installed=client_procedure(read_runtime(true))
     if installed!=0 {return installed}
     client_procedure(read_runtime(false))
 }
-fn web_interface(p:u64,id:Guid) -> u64 needs {Com,std.Unsafe} {
+priv fn web_interface(p:u64,id:Guid) -> u64 needs {Com,std.Unsafe} {
     let out:[u64;1]=[0]
     if p==0 || Com.query(slot(p,0),p,id,mut out)<0 {return 0}
     out[0]
 }
-fn web_output(p:u64,index:u64) -> u64 needs {Com,std.Unsafe} {
+priv fn web_output(p:u64,index:u64) -> u64 needs {Com,std.Unsafe} {
     let out:[u64;1]=[0]
     if p==0 || Com.out(slot(p,index),p,mut out)<0 {return 0}
     out[0]
 }
-fn web_source(p:u64,index:u64) -> u64 needs {Win,Com,std.Unsafe} {
+priv fn web_source(p:u64,index:u64) -> u64 needs {Win,Com,std.Unsafe} {
     let text=web_output(p,index)
     if text==0 {return 0}
     defer {Win.free_wave(text)}

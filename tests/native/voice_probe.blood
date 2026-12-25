@@ -2,7 +2,7 @@ namespace player
 
 /// Use the included synchronization clip, at zero output gain. The
 /// packaged player has no test mode and no failure injection.
-fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
+priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     let p=Playback {}
     p.a.muted=true
     defer {close_audio(mut p.a)}
@@ -62,7 +62,7 @@ fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     log("probe=voice-switch-and-rollback-ok")
     true
 }
-fn wait_for_voice(mut p:Playback) -> bool needs {Win,Com,std.Unsafe} {
+priv fn wait_for_voice(mut p:Playback) -> bool needs {Win,Com,std.Unsafe} {
     let start=Win.ticks()
     let pos=p.t.media
     while Win.ticks()-start<3000 {

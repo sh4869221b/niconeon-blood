@@ -1,14 +1,14 @@
 namespace player
 
 // IMFAttributes on the decoded NV12 output and original media type.
-const MF_MT_PAN_SCAN_ENABLED:Guid=Guid {a:0x40b28b134b7f6bc3,b:0x4e20b830f6ab93a9}
-const MF_MT_PAN_SCAN_APERTURE:Guid=Guid {a:0x48fb918779614dde,b:0x49e69d68524dc7b8}
-const MF_MT_MINIMUM_DISPLAY_APERTURE:Guid=Guid {a:0x48c618fed7388766,b:0xc4c8674889ee77a1}
-const MF_MT_GEOMETRIC_APERTURE:Guid=Guid {a:0x400d7e5f66758743,b:0x9656c89685aa0a98}
-const MF_MT_PIXEL_ASPECT_RATIO:Guid=Guid {a:0x40278d0ac6376a1e,b:0xb69bd30a9a6d45be}
+priv const MF_MT_PAN_SCAN_ENABLED:Guid=Guid {a:0x40b28b134b7f6bc3,b:0x4e20b830f6ab93a9}
+priv const MF_MT_PAN_SCAN_APERTURE:Guid=Guid {a:0x48fb918779614dde,b:0x49e69d68524dc7b8}
+priv const MF_MT_MINIMUM_DISPLAY_APERTURE:Guid=Guid {a:0x48c618fed7388766,b:0xc4c8674889ee77a1}
+priv const MF_MT_GEOMETRIC_APERTURE:Guid=Guid {a:0x400d7e5f66758743,b:0x9656c89685aa0a98}
+priv const MF_MT_PIXEL_ASPECT_RATIO:Guid=Guid {a:0x40278d0ac6376a1e,b:0xb69bd30a9a6d45be}
 
 @derive(Copy)
-struct VideoArea {
+priv struct VideoArea {
     x:u32=0
     y:u32=0
     w:u32=0
@@ -18,7 +18,7 @@ struct VideoArea {
 }
 // MFOffset stores the fractional word first and a signed integer word
 // second. Keep all indexing inside the allocated (uncropped) NV12 planes.
-fn parse_aperture(words:[u32],width:u32,height:u32) -> VideoArea {
+priv fn parse_aperture(words:[u32],width:u32,height:u32) -> VideoArea {
     if words.len()!=4 || words[0]>=0x80000000 || words[1]>=0x80000000 ||
        words[2]==0 || words[3]==0 || words[2]>width || words[3]>height {return VideoArea {}}
     let x=(words[0]+32768)>>16
@@ -26,7 +26,7 @@ fn parse_aperture(words:[u32],width:u32,height:u32) -> VideoArea {
     if x>width-words[2] || y>height-words[3] {return VideoArea {}}
     VideoArea {x,y,w:words[2],h:words[3]}
 }
-fn mf_aperture(t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
+priv fn mf_aperture(t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
     let pan:[u32;1]=[0]
     let enabled=Com.get_u32(slot(t,7),t,MF_MT_PAN_SCAN_ENABLED,mut pan)>=0 && pan[0]!=0
     for kind in [MF_MT_PAN_SCAN_APERTURE,MF_MT_MINIMUM_DISPLAY_APERTURE,MF_MT_GEOMETRIC_APERTURE] {
@@ -40,7 +40,7 @@ fn mf_aperture(t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
     }
     VideoArea {}
 }
-fn choose_aperture(area:VideoArea,width:u32,height:u32,original:u64,ratio:u64) -> VideoArea {
+priv fn choose_aperture(area:VideoArea,width:u32,height:u32,original:u64,ratio:u64) -> VideoArea {
     let view=area
     if view.w==0 {
         let w=(original>>32).to_u32()
@@ -60,7 +60,7 @@ fn choose_aperture(area:VideoArea,width:u32,height:u32,original:u64,ratio:u64) -
     }
     view
 }
-fn display_area(reader:u64,t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
+priv fn display_area(reader:u64,t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
     let area=mf_aperture(t,width,height)
     let ratio:[u64;1]=[0]
     let native:[u64;1]=[0]
@@ -75,7 +75,7 @@ fn display_area(reader:u64,t:u64,width:u32,height:u32) -> VideoArea needs {Com,s
     }
     choose_aperture(area,width,height,original[0],ratio[0])
 }
-fn fit_video(view:Rect,a:VideoArea) -> Rect {
+priv fn fit_video(view:Rect,a:VideoArea) -> Rect {
     fit_aspect(view,a.w.to_f32()*(a.pixel_x.to_f32()/a.pixel_y.to_f32()),a.h.to_f32())
 }
 
@@ -108,8 +108,8 @@ test "use native dimensions only for plausible macroblock padding and honor non-
 // only stores source pixels. Avoid both fixed 720p scaling and unnecessary
 // enlargement before the final Direct2D interpolation.
 @derive(Copy)
-struct Raster {w:u32=0,h:u32=0}
-fn output_raster(view:VideoArea,cpu:bool) -> Raster {
+priv struct Raster {w:u32=0,h:u32=0}
+priv fn output_raster(view:VideoArea,cpu:bool) -> Raster {
     if view.w==0 || view.h==0 {return Raster {}}
     let wide=view.w>=view.h
     let major=if cpu {1920u64} else {4096u64}

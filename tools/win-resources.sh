@@ -5,9 +5,9 @@ set -euo pipefail
 assets="$(cd "$(dirname "$0")"/../resources && pwd)"
 artifact="$2"
 [[ "$artifact" =~ ^[a-zA-Z0-9]+\.exe$ ]]
-version=$(sed -n 's/^const PROJECT_VERSION:str="\([^"]*\)"$/\1/p' "$1")
-commit=$(sed -n 's/^const COMMIT_ID:str="\([^"]*\)"$/\1/p' "$1")
-arch=$(sed -n 's/^const ARCH_LABEL:str="\([^"]*\)"$/\1/p' "$1")
+version=$(sed -n 's/^priv const PROJECT_VERSION:str="\([^"]*\)"$/\1/p' "$1")
+commit=$(sed -n 's/^priv const COMMIT_ID:str="\([^"]*\)"$/\1/p' "$1")
+arch=$(sed -n 's/^priv const ARCH_LABEL:str="\([^"]*\)"$/\1/p' "$1")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
 [[ "$commit" =~ ^([[:xdigit:]]{40}|development)$ ]]
 [[ "$arch" == x64 || "$arch" == ARM64 ]]

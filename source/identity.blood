@@ -1,10 +1,10 @@
 namespace player
 
-struct Signing {
+priv struct Signing {
     provider:u64=0
     key:Vec<u8>=[]
 }
-fn profile_key(profile:str) -> Vec<u8> needs {Win} {
+priv fn profile_key(profile:str) -> Vec<u8> needs {Win} {
     let path=join_path(profile,"poster.key")
     let file=read_bytes(path,32,true)
     if file.exists {
@@ -21,7 +21,7 @@ fn profile_key(profile:str) -> Vec<u8> needs {Win} {
     if ready.valid && ready.data.len()==32 {return ready.data.clone()}
     []
 }
-fn signer(profile:str) -> Signing needs {Win} {
+priv fn signer(profile:str) -> Signing needs {Win} {
     let key=profile_key(profile)
     if key.len()!=32 {return Signing {}}
     let nonzero=false
@@ -31,30 +31,30 @@ fn signer(profile:str) -> Signing needs {Win} {
     if Win.hash_open(mut out,wide("SHA256"),0,8)!=0 {return Signing {}}
     Signing {provider:out[0],key:move key}
 }
-fn close_signer(mut s:Signing) needs {Win} {
+priv fn close_signer(mut s:Signing) needs {Win} {
     if s.provider!=0 {let _=Win.hash_close(s.provider,0)}
     for c in mut s.key {c=0}
     s=Signing {}
 }
-fn mac(s:Signing,domain:str,content:str) -> str needs {Win} {
+priv fn mac(s:Signing,domain:str,content:str) -> str needs {Win} {
     if s.provider==0 || s.key.len()!=32 {return ""}
     let data="$domain\0$content"
     let output:[u8;32]=[0;32]
     if Win.hash(s.provider,s.key,32,data,data.len().to_u32(),mut output,32)!=0 {return ""}
     std.enc.hex_32(output)
 }
-fn hash_string(value:str) -> bool {value.len()==64 && std.enc.is_lower_hex(value)}
-fn token_valid(value:str) -> bool {
+priv fn hash_string(value:str) -> bool {value.len()==64 && std.enc.is_lower_hex(value)}
+priv fn token_valid(value:str) -> bool {
     value.len()==65 && (value.byte(0)==117 || value.byte(0)==118) && hash_string(value[1..65])
 }
-fn authenticated(s:Signing,domain:str,content:str,tag:str) -> bool needs {Win} {
+priv fn authenticated(s:Signing,domain:str,content:str,tag:str) -> bool needs {Win} {
     if !hash_string(tag) {return false}
     let digest=mac(s,domain,content)
     hash_string(digest) && std.crypto.ct_eq(digest,tag)
 }
 
 @derive(std.Json)
-struct CommentData {
+priv struct CommentData {
     rows:Vec<Comment>=[]
     error:str=""
     warning:str=""
@@ -65,7 +65,7 @@ struct CommentData {
     saved:bool=false
     added:u64=0
 }
-fn bind_batch(mut batch:Batch,s:Signing,local:bool) -> CommentData needs {Win} {
+priv fn bind_batch(mut batch:Batch,s:Signing,local:bool) -> CommentData needs {Win} {
     if batch.error!="" {return CommentData {error:batch.error.clone()}}
     let result=CommentData {ok:true,complete:batch.complete,matched:batch.video!=""}
     let signed=s.provider!=0
@@ -92,19 +92,19 @@ fn bind_batch(mut batch:Batch,s:Signing,local:bool) -> CommentData needs {Win} {
     sort_rows(mut result.rows)
     result
 }
-fn history_valid(rows:[Comment]) -> bool {
+priv fn history_valid(rows:[Comment]) -> bool {
     if rows.len()==0 || rows.len()>MAX_ROWS {return false}
     for row in rows {
         if !hash_string(row.origin) || row.posted==0 || row.posted>9223372036 {return false}
     }
     true
 }
-fn seconds_date(sec:u64) -> str {
+priv fn seconds_date(sec:u64) -> str {
     if sec==0 || sec>9223372036 {return ""}
     let t=std.time.Timestamp {ns:(sec*1000000000).to_i64()}
     std.time.format_datetime_utc(std.time.utc(t))[0..10].clone()
 }
-fn history_dates(rows:[Comment]) -> str {
+priv fn history_dates(rows:[Comment]) -> str {
     if rows.len()==0 {return ""}
     let first=rows[0].posted
     let last=first
@@ -112,7 +112,7 @@ fn history_dates(rows:[Comment]) -> str {
     if first==0 {return ""}
     "${seconds_date(first)} ～ ${seconds_date(last)} UTC"
 }
-fn merge_history(old:[Comment],incoming:[Comment]) -> CommentData {
+priv fn merge_history(old:[Comment],incoming:[Comment]) -> CommentData {
     if (old.len()!=0 && !history_valid(old)) || !history_valid(incoming) {
         return CommentData {error:"投稿IDと投稿日時を確認できないため履歴を更新しませんでした"}
     }

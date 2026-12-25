@@ -1,7 +1,7 @@
 namespace player
 
 @derive(Copy)
-struct Placement {
+priv struct Placement {
     ready:bool=false
     skipped:bool=false
     rect:Extent=Extent {}
@@ -9,8 +9,8 @@ struct Placement {
     glyph:Glyph=Glyph {}
 }
 @derive(Copy)
-struct Visible { area:Rect,row:u64 }
-struct Overlay {
+priv struct Visible { area:Rect,row:u64 }
+priv struct Overlay {
     track:Track=Track {}
     plan:Vec<Placement>=[]
     live:Vec<u64>=[]
@@ -43,24 +43,24 @@ struct Overlay {
     dense:Coverage=Coverage {}
     dense_gap:Coverage=Coverage {}
 }
-fn overlay_window(view:Rect,picture:Rect) -> Rect {
+priv fn overlay_window(view:Rect,picture:Rect) -> Rect {
     let w=minf(view.w,maxf(picture.w,picture.h*16.0/9.0))
     rect(cx(picture)-w*0.5,picture.y,w,picture.h)
 }
 /// Keep the same placement while the fullscreen chrome fades away or
 /// reappears. Preserve the full video and the original font scaling. A
 /// letterbox that already clears the controls costs no additional space.
-fn comment_window(f:Frame,picture:Rect) -> Rect {
+priv fn comment_window(f:Frame,picture:Rect) -> Rect {
     let plane=overlay_window(f.viewport,picture)
     let top=maxf(plane.y,bottom(f.header))
     let end=minf(bottom(plane),f.footer.y-42.0)
     rect(plane.x,top,plane.w,maxf(0.0,end-top))
 }
-fn clear_omitted(mut o:Overlay) {
+priv fn clear_omitted(mut o:Overlay) {
     for i in o.omitted {o.plan[i]=Placement {}}
     o.omitted.clear()
 }
-fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
+priv fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
     clear_omitted(mut o)
     for i in o.live {
         release(o.plan[i].glyph.layout)
@@ -72,12 +72,12 @@ fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
     o.next=0
     o.dense_valid=false
 }
-fn clear_overlay(mut o:Overlay) needs {Com,std.Unsafe} {
+priv fn clear_overlay(mut o:Overlay) needs {Com,std.Unsafe} {
     reset_plan(mut o)
     release_gallery(mut o.gallery)
     o=Overlay {}
 }
-fn measure_label(p:Paint,r:Comment,w:f32,h:f32,picture_height:f32,font:u64) -> Glyph needs {Com,std.Unsafe} {
+priv fn measure_label(p:Paint,r:Comment,w:f32,h:f32,picture_height:f32,font:u64) -> Glyph needs {Com,std.Unsafe} {
     let size=maxf(6.0,font.to_f32()*r.size.to_f32()*picture_height/(26.0*360.0))
     let value=formatted(r.body,true)
     let g=glyph(p,value,size,true)
@@ -88,7 +88,7 @@ fn measure_label(p:Paint,r:Comment,w:f32,h:f32,picture_height:f32,font:u64) -> G
     }
     g
 }
-fn trim_live(mut o:Overlay,start:u64) needs {Com,std.Unsafe} {
+priv fn trim_live(mut o:Overlay,start:u64) needs {Com,std.Unsafe} {
     let n=0u64
     for j in 0..o.live.len() {
         let i=o.live[j]
@@ -103,12 +103,12 @@ fn trim_live(mut o:Overlay,start:u64) needs {Com,std.Unsafe} {
     }
     o.live.truncate(n)
 }
-fn dense_position(gap:Coverage,tight:Coverage,height:f32,h:f32,reverse:bool) -> f32 {
+priv fn dense_position(gap:Coverage,tight:Coverage,height:f32,h:f32,reverse:bool) -> f32 {
     let y=coverage_y(gap,h,height,reverse,true)
     if y>=0.0 {return y}
     coverage_y(tight,h,height,reverse,false)
 }
-fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
+priv fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
     let c=o.track.cues[i]
     let reverse=c.mode==2
     if h>=o.height && !o.avoid {return 0.0}
@@ -146,7 +146,7 @@ fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
     }
     choose_y(mut padded,mut hard,h,o.height,reverse,o.avoid)
 }
-fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} {
+priv fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} {
     if o.plan[i].ready {return}
     let c=o.track.cues[i]
     let g=o.plan[i].glyph
@@ -171,7 +171,7 @@ fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} 
     }
     o.live.push(i)
 }
-fn plan_until(mut o:Overlay,p:Paint,rows:[Comment],ms:u64) needs {Com,std.Unsafe} {
+priv fn plan_until(mut o:Overlay,p:Paint,rows:[Comment],ms:u64) needs {Com,std.Unsafe} {
     let cut=restart_point(o.track.cuts,ms)
     let retained:Vec<u64>=[]
     if cut!=o.cut || ms<o.time {
@@ -215,10 +215,10 @@ fn plan_until(mut o:Overlay,p:Paint,rows:[Comment],ms:u64) needs {Com,std.Unsafe
     }
     o.time=ms
 }
-fn comment_color_is_dark(rgb:u32) -> bool {
+priv fn comment_color_is_dark(rgb:u32) -> bool {
     ((rgb>>16)*299+((rgb>>8)&255)*587+(rgb&255)*114)<59000
 }
-fn paint_label(p:Paint,layout:u64,at:Rect,rgb:u32,dense:bool) needs {Com,std.Unsafe} {
+priv fn paint_label(p:Paint,layout:u64,at:Rect,rgb:u32,dense:bool) needs {Com,std.Unsafe} {
     let stroke=boundf(at.h*0.035,0.8,2.4)
     let edge=if comment_color_is_dark(rgb) {0xffffffu32} else {0x01040au32}
     let x=at.x
@@ -234,15 +234,15 @@ fn paint_label(p:Paint,layout:u64,at:Rect,rgb:u32,dense:bool) needs {Com,std.Uns
     set_ink(p,rgb,1.0)
     paint_layout(draw,p.rt,x,y,layout,p.ink,1)
 }
-fn overlay_period(fps:u64) -> u64 {
+priv fn overlay_period(fps:u64) -> u64 {
     if fps==0 {0u64} else if fps==30 {33333333u64} else if fps==120 {8333333u64} else {16666667u64}
 }
-fn next_sample(due:u64,now:u64,period:u64) -> u64 {
+priv fn next_sample(due:u64,now:u64,period:u64) -> u64 {
     if period==0 {return 0}
     if due==0 || due>now {return now+period}
     due+((now-due)/period+1)*period
 }
-fn advance_overlay(mut o:Overlay,media:u64,ns:u64,fps:u64,force:bool) {
+priv fn advance_overlay(mut o:Overlay,media:u64,ns:u64,fps:u64,force:bool) {
     o.clock=media/10000
     if force || o.fps!=fps || ns>=o.due || o.clock<o.sample {
         o.fps=fps
@@ -253,7 +253,7 @@ fn advance_overlay(mut o:Overlay,media:u64,ns:u64,fps:u64,force:bool) {
     }
     o.age_us=(ns-o.sampled_at)/1000
 }
-fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32,media:u64,force:bool,ns:u64,scale:f32) needs {Com,std.Unsafe} {
+priv fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32,media:u64,force:bool,ns:u64,scale:f32) needs {Com,std.Unsafe} {
     if !model.config.comments || model.rows.len()==0 || area.h<5.0 || area.w<5.0 {
         if o.track.cues.len()!=0 {clear_overlay(mut o)}
         return
@@ -306,7 +306,7 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32
     }
     unclip(p)
 }
-fn comment_at(o:Overlay,x:f32,y:f32) -> u64 {
+priv fn comment_at(o:Overlay,x:f32,y:f32) -> u64 {
     let i=o.active.len()
     while i>0 {
         i-=1

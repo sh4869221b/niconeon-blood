@@ -1,13 +1,13 @@
 namespace player
 
-fn pair(low: u32, high: u32) -> u64 { low.to_u64() | (high.to_u64() << 32) }
-fn point(x: f32, y: f32) -> u64 { pair(x.to_bits(),y.to_bits()) }
-fn failed(code: i32, step: str) -> bool needs { Win } {
+priv fn pair(low: u32, high: u32) -> u64 { low.to_u64() | (high.to_u64() << 32) }
+priv fn point(x: f32, y: f32) -> u64 { pair(x.to_bits(),y.to_bits()) }
+priv fn failed(code: i32, step: str) -> bool needs { Win } {
     if code < 0 { log("error=$step hr=$code"); return true }
     false
 }
 
-struct Graphics {
+priv struct Graphics {
     dev: u64 = 0
     ctx: u64 = 0
     swap: u64 = 0
@@ -35,7 +35,7 @@ struct Graphics {
     height: u32 = 0
 }
 
-fn release_processor(mut g: Graphics) needs { Com, std.Unsafe } {
+priv fn release_processor(mut g: Graphics) needs { Com, std.Unsafe } {
     release(g.output)
     release(g.processor)
     release(g.enumerator)
@@ -43,7 +43,7 @@ fn release_processor(mut g: Graphics) needs { Com, std.Unsafe } {
     g.processor = 0
     g.enumerator = 0
 }
-fn release_graphics(mut g: Graphics) needs { Com, std.Unsafe } {
+priv fn release_graphics(mut g: Graphics) needs { Com, std.Unsafe } {
     release_processor(mut g)
     release(g.manager)
     release(g.vc)
@@ -63,7 +63,7 @@ fn release_graphics(mut g: Graphics) needs { Com, std.Unsafe } {
     g = Graphics {}
 }
 
-fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
+priv fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
     // DXGI_SWAP_CHAIN_DESC, BGRA8_UNORM, two buffers, FLIP_SEQUENTIAL.
     let desc: [u64;9] = [pair(1280,720),0,87,pair(0,1),pair(0,32),2,hwnd,pair(1,3),0]
     let swap: [u64;1] = [0]
@@ -106,7 +106,7 @@ fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
     true
 }
 
-fn allocate_picture(mut g:Graphics,size:Raster) -> bool needs {Win,Com,std.Unsafe} {
+priv fn allocate_picture(mut g:Graphics,size:Raster) -> bool needs {Win,Com,std.Unsafe} {
     if size.w==0 || size.h==0 {return false}
     if g.video!=0 && g.raster.w==size.w && g.raster.h==size.h {return true}
     let td:[u32;11]=[size.w,size.h,1,1,87,1,0,0,40,0,0]
@@ -119,7 +119,7 @@ fn allocate_picture(mut g:Graphics,size:Raster) -> bool needs {Win,Com,std.Unsaf
     true
 }
 
-fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool needs { Win, Com, std.Unsafe } {
+priv fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool needs { Win, Com, std.Unsafe } {
     if width == 0 || height == 0 { return false }
     let source:[u32;4]=[area.x,area.y,area.x+area.w,area.y+area.h]
     if g.processor!=0 && g.width==width && g.height==height {
@@ -145,7 +145,7 @@ fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool n
     true
 }
 
-fn upload(g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn upload(g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
     let p: [u64;1] = [0]
     if Com.out_index(slot(sample,40),sample,0,mut p) < 0 { return false }
     let buffer = p[0]
@@ -165,7 +165,7 @@ fn upload(g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
     !failed(Com.blit(slot(g.vc,53),g.vc,g.processor,g.output,0,1,stream),"NV12-blit")
 }
 
-fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
+priv fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
     let result: [u64;1] = [0]
     if Com.fonts(slot(dw,3),dw,mut result,0) < 0 { return "Meiryo" }
     let fonts = result[0]
@@ -178,9 +178,9 @@ fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
     "Meiryo"
 }
 
-const BITMAP_PROPS: [u32;4] = [87,3,0x42c00000,0x42c00000]
+priv const BITMAP_PROPS: [u32;4] = [87,3,0x42c00000,0x42c00000]
 
-fn share_picture(mut g: Graphics) -> bool needs { Com,std.Unsafe } {
+priv fn share_picture(mut g: Graphics) -> bool needs { Com,std.Unsafe } {
     g.shared=false
     let surface=query(g.video,IID_IDXGISurface)
     if surface==0 { return false }
@@ -192,7 +192,7 @@ fn share_picture(mut g: Graphics) -> bool needs { Com,std.Unsafe } {
     true
 }
 
-fn standalone_bitmap(mut g: Graphics, bgra: [u32]) -> bool needs { Com,std.Unsafe } {
+priv fn standalone_bitmap(mut g: Graphics, bgra: [u32]) -> bool needs { Com,std.Unsafe } {
     let size=g.raster
     if size.w==0 || size.h==0 || bgra.len()!=size.w.to_u64()*size.h.to_u64() {return false}
     if g.picture==0 {
@@ -204,7 +204,7 @@ fn standalone_bitmap(mut g: Graphics, bgra: [u32]) -> bool needs { Com,std.Unsaf
     Com.upload_data(slot(g.picture,10),g.picture,0,bgra,size.w*4)>=0
 }
 
-fn resize_graphics(mut g: Graphics, width: u32, height: u32) -> bool needs { Win,Com,std.Unsafe } {
+priv fn resize_graphics(mut g: Graphics, width: u32, height: u32) -> bool needs { Win,Com,std.Unsafe } {
     if width==0 || height==0 || (width==g.px && height==g.py) { return true }
     g.px=width
     g.py=height
@@ -241,7 +241,7 @@ fn resize_graphics(mut g: Graphics, width: u32, height: u32) -> bool needs { Win
 
 /// Secondary windows own a simple D2D HWND target. They allocate no
 /// player, video decoder, swap chain or audio voice.
-fn dialog_graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win,Com,std.Unsafe } {
+priv fn dialog_graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win,Com,std.Unsafe } {
     g.auxiliary=true
     let p: [u64;1]=[0]
     if Win.d2d(0,IID_ID2D1Factory,0,mut p)<0 { return false }

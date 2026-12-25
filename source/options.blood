@@ -1,14 +1,14 @@
 namespace player
 
-fn option_title(mut s:Screen,y:f32,title:str) needs {Com,std.Unsafe} {
+priv fn option_title(mut s:Screen,y:f32,title:str) needs {Com,std.Unsafe} {
     draw_text(mut s,rect(22.0,y,s.width-44.0,26.0),title,14.0,s.palette.text,0,true)
 }
-fn option_hint(mut s:Screen,y:f32,text:str) needs {Com,std.Unsafe} {
+priv fn option_hint(mut s:Screen,y:f32,text:str) needs {Com,std.Unsafe} {
     let area=rect(22.0,y,s.width-44.0,23.0)
     fit_label(mut s,area,text,12.0,s.palette.muted,false)
     hit(mut s,HINT_ID+s.hits.len(),area,text,false)
 }
-fn choice_bar(mut s:Screen,y:f32,choices:[str],base:u64,chosen:u64) needs {Com,std.Unsafe} {
+priv fn choice_bar(mut s:Screen,y:f32,choices:[str],base:u64,chosen:u64) needs {Com,std.Unsafe} {
     let step=(s.width-40.0)/choices.len().to_f32()
     for i in 0..choices.len() {
         let b=rect(20.0+step*i.to_f32(),y,step-3.0,34.0)
@@ -16,7 +16,7 @@ fn choice_bar(mut s:Screen,y:f32,choices:[str],base:u64,chosen:u64) needs {Com,s
         button(mut s,base+i,b,choices[i],chosen==i)
     }
 }
-fn switch_row(mut s:Screen,id:u64,y:f32,text:str,on:bool,allow:bool) needs {Com,std.Unsafe} {
+priv fn switch_row(mut s:Screen,id:u64,y:f32,text:str,on:bool,allow:bool) needs {Com,std.Unsafe} {
     let r=rect(18.0,y,s.width-36.0,35.0)
     let t=s.palette
     if allow {
@@ -35,7 +35,7 @@ fn switch_row(mut s:Screen,id:u64,y:f32,text:str,on:bool,allow:bool) needs {Com,
     if on && allow {pill(s.paint,track,10.0,track_ink)} else {outline(s.paint,track,10.0,1.5,track_ink)}
     circle(s.paint,x+if on {34.0f32} else {10.0f32},cy,6.4,dot)
 }
-fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs {Win,Com,std.Unsafe} {
+priv fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs {Win,Com,std.Unsafe} {
     let w=d.s.width-44.0
     let last=if reset!="" {105.0f32} else {0.0f32}
     let field=rect(22.0,y,w-126.0-last,36.0)
@@ -50,22 +50,22 @@ fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs {Win
     primary(mut d.s,APPLY,rect(right(field)+8.0,y,118.0,36.0),submit)
     if reset!="" {button(mut d.s,RESET,rect(right(field)+134.0,y,97.0,36.0),reset,false)}
 }
-fn fps_index(fps:u64) -> u64 {match fps {30=>1,60=>2,120=>3,_=>0}}
-fn goal_index(goal:u64) -> u64 {match goal {0=>0,100=>1,300=>2,500=>3,_=>4}}
-fn input_number(raw:str,lo:u64,hi:u64) -> u64 {
+priv fn fps_index(fps:u64) -> u64 {match fps {30=>1,60=>2,120=>3,_=>0}}
+priv fn goal_index(goal:u64) -> u64 {match goal {0=>0,100=>1,300=>2,500=>3,_=>4}}
+priv fn input_number(raw:str,lo:u64,hi:u64) -> u64 {
     let s=raw.trim()
     if !digits(s) {return hi+1}
     let n=std.text.parse_u64(s) ?? hi+1
     if n<lo || n>hi {return hi+1}
     n
 }
-fn options_height(d:Dialog) -> f32 {
+priv fn options_height(d:Dialog) -> f32 {
     if d.tab==1 {return 0.0}
     if d.tab==2 {return 409.0}
     if d.tab==3 {return 419.0}
     427.0
 }
-fn scroll_content(mut d:Dialog,r:Rect,desired:f32) -> f32 needs {Com,std.Unsafe} {
+priv fn scroll_content(mut d:Dialog,r:Rect,desired:f32) -> f32 needs {Com,std.Unsafe} {
     d.scroll_max=maxf(0.0,desired-r.h+8.0).to_u64()
     d.s.scroll=std.num.min(d.s.scroll,d.scroll_max)
     if d.scroll_max!=0 {
@@ -76,7 +76,7 @@ fn scroll_content(mut d:Dialog,r:Rect,desired:f32) -> f32 needs {Com,std.Unsafe}
     }
     r.y-d.s.scroll.to_f32()+12.0
 }
-fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
+priv fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
     let c=app.m.config
     let y=scroll_content(mut d,body,options_height(d))
     let w=body.w
@@ -148,13 +148,13 @@ fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
         } else {button(mut d.s,LOGOUT,rect(22.0,y+328.0,width,36.0),"ニコニコからログアウト",false)}
     }
 }
-fn draw_id(mut d:Dialog,app:App,r:Rect) needs {Win,Com,std.Unsafe} {
+priv fn draw_id(mut d:Dialog,app:App,r:Rect) needs {Win,Com,std.Unsafe} {
     option_title(mut d.s,r.y+20.0,"動画ID")
     edit_line(mut d,r.y+62.0,"例  sm9","このIDを使用","")
     option_hint(mut d.s,r.y+114.0,"sm・so・nm と数字だけを入力してください")
     option_hint(mut d.s,r.y+145.0,if app.m.config.offline {"保存済みのコメントだけを読み込みます"} else {"現在の動画のコメント取得先が切り替わります"})
 }
-fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
+priv fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
     if n!=app.m.config.goal || n==0 {cancel_past(mut app,true)}
     app.m.config.goal=n
     if n==0 && !clearing_account(app.web) {
@@ -165,7 +165,7 @@ fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
     say(mut d,if n==0 {"自動取得をオフにしました"} else {"取得目標を $n 件に変更しました"},false)
     mark_dirty(mut app)
 }
-fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if id>=THEME_ID && id<THEME_ID+3 {
         app.m.config.theme=id-THEME_ID
         update_palettes(mut app)

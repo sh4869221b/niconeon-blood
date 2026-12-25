@@ -1,9 +1,9 @@
 namespace player
 
-fn waiting_for_past(web:Browser) -> bool {
+priv fn waiting_for_past(web:Browser) -> bool {
     web.phase==WEB_ACTIVE || (loading_account(web) && web.mode==RESTORE_LOGIN)
 }
-fn plan_past(mut app:App) {
+priv fn plan_past(mut app:App) {
     let flow=app.flow
     if !flow.auto || !flow.seed || !flow.id_from_file || flow.source!=PUBLIC || flow.blocked ||
        app.m.config.offline || app.m.config.goal==0 || app.m.demo || !valid_id(app.m.video_id) {return}
@@ -16,19 +16,19 @@ fn plan_past(mut app:App) {
 /// The media switch and the WebView result can arrive in the same pump.
 /// A later lookup of the same video may also use the same page boundary.
 /// Accept a result only once and only for the specific page that asked.
-fn accept_past_result(mut flow:CommentFlow,video:str,key:str,raw:str) -> bool {
+priv fn accept_past_result(mut flow:CommentFlow,video:str,key:str,raw:str) -> bool {
     if flow.past.phase!=PAST_WEB || flow.past.id!=video || flow.source!=PUBLIC ||
        key=="" || key!=flow.past.request || raw=="" || flow.page_result!="" {return false}
     flow.past.request=""
     flow.page_result=raw.clone()
     true
 }
-fn discard_past(mut flow:CommentFlow) needs {Win} {
+priv fn discard_past(mut flow:CommentFlow) needs {Win} {
     retire(mut flow.stale,mut flow.past.job)
     flow.past=PastFetch {}
     flow.page_result=""
 }
-fn cancel_past(mut app:App,notify:bool) needs {Win,Com,std.Unsafe} {
+priv fn cancel_past(mut app:App,notify:bool) needs {Win,Com,std.Unsafe} {
     let busy=app.flow.past.phase!=0 || app.web.phase==WEB_HISTORY
     if app.web.phase==WEB_HISTORY {abort_web_job(mut app.web)}
     discard_past(mut app.flow)
@@ -38,7 +38,7 @@ fn cancel_past(mut app:App,notify:bool) needs {Win,Com,std.Unsafe} {
         refresh_dialogs(mut app)
     }
 }
-fn stop_past(mut app:App,message:str,block:bool) needs {Win,Com,std.Unsafe} {
+priv fn stop_past(mut app:App,message:str,block:bool) needs {Win,Com,std.Unsafe} {
     cancel_past(mut app,false)
     app.flow.past_summary=message.clone()
     if block {
@@ -49,7 +49,7 @@ fn stop_past(mut app:App,message:str,block:bool) needs {Win,Com,std.Unsafe} {
     refresh_dialogs(mut app)
     app.s.dirty=true
 }
-fn past_payload(mut app:App,phase:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn past_payload(mut app:App,phase:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let p=app.flow.past
     let need=std.num.min(p.goal-p.cached-p.staged,MAX_ROWS-p.rows.len())
     let query=PastPayload {action:phase,profile:app.m.profile.clone(),video:p.id.clone(),before:p.before,
@@ -59,13 +59,13 @@ fn past_payload(mut app:App,phase:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if app.flow.past.job.thread==0 {stop_past(mut app,"過去分を処理できません。履歴は変更していません",false);return}
     app.flow.past.phase=phase
 }
-fn past_progress(p:PastFetch) -> str {
+priv fn past_progress(p:PastFetch) -> str {
     let count=p.cached+p.staged
     if p.phase==PAST_PUBLISH {return "過去分 $count / ${p.goal} 件   今回保存 ${p.staged} 件"}
     if p.staged==0 {return "過去分 $count / ${p.goal} 件   保存済み ${p.cached} 件"}
     "過去分 $count / ${p.goal} 件   未保存 ${p.staged} 件"
 }
-fn past_success(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+priv fn past_success(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     let p=std.mem.replace(mut app.flow.past,PastFetch {})
     let result=CommentData {ok:true,complete:true,matched:true,rows:p.rows.clone(),added:p.staged,saved:p.staged>0}
     install_rows(mut app,SAVE_HISTORY,mut result)
@@ -74,7 +74,7 @@ fn past_success(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     refresh_badge(mut app)
     refresh_dialogs(mut app)
 }
-fn next_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn next_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let rows=app.flow.past.rows.len()
     let p=PastFetch {phase:app.flow.past.phase,before:app.flow.past.before,goal:app.flow.past.goal,
         page:app.flow.past.page,cached:app.flow.past.cached,staged:app.flow.past.staged,reason:app.flow.past.reason.clone()}
@@ -95,7 +95,7 @@ fn next_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     app.flow.past.phase=PAST_DELAY
     app.flow.past_summary="${past_progress(p)}   ·   ${p.page+1} ページ目の通信待ち（間隔 1 分）"
 }
-fn take_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn take_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let phase=app.flow.past.phase
     if !ready_job(app.flow.past.job) {return}
     let data=collect(app.flow.past.job,false)
@@ -119,14 +119,14 @@ fn take_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     next_past(mut app,now)
     refresh_dialogs(mut app)
 }
-fn start_past_page(mut flow:CommentFlow,key:str) {
+priv fn start_past_page(mut flow:CommentFlow,key:str) {
     flow.page_result=""
     flow.past.request=key.clone()
     flow.past.page+=1
     flow.past.phase=PAST_WEB
     flow.past_summary="${past_progress(flow.past)}   ·   ${flow.past.page} ページ目を取得中…"
 }
-fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     let phase=app.flow.past.phase
     if phase==0 {
         if app.web.phase==WEB_HISTORY {abort_web_job(mut app.web)}

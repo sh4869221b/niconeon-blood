@@ -1,39 +1,39 @@
 namespace player
 
-const HINT_ID:u64=51000
-const TAB_ID:u64=1000
-const THEME_ID:u64=1010
-const FPS_ID:u64=1020
-const GOAL_ID:u64=1030
-const HIDE_START:u64=1040
-const SHOW_END:u64=1041
-const AUTO_FULL:u64=1042
-const EDIT_FIELD:u64=1043
-const APPLY:u64=1044
-const RESET:u64=1045
-const REMOVE:u64=1046
-const ABORT_EDIT:u64=1047
-const CURRENT_ROW:u64=1048
-const DETAILS:u64=1049
-const COPY_INFO:u64=1050
-const RULE_EDIT_ID:u64=1100
-const RULE_DEL_ID:u64=1200
-const LIST_ACTION:u64=20000
-const LIST_AREA:u64=36000
-const LIST_BAR:u64=36001
-const RATE_PICK:u64=37000
-const SET_VOLUME:u64=37100
-const DIALOG_BACK:u64=37101
-const LOGIN_VIEW:u64=37102
-const RESTORE_LOGIN:u64=37103
-const LOGOUT_YES:u64=37104
-const SHOT_RATE: u64=37105
-const CANCEL_PAST:u64=37106
-const DIALOG_CONTENT:u64=37107
-const SELECTED_ROW:u64=37108
-const LOGIN_CONFIRM:u64=37109
+priv const HINT_ID:u64=51000
+priv const TAB_ID:u64=1000
+priv const THEME_ID:u64=1010
+priv const FPS_ID:u64=1020
+priv const GOAL_ID:u64=1030
+priv const HIDE_START:u64=1040
+priv const SHOW_END:u64=1041
+priv const AUTO_FULL:u64=1042
+priv const EDIT_FIELD:u64=1043
+priv const APPLY:u64=1044
+priv const RESET:u64=1045
+priv const REMOVE:u64=1046
+priv const ABORT_EDIT:u64=1047
+priv const CURRENT_ROW:u64=1048
+priv const DETAILS:u64=1049
+priv const COPY_INFO:u64=1050
+priv const RULE_EDIT_ID:u64=1100
+priv const RULE_DEL_ID:u64=1200
+priv const LIST_ACTION:u64=20000
+priv const LIST_AREA:u64=36000
+priv const LIST_BAR:u64=36001
+priv const RATE_PICK:u64=37000
+priv const SET_VOLUME:u64=37100
+priv const DIALOG_BACK:u64=37101
+priv const LOGIN_VIEW:u64=37102
+priv const RESTORE_LOGIN:u64=37103
+priv const LOGOUT_YES:u64=37104
+priv const SHOT_RATE: u64=37105
+priv const CANCEL_PAST:u64=37106
+priv const DIALOG_CONTENT:u64=37107
+priv const SELECTED_ROW:u64=37108
+priv const LOGIN_CONFIRM:u64=37109
 
-struct Dialog {
+priv struct Dialog {
     s:Screen=Screen {}
     g:Graphics=Graphics {}
     kind:u64=0
@@ -59,32 +59,32 @@ struct Dialog {
     prior_focus:u64=0
     origin:f32=0.0
 }
-fn dialog_title(kind:u64) -> str {
+priv fn dialog_title(kind:u64) -> str {
     match kind {
         SETTINGS=>"設定",SHORTCUTS=>"ショートカットキー",ABOUT=>"バージョン情報",
         FILTERS=>"本文フィルター",CHANGE_ID=>"動画IDを指定",
         COMMENT_LIST=>"コメント一覧・NGユーザー",LOGIN_VIEW=>"ニコニコ公式ログイン",_=>"Niconeon"
     }
 }
-fn say(mut d:Dialog,message:str,bad:bool) {
+priv fn say(mut d:Dialog,message:str,bad:bool) {
     d.message=message.clone()
     d.problem=bad
     d.s.dirty=true
 }
-fn initial_text(mut d:Dialog,m:Model) {
+priv fn initial_text(mut d:Dialog,m:Model) {
     d.text=if d.kind==SETTINGS {
         match d.tab {
             0=>"${m.start_volume}",1=>speed_text(m.config.speed),2=>"${m.config.font}",_=>"${m.config.goal}"
         }
     } else if d.kind==CHANGE_ID {m.video_id.clone()} else {""}
 }
-fn set_input(mut d:Dialog,text:str,focus:bool) needs {Win} {
+priv fn set_input(mut d:Dialog,text:str,focus:bool) needs {Win} {
     d.text=text.clone()
     d.s.edit_id=0
     if focus {d.s.focus=EDIT_FIELD}
     d.s.dirty=true
 }
-fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
+priv fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
     d.tab=tab
     d.editing=0
     d.selected=0
@@ -107,14 +107,14 @@ fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
     }
     if d.kind==COMMENT_LIST {d.change=0}
 }
-fn dialog_request(id:u64) -> bool {
+priv fn dialog_request(id:u64) -> bool {
     id==SETTINGS || id==SHORTCUTS || id==ABOUT || id==FILTERS || id==CHANGE_ID ||
         id==COMMENT_LIST || id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_PREFS || id==LOGIN_VIEW
 }
 /// Keep the player unobscured when there is room on either side. If
 /// maximized, share the left edge with the library instead of covering
 /// the center of the movie. This applies only at first creation.
-fn list_bounds(work:Rect,owner:Rect,library:f32,scale:f32,desired:Rect) -> Rect {
+priv fn list_bounds(work:Rect,owner:Rect,library:f32,scale:f32,desired:Rect) -> Rect {
     if work.w<64.0 || work.h<64.0 || owner.w<1.0 || owner.h<1.0 {return desired}
     let edge=8.0*scale
     let minimum=456.0*scale
@@ -129,7 +129,7 @@ fn list_bounds(work:Rect,owner:Rect,library:f32,scale:f32,desired:Rect) -> Rect 
     let y=boundf(cy(owner)-desired.h*0.5,work.y,bottom(work)-desired.h)
     rect(boundf(x,work.x,right(work)-width),y,width,desired.h)
 }
-fn show_dialog(mut app:App,id:u64) needs {Win,Com,std.Unsafe} {
+priv fn show_dialog(mut app:App,id:u64) needs {Win,Com,std.Unsafe} {
     let kind=if id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_PREFS {SETTINGS} else {id}
     let page=if id==FONT_EDIT {2u64} else if id==RATE_EDIT {1u64} else if id==LOGIN_PREFS {3u64} else {0u64}
     if kind==CHANGE_ID && (app.m.media=="" || app.m.demo) {return}
@@ -203,25 +203,25 @@ fn show_dialog(mut app:App,id:u64) needs {Win,Com,std.Unsafe} {
     d.s.dirty=true
     app.windows.push(move d)
 }
-fn destroy_dialog(mut d:Dialog) needs {Win,Com,std.Unsafe} {
+priv fn destroy_dialog(mut d:Dialog) needs {Win,Com,std.Unsafe} {
     release_graphics(mut d.g)
     end_screen(mut d.s)
 }
-fn update_palettes(mut app:App) needs {Win,Com,std.Unsafe} {
+priv fn update_palettes(mut app:App) needs {Win,Com,std.Unsafe} {
     let theme=current_theme(app.m.config.theme)
     apply_theme(mut app.s,theme)
     let _=web_theme(app.web,app.m.config.theme,theme.contrast)
     for d in mut app.windows {if d.s.hwnd!=0 {apply_theme(mut d.s,theme)}}
 }
-fn refresh_dialogs(mut app:App) {
+priv fn refresh_dialogs(mut app:App) {
     for child in mut app.windows {child.s.dirty=true}
 }
-fn current_text(mut d:Dialog) needs {Win} {
+priv fn current_text(mut d:Dialog) needs {Win} {
     if d.s.edit!=0 && d.s.edit_id==EDIT_FIELD && Win.visible(d.s.edit)!=0 {
         d.text=edit_value(d.s)
     }
 }
-fn modal_footer(mut d:Dialog) needs {Com,std.Unsafe} {
+priv fn modal_footer(mut d:Dialog) needs {Com,std.Unsafe} {
     let w=d.s.width
     let y=d.s.height-58.0
     let t=d.s.palette
@@ -233,14 +233,14 @@ fn modal_footer(mut d:Dialog) needs {Com,std.Unsafe} {
     hit(mut d.s,990,field,msg,false)
     button(mut d.s,CLOSE_DIALOG,rect(w-112.0,y+11.0,94.0,35.0),"閉じる",false)
 }
-fn dialog_tabs(mut s:Screen,tabs:[str],active:u64) needs {Com,std.Unsafe} {
+priv fn dialog_tabs(mut s:Screen,tabs:[str],active:u64) needs {Com,std.Unsafe} {
     let w=(s.width-40.0)/tabs.len().to_f32()
     for i in 0..tabs.len() {
         let r=rect(20.0+w*i.to_f32(),51.0,w-3.0,33.0)
         button(mut s,TAB_ID+i,r,tabs[i],i==active)
     }
 }
-fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
+priv fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     if !refresh_size(mut d.s,mut d.g) {return false}
     begin_screen(mut d.s,d.g)
     let t=d.s.palette
@@ -272,7 +272,7 @@ fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     tooltip(mut d.s,Win.ticks())
     finish_screen(mut d.s,d.g)
 }
-fn returning_focus(s:Screen,m:Model,prior:u64) -> u64 {
+priv fn returning_focus(s:Screen,m:Model,prior:u64) -> u64 {
     if m.modal!=0 {return CANCEL}
     if prior==0 {return 0}
     if library_control(prior) && !panel_open(m,s.width) {return if m.full {0u64} else {PANEL}}
@@ -282,7 +282,7 @@ fn returning_focus(s:Screen,m:Model,prior:u64) -> u64 {
     if library_control(prior) {return LIBRARY}
     0
 }
-fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     if app.request!=0 {
         let id=app.request
         app.request=0

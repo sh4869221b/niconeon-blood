@@ -1,19 +1,19 @@
 namespace player
 
-const NOT_READY:str="未確認"
-const PAST_LOGIN:str="ログインを確認できません。設定で状態を確認してください"
-const PAST_LIMIT:str="通信制限（429）のため自動取得を停止しました"
-const PAST_REFUSED:str="サーバーが取得を拒否しました"
-const PAST_TIME:str="過去コメントの取得がタイムアウトしました"
-const PAST_BAD:str="応答の内容・取得範囲を確認できないため、履歴を変更しませんでした"
-const PAST_NETWORK:str="過去コメントの取得中に通信エラーが発生しました"
+priv const NOT_READY:str="未確認"
+priv const PAST_LOGIN:str="ログインを確認できません。設定で状態を確認してください"
+priv const PAST_LIMIT:str="通信制限（429）のため自動取得を停止しました"
+priv const PAST_REFUSED:str="サーバーが取得を拒否しました"
+priv const PAST_TIME:str="過去コメントの取得がタイムアウトしました"
+priv const PAST_BAD:str="応答の内容・取得範囲を確認できないため、履歴を変更しませんでした"
+priv const PAST_NETWORK:str="過去コメントの取得中に通信エラーが発生しました"
 
-fn script_key() -> str needs {Win} {
+priv fn script_key() -> str needs {Win} {
     let bytes:[u8;32]=[0;32]
     if Win.random(0,mut bytes,32,2)!=0 {return ""}
     std.enc.hex_32(bytes)
 }
-fn make_script(key:str,id:str,before:u64) -> str {
+priv fn make_script(key:str,id:str,before:u64) -> str {
     if !hash_string(key) || (id!="" && (!valid_id(id) || before==0 || before>9223372037)) {return ""}
     let request="niconeon_$key"
     let result="reply_$key"
@@ -21,22 +21,22 @@ fn make_script(key:str,id:str,before:u64) -> str {
     let done="v => {if (window['$result']===0) window['$result']=v;}"
     "(() => { $guard window['$result']=0; $OFFICIAL_PAGE('$id',$before,'$request').then($done, () => {window['$result']='network';}); return true; })()"
 }
-fn poll_script(key:str) -> str {
+priv fn poll_script(key:str) -> str {
     if !hash_string(key) {return ""}
     let r="reply_$key"
     "(() => { if (self!==top || location.origin!=='https://www.nicovideo.jp' || location.pathname!=='/') return 'invalid'; const v=window['$r']; if (v!==0) delete window['$r']; return v; })()"
 }
-fn abort_script(key:str) -> str {
+priv fn abort_script(key:str) -> str {
     if !hash_string(key) {return ""}
     "(() => {window['niconeon_$key']?.abort(); delete window['reply_$key']; return true;})()"
 }
-fn page_error(raw:str) -> str {
+priv fn page_error(raw:str) -> str {
     match raw {
         "\"login\""=>PAST_LOGIN,"\"limit\""=>PAST_LIMIT,"\"refused\""=>PAST_REFUSED,
         "\"timeout\""=>PAST_TIME,"\"network\""=>PAST_NETWORK,_=>PAST_BAD
     }
 }
-fn requested_threads(data:str) -> Vec<ThreadKey> fails {std.json.Bad} {
+priv fn requested_threads(data:str) -> Vec<ThreadKey> fails {std.json.Bad} {
     let keys:Vec<ThreadKey>=[]
     if data.len()==0 || data.len()>65536 {return []}
     let stream=std.json.Cursor.new(data)
@@ -53,7 +53,7 @@ fn requested_threads(data:str) -> Vec<ThreadKey> fails {std.json.Bad} {
     if !stream.at_end() {return []}
     move keys
 }
-fn page_batch(result:str,video:str) -> Batch fails {std.json.Bad} {
+priv fn page_batch(result:str,video:str) -> Batch fails {std.json.Bad} {
     let bad=Batch {error:PAST_BAD}
     if !valid_id(video) || result.len()>MAX_WEB_JSON || !result.starts_with("{") {return bad}
     let stream=std.json.Cursor.new(result)

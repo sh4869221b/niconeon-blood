@@ -3,7 +3,7 @@ namespace player
 // Adapted from sh4869221b/niconeon past_page.js at 9b3723d.
 // This code runs inside the dedicated official WebView2 top document.
 // No host object, cookie export, credentials or general bridge is used.
-const OFFICIAL_PAGE:str=r#"
+priv const OFFICIAL_PAGE:str=r#"
 // Runs inside Niconeon's private official page. Only the status, public
 // thread identities and comment response are returned to the local decoder.
 (async (id, before, job) => {

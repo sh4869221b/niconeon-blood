@@ -1,23 +1,23 @@
 namespace player
 
-const MF_MT_YUV_MATRIX:Guid=Guid {a:0x4d252c753e23d450,b:0x2723d17016b90ea0}
-const MF_MT_VIDEO_NOMINAL_RANGE:Guid=Guid {a:0x4071b956c21b8ee5,b:0x11ab5cdf5e32af8d}
+priv const MF_MT_YUV_MATRIX:Guid=Guid {a:0x4d252c753e23d450,b:0x2723d17016b90ea0}
+priv const MF_MT_VIDEO_NOMINAL_RANGE:Guid=Guid {a:0x4071b956c21b8ee5,b:0x11ab5cdf5e32af8d}
 
 @derive(Copy)
-struct VideoColor {matrix:u32=0,range:u32=0}
+priv struct VideoColor {matrix:u32=0,range:u32=0}
 
-fn color_attributes(t:u64) -> VideoColor needs {Com,std.Unsafe} {
+priv fn color_attributes(t:u64) -> VideoColor needs {Com,std.Unsafe} {
     let matrix:[u32;1]=[0]
     let range:[u32;1]=[0]
     let _=Com.get_u32(slot(t,7),t,MF_MT_YUV_MATRIX,mut matrix)
     let _=Com.get_u32(slot(t,7),t,MF_MT_VIDEO_NOMINAL_RANGE,mut range)
     VideoColor {matrix:matrix[0],range:range[0]}
 }
-fn fill_color(decoded:VideoColor,native:VideoColor) -> VideoColor {
+priv fn fill_color(decoded:VideoColor,native:VideoColor) -> VideoColor {
     VideoColor {matrix:if decoded.matrix==0 {native.matrix} else {decoded.matrix},
                 range:if decoded.range==0 {native.range} else {decoded.range}}
 }
-fn video_color(reader:u64,t:u64) -> VideoColor needs {Win,Com,std.Unsafe} {
+priv fn video_color(reader:u64,t:u64) -> VideoColor needs {Win,Com,std.Unsafe} {
     let color=color_attributes(t)
     let native:[u64;1]=[0]
     if (color.matrix==0 || color.range==0) && Com.native_type(slot(reader,5),reader,VIDEO,0,mut native)>=0 && native[0]!=0 {
@@ -31,10 +31,10 @@ fn video_color(reader:u64,t:u64) -> VideoColor needs {Win,Com,std.Unsafe} {
 // and nominal range. Other transfer matrices fall back to BT.709.
 // This is not a high dynamic range or wide-gamut color management path.
 @derive(Copy)
-struct Coefficients {
+priv struct Coefficients {
     bias:i32=16,scale:i32=298,red_v:i32=459,green_u:i32=55,green_v:i32=136,blue_u:i32=541
 }
-fn coefficients(color:VideoColor) -> Coefficients {
+priv fn coefficients(color:VideoColor) -> Coefficients {
     if color.range==1 {
         if color.matrix==2 {return Coefficients {bias:0,scale:256,red_v:359,green_u:88,green_v:183,blue_u:454}}
         return Coefficients {bias:0,scale:256,red_v:403,green_u:48,green_v:120,blue_u:475}
@@ -42,7 +42,7 @@ fn coefficients(color:VideoColor) -> Coefficients {
     if color.matrix==2 {return Coefficients {red_v:409,green_u:100,green_v:208,blue_u:516}}
     Coefficients {}
 }
-fn bgra_word(c:Coefficients,y:i32,u:i32,v:i32) -> u32 {
+priv fn bgra_word(c:Coefficients,y:i32,u:i32,v:i32) -> u32 {
     let luma=(y-c.bias)*c.scale+128
     let red=byte_channel(luma+c.red_v*(v-128))
     let green=byte_channel(luma-c.green_u*(u-128)-c.green_v*(v-128))
@@ -51,11 +51,11 @@ fn bgra_word(c:Coefficients,y:i32,u:i32,v:i32) -> u32 {
 }
 // The D3D11 and MF range constants use opposite values. RGB_Range bit
 // 1 stays zero (full). Matrix is bit 2, nominal range occupies bits 4..5.
-fn d3d_color(color:VideoColor) -> u32 {
+priv fn d3d_color(color:VideoColor) -> u32 {
     let range=if color.range==1 {32u32} else {16u32}
     range | (if color.matrix==2 {0u32} else {4u32})
 }
-fn set_video_color(g:Graphics,color:VideoColor) needs {Com,std.Unsafe} {
+priv fn set_video_color(g:Graphics,color:VideoColor) needs {Com,std.Unsafe} {
     Com.stream_color(slot(g.vc,28),g.vc,g.processor,0,[d3d_color(color)])
     Com.output_color(slot(g.vc,15),g.vc,g.processor,[32])
 }

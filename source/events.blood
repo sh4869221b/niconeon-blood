@@ -1,33 +1,33 @@
 namespace player
 
-const SELECT_ALL:u64=440
-const NAV_LIST:u64=441
-const TAB_NEXT:u64=442
-const SHOW_MENU:u64=443
-const VOLUME_MORE:u64=444
-const VOLUME_LESS:u64=445
-const SEEK_MORE:u64=446
-const SEEK_LESS:u64=447
-const FINISH:u64=448
-const SPLIT_MORE:u64=449
-const SPLIT_LESS:u64=450
-const TOGGLE_ROW:u64=451
-const REVEAL_ROW:u64=452
+priv const SELECT_ALL:u64=440
+priv const NAV_LIST:u64=441
+priv const TAB_NEXT:u64=442
+priv const SHOW_MENU:u64=443
+priv const VOLUME_MORE:u64=444
+priv const VOLUME_LESS:u64=445
+priv const SEEK_MORE:u64=446
+priv const SEEK_LESS:u64=447
+priv const FINISH:u64=448
+priv const SPLIT_MORE:u64=449
+priv const SPLIT_LESS:u64=450
+priv const TOGGLE_ROW:u64=451
+priv const REVEAL_ROW:u64=452
 
-fn library_control(id:u64) -> bool {
+priv fn library_control(id:u64) -> bool {
     id==LIBRARY || id==FOLDER_ENTER || id==SPLIT || id==SEARCH ||
         id==FOLDER || id==PARENT || id==REFRESH || id==SORT || id==DIRECTION ||
         id==COLUMNS || id==CLEAR_SEARCH || id==VIDEOS_ONLY || id==CLOSE_DIALOG
 }
 // A focused volume slider supports fine and coarse steps. The video
 // surface retains the existing five-point Up/Down shortcut.
-fn keyboard_gain(current:u64,focus:u64,key:u64,up:bool) -> u64 {
+priv fn keyboard_gain(current:u64,focus:u64,key:u64,up:bool) -> u64 {
     if focus!=VOLUME {return move_by(current,5,100,up)}
     if key==36 {return 0}
     if key==35 {return 100}
     move_by(current,if key==33 || key==34 {10u64} else {1u64},100,up)
 }
-fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
+priv fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
     if focus==SEARCH {return 0}
     if key==9 && !ctrl {return TAB_NEXT}
     if !ctrl && !repeat && ((key==121 && shift) || (key==93 && !shift)) {return SHOW_MENU}
@@ -88,7 +88,7 @@ fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
     }
     key_action(key,false,false,repeat)
 }
-fn player_tab(mut app:App,back:bool) needs {Win} {
+priv fn player_tab(mut app:App,back:bool) needs {Win} {
     let id=if app.m.full && app.m.hide {
         if back {FULLSCREEN} else {OPEN}
     } else {next_tab(app.s,back)}
@@ -97,7 +97,7 @@ fn player_tab(mut app:App,back:bool) needs {Win} {
     app.s.hot=0
     if id!=SEARCH && id!=LIBRARY {app.s.key_hint=id}
 }
-fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Callbacks,Com,std.Unsafe} {
     app.m.last_move=Win.ticks()
     if app.s.key_hint!=0 {app.s.key_hint=0;app.s.dirty=true}
     if app.m.modal!=0 {
@@ -164,7 +164,7 @@ fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Cal
     }
     run_command(mut app,cmd)
 }
-fn filter_changed(mut app:App) needs {Win} {
+priv fn filter_changed(mut app:App) needs {Win} {
     if app.s.edit==0 || app.s.edit_id!=SEARCH || app.s.focus!=SEARCH {return}
     let text=edit_value(app.s)
     if text==app.m.lib.filter {return}
@@ -174,7 +174,7 @@ fn filter_changed(mut app:App) needs {Win} {
     rebuild_library(mut app.m.lib,"","")
     mark_dirty(mut app)
 }
-fn drop_media(mut app:App) needs {Win} {
+priv fn drop_media(mut app:App) needs {Win} {
     if Win.user_get(app.s.hwnd,-21)==0 {return}
     let data=Win.user_set(app.s.hwnd,-21,0)
     if data==0 {return}
@@ -193,19 +193,19 @@ fn drop_media(mut app:App) needs {Win} {
     }
     request_media(mut app,path,ROUTE_DROP)
 }
-fn is_mouse(id:u32) -> bool {
+priv fn is_mouse(id:u32) -> bool {
     id==0x200 || id==0x201 || id==0x202 || id==0x203 || id==0x204 || id==0x205 || id==0x20a || id==0x2a3
 }
 /// Let the native EDIT handle Enter, Esc and Tab while an IME owns a
 /// composition. Only the required buffer length is queried, never its text.
-fn ime_owns_key(h:u64,key:u64) -> bool needs {Win} {
+priv fn ime_owns_key(h:u64,key:u64) -> bool needs {Win} {
     if h==0 || (key!=13 && key!=27 && key!=9 && key!=65) {return false}
     let ctx=Win.ime_context(h)
     if ctx==0 {return false}
     defer {let _=Win.ime_release(h,ctx)}
     Win.ime_composition(ctx,8,0,0)>0
 }
-fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+priv fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     let msg:[u64;6]=[0;6]
     for i in 0..128u64 {
         if Win.peek(mut msg,0,0,0,1)==0 {break}

@@ -1,22 +1,22 @@
 namespace player
 
-fn child_index(app:App,kind:u64) -> u64 {
+priv fn child_index(app:App,kind:u64) -> u64 {
     for i in 0..app.windows.len() {if app.windows[i].kind==kind {return i}}
     app.windows.len()
 }
-fn child_hwnd(app:App,kind:u64) -> u64 {
+priv fn child_hwnd(app:App,kind:u64) -> u64 {
     let i=child_index(app,kind)
     if i>=app.windows.len() {return 0}
     app.windows[i].s.hwnd
 }
-fn close_child(mut app:App,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn close_child(mut app:App,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=child_hwnd(app,kind)
     if h==0 || Win.post(h,16,0,0)==0 {return false}
     if !advance_test(mut app,125) || Win.is_window(h)!=0 {return false}
     if app.m.popup.kind!=0 {log("probe=popup-reopened-on-close");return false}
     true
 }
-fn child_click(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn child_click(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let i=child_index(app,kind)
     if i>=app.windows.len() {log("probe=missing-window-$kind");return false}
     if !in_window(app.windows[i].s,id) && app.windows[i].scroll_max!=0 {
@@ -26,7 +26,7 @@ fn child_click(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std
     if !post_click(app.windows[i].s,id,false) {log("probe=window-$kind-missing-$id");return false}
     advance_test(mut app,100)
 }
-fn child_type(mut app:App,kind:u64,text:str,submit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn child_type(mut app:App,kind:u64,text:str,submit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !child_click(mut app,kind,EDIT_FIELD) {return false}
     let i=child_index(app,kind)
     let edit=app.windows[i].s.edit
@@ -35,7 +35,7 @@ fn child_type(mut app:App,kind:u64,text:str,submit:bool) -> bool needs {Win,Call
     if submit {return test_key(mut app,edit,13)}
     true
 }
-fn child_shortcut(mut app:App,key:u64,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn child_shortcut(mut app:App,key:u64,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     key_main(mut app,key,true,false,false)
     if !advance_test(mut app,175) {return false}
     let h=child_hwnd(app,kind)
@@ -44,7 +44,7 @@ fn child_shortcut(mut app:App,key:u64,kind:u64) -> bool needs {Win,Callbacks,Com
 /// This fixture is a paused, silent file. Simulate the selected audio
 /// device becoming inaccessible, exercise the actual settings controls
 /// and verify that nothing is published to the saved profile.
-fn test_refused_rate(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn test_refused_rate(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if app.p.t.by_audio || app.p.a.voice!=0 || !app.p.t.paused {return false}
     let before=std.json.encode(app.m.config)
     let pos=app.p.t.media
@@ -61,7 +61,7 @@ fn test_refused_rate(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Uns
     log("probe=refused-add-remove-and-reset-ok")
     true
 }
-fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !click_option(mut app,MENU,SETTINGS) {return false}
     let i=child_index(app,SETTINGS)
     if i>=app.windows.len() {return false}
@@ -112,7 +112,7 @@ fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=edit-theme-minimize-restore-ok")
     true
 }
-fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !child_shortcut(mut app,76,COMMENT_LIST) || app.windows.len()!=2 {return false}
     let i=child_index(app,COMMENT_LIST)
     let h=child_hwnd(app,COMMENT_LIST)
@@ -157,7 +157,7 @@ fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=filter-edit-reject-and-delete-ok")
     true
 }
-fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !click_option(mut app,MENU,ABOUT) || !child_click(mut app,ABOUT,DETAILS) {return false}
     let i=child_index(app,ABOUT)
     if i>=app.windows.len() || !app.windows[i].more {return false}
@@ -180,7 +180,7 @@ fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
 // Start at the bottom with the first controls completely clipped, then
 // move back to the last row. The native edit must be usable in one Tab
 // even after Home scrolls it out of view while another control has focus.
-fn probe_short_settings(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_short_settings(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.windows[i].s.hwnd
     let dpi=Win.dpi_for(h).to_i32()
     if Win.place(h,0,36,36,502*dpi/96,446*dpi/96,0x04)==0 || !advance_test(mut app,110) {return false}
@@ -202,7 +202,7 @@ fn probe_short_settings(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.
     log("probe=clipped-tab-and-native-edit-ok")
     true
 }
-fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let time=app.p.t.media
     if !app.m.config.offline || !app.p.t.paused || app.web.phase!=0 {return false}
     if !size_player(mut app,1280,790) || !in_window(app.s,LOGIN_PREFS) || !in_window(app.s,COMMENT_LIST) ||

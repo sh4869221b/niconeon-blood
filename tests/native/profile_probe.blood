@@ -2,13 +2,13 @@ namespace player
 
 // Probe only. A fixed, inert, local document has a distinct mapped origin.
 // Do not relax the application navigation policy or inspect any cookies.
-extern service MappedProbe {
+priv extern service MappedProbe {
     @indirect fn mapping(fp:u64,view:u64,@ptr host:[u16],@ptr folder:[u16],access:u32) -> i32
 }
-const PROFILE_WEB_HOST:str="niconeon-profile.example"
-const PROFILE_PAGE:str="<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'\"><title>Local profile probe</title>"
-const PROFILE_MARKER:str="niconeon-local-probe-v1"
-fn profile_fixture(web:Browser,dir:str,write:bool,retained:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+priv const PROFILE_WEB_HOST:str="niconeon-profile.example"
+priv const PROFILE_PAGE:str="<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'\"><title>Local profile probe</title>"
+priv const PROFILE_MARKER:str="niconeon-local-probe-v1"
+priv fn profile_fixture(web:Browser,dir:str,write:bool,retained:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
     let view=web_output(web.controller,25)
     if view==0 {return false}
     defer {release(view)}
@@ -39,7 +39,7 @@ fn profile_fixture(web:Browser,dir:str,write:bool,retained:bool) -> bool needs {
     }
     web_script_result(script)=="true"
 }
-fn inspect_profile(mut web:Browser,profile:str,dir:str,stage:str) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+priv fn inspect_profile(mut web:Browser,profile:str,dir:str,stage:str) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
     let entry=runtime_procedure()
     if entry==0 || !browser_begin(mut web,entry,profile) || !await_browser(web.pending,30000) {return false}
     web.env=web_take(web.pending)
@@ -52,13 +52,13 @@ fn inspect_profile(mut web:Browser,profile:str,dir:str,stage:str) -> bool needs 
     profile_fixture(web,dir,stage=="seed",stage=="seed" || stage=="verify")
 }
 
-fn profile_settings(path:str,restore:bool,clearing:bool) -> bool needs {Win} {
+priv fn profile_settings(path:str,restore:bool,clearing:bool) -> bool needs {Win} {
     let doc=open_doc(join_path(path,"settings.json"),65536)
     let c=load_settings(mut doc)
     doc.raw!="" && doc.writable && c.goal==0 && !c.offline && !c.resume &&
         c.restore_login==restore && c.clear_login==clearing
 }
-fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let app=App {}
     if !setup(mut app,q) {log("probe=profile-startup-failed");return false}
     defer {cleanup(mut app)}
@@ -97,7 +97,7 @@ fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=logout-close-timeout")
     false
 }
-fn profile_stage(q:Launch,stage:str) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
+priv fn profile_stage(q:Launch,stage:str) -> bool needs {Win,Callbacks,Com,std.Unsafe,MappedProbe} {
     let stages:Vec<str> = ["seed","verify","isolated","logout","cleared"]
     if !q.explicit || !basename(parent_dir(q.profile)).starts_with("NiconeonProbe-Site-") ||
         external_web_config() || !stages.contains(stage) {return false}

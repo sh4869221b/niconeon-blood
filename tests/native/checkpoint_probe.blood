@@ -3,7 +3,7 @@ namespace player
 /// A cut is a repeatable placement boundary, independent of glyph/image
 /// lifetime. Compare an incremental advance and a cold jump at the same
 /// instant, including a future fixed caption reserved by an earlier cue.
-fn checkpoint_tiles(p:Paint,scale:f32) -> bool needs {Com,std.Unsafe} {
+priv fn checkpoint_tiles(p:Paint,scale:f32) -> bool needs {Com,std.Unsafe} {
     let rows:Vec<Comment>=[
         Comment {ms:200,body:"　　光の道　　",size:26,rgb:0xffffff},
         Comment {ms:510,body:"上段",mode:1,size:26,rgb:0x00ffff},

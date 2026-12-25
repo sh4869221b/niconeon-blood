@@ -1,16 +1,16 @@
 namespace player
 
-const THUMB_LIMIT:u64=1048576
-const THUMB_META_LIMIT:u64=131072
-const THUMB_CDN:str="nicovideo.cdn.nimg.jp"
-const IMAGE_SLOTS:u64=3
-const CLSID_WIC:Guid=Guid {a:0x46159370cacaf262,b:0x0a4cda39559f3ba1}
-const IID_WIC:Guid=Guid {a:0x4314c395ec5ec8a9,b:0x70ff35a9d754779c}
-const WIC_PBGRA:Guid=Guid {a:0x4bfe4e036fddc324,b:0x10c98d76773d85b1}
+priv const THUMB_LIMIT:u64=1048576
+priv const THUMB_META_LIMIT:u64=131072
+priv const THUMB_CDN:str="nicovideo.cdn.nimg.jp"
+priv const IMAGE_SLOTS:u64=3
+priv const CLSID_WIC:Guid=Guid {a:0x46159370cacaf262,b:0x0a4cda39559f3ba1}
+priv const IID_WIC:Guid=Guid {a:0x4314c395ec5ec8a9,b:0x70ff35a9d754779c}
+priv const WIC_PBGRA:Guid=Guid {a:0x4bfe4e036fddc324,b:0x10c98d76773d85b1}
 @derive(std.Json)
-struct ImageQuery {id:str,profile:str,offline:bool}
-struct ImageJob {id:str,job:Job}
-fn field_text(xml:str,tag:str) -> str {
+priv struct ImageQuery {id:str,profile:str,offline:bool}
+priv struct ImageJob {id:str,job:Job}
+priv fn field_text(xml:str,tag:str) -> str {
     let open="<$tag>"
     let close="</$tag>"
     let start=xml.find(open) ?? xml.len()
@@ -20,7 +20,7 @@ fn field_text(xml:str,tag:str) -> str {
     if inside.contains("<") || inside.contains("&") || xml[end+close.len()..xml.len()].contains(open) {return ""}
     inside.clone()
 }
-fn cdn_path(url:str,id:str) -> str {
+priv fn cdn_path(url:str,id:str) -> str {
     if !valid_id(id) || url.len()>512 {return ""}
     let dir="/thumbnails/${id[2..id.len()]}/"
     let prefix="https://$THUMB_CDN$dir"
@@ -39,7 +39,7 @@ fn cdn_path(url:str,id:str) -> str {
 }
 /// Only a video ID and a restricted revision key are used. The metadata
 /// cannot choose the scheme, server, port, path directory or query string.
-fn metadata_path(xml:str,id:str) -> str {
+priv fn metadata_path(xml:str,id:str) -> str {
     if !valid_id(id) || xml.len()>THUMB_META_LIMIT || xml.contains("<!") || xml.contains("\0") {return ""}
     let body=xml.trim()
     if body.starts_with("<?xml ") {
@@ -55,20 +55,20 @@ fn metadata_path(xml:str,id:str) -> str {
        thumb[7..thumb.len()].contains("<thumb>") || field_text(thumb,"video_id")!=id {return ""}
     cdn_path(field_text(thumb,"thumbnail_url"),id)
 }
-fn thumbnail_header(data:[u8]) -> bool {
+priv fn thumbnail_header(data:[u8]) -> bool {
     if data.len()<12 || data.len()>THUMB_LIMIT {return false}
     if data[0]==255 && data[1]==216 && data[2]==255 {return true}
     if data[0]==137 && data[1]==80 && data[2]==78 && data[3]==71 && data[4]==13 && data[5]==10 && data[6]==26 && data[7]==10 {return true}
     data[0]==82 && data[1]==73 && data[2]==70 && data[3]==70 && data[8]==87 && data[9]==69 && data[10]==66 && data[11]==80
 }
-fn allowed_size(w:u64,h:u64) -> bool {w>0 && h>0 && w<=2048 && h<=2048 && w*h<=2097152}
-fn scaled_side(value:u32,largest:u32) -> u32 {
+priv fn allowed_size(w:u64,h:u64) -> bool {w>0 && h>0 && w<=2048 && h<=2048 && w*h<=2097152}
+priv fn scaled_side(value:u32,largest:u32) -> u32 {
     if largest<=640 {value} else {std.num.max(1u32,(value*640+largest/2)/largest)}
 }
 
 /// WIC remains entirely on the worker MTA. Copy the bounded first frame,
 /// never move a stream or a decoder into the UI apartment.
-fn decode_image(data:[u8]) -> Vec<u8> needs {Win,Com,std.Unsafe} {
+priv fn decode_image(data:[u8]) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     if !thumbnail_header(data) {return []}
     let stream=Win.mem_stream(data,data.len().to_u32())
     if stream==0 {return []}
@@ -108,7 +108,7 @@ fn decode_image(data:[u8]) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     result.push_bytes(pixels)
     move result
 }
-fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,std.Unsafe} {
+priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     if !valid_id(q.id) || cancelled(stop) {return []}
     let start=Win.ticks()
     let dir=join_path(q.profile,"thumbnails")
@@ -147,7 +147,7 @@ pub fn image_worker(block:u64) -> u32 {
         0u32
     }}
 }
-fn as_bitmap(rt:u64,data:[u8]) -> Thumb needs {Com,std.Unsafe} {
+priv fn as_bitmap(rt:u64,data:[u8]) -> Thumb needs {Com,std.Unsafe} {
     let bad=Thumb {failed:true}
     if data.len()<8 {return bad}
     let w=data[0].to_u64()+256*data[1].to_u64()

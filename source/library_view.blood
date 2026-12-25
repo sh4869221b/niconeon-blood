@@ -1,13 +1,13 @@
 namespace player
 
 @derive(Copy)
-struct Thumb {
+priv struct Thumb {
     bitmap:u64=0
     width:u64=0
     height:u64=0
     failed:bool=false
 }
-struct Images {
+priv struct Images {
     cache:Map<str,Thumb>=Map.new()
     epoch:u64=0
     wanted:Vec<str>=[]
@@ -15,18 +15,18 @@ struct Images {
     stale:Vec<Job>=[]
     offline:bool=false
 }
-fn clear_images(mut images:Images) needs { Com,std.Unsafe } {
+priv fn clear_images(mut images:Images) needs { Com,std.Unsafe } {
     for k in images.cache.keys_view() {
         if images.cache.get_view(k) is .Some(t) { release(t.bitmap) }
     }
     images.cache=Map.new()
     images.epoch+=1
 }
-fn thumb_rect(prefs:PanelPrefs,row:Rect) -> Rect {
+priv fn thumb_rect(prefs:PanelPrefs,row:Rect) -> Rect {
     let width=minf(44.0+22.0*prefs.size.to_f32(),maxf(32.0,(row.w-124.0)*0.7))
     rect(row.x+9.0,cy(row)-width*0.31,width,width*0.62)
 }
-fn render_thumb(s:Screen,row:Rect,prefs:PanelPrefs,e:Entry,images:Images) needs { Com,std.Unsafe } {
+priv fn render_thumb(s:Screen,row:Rect,prefs:PanelPrefs,e:Entry,images:Images) needs { Com,std.Unsafe } {
     let r=thumb_rect(prefs,row)
     let t=s.palette
     pill(s.paint,r,4.0,t.raised)
@@ -38,7 +38,7 @@ fn render_thumb(s:Screen,row:Rect,prefs:PanelPrefs,e:Entry,images:Images) needs 
     else if video_name(e.name) { play_mark(s.paint,cx(r),cy(r),7.0,t.muted) }
     else { outline(s.paint,rect(cx(r)-5.0,cy(r)-6.0,10.0,12.0),1.5,1.3,t.muted) }
 }
-fn hover_image(s:Screen,lib:Library,images:Images) needs { Com,std.Unsafe } {
+priv fn hover_image(s:Screen,lib:Library,images:Images) needs { Com,std.Unsafe } {
     if !s.active || !lib.prefs.thumbs || s.hot<THUMB_ID || s.hot>=THUMB_ID+lib.visible.len() { return }
     let row=at(lib,s.hot-THUMB_ID)
     if images.cache.get_view(row.video) is .Some(pic) && pic.bitmap!=0 {
@@ -52,7 +52,7 @@ fn hover_image(s:Screen,lib:Library,images:Images) needs { Com,std.Unsafe } {
         image(s.paint,pic.bitmap,area)
     }
 }
-fn column_cells(p:PanelPrefs,r:Rect) -> Vec<Rect> {
+priv fn column_cells(p:PanelPrefs,r:Rect) -> Vec<Rect> {
     let row=inset(r,4.0)
     let x=if p.thumbs {right(thumb_rect(p,row))+8.0} else {14.0f32}
     let w=maxf(30.0,right(row)-x-9.0)
@@ -67,7 +67,7 @@ fn column_cells(p:PanelPrefs,r:Rect) -> Vec<Rect> {
     }
     out
 }
-fn draw_columns(mut s:Screen,prefs:PanelPrefs,r:Rect) needs { Com,std.Unsafe } {
+priv fn draw_columns(mut s:Screen,prefs:PanelPrefs,r:Rect) needs { Com,std.Unsafe } {
     let t=s.palette
     box(s.paint,r,t.bg)
     hit(mut s,COLUMNS,r,"列を選択 · 境界をドラッグして調整",false)
@@ -88,7 +88,7 @@ fn draw_columns(mut s:Screen,prefs:PanelPrefs,r:Rect) needs { Com,std.Unsafe } {
 }
 // Preserve a legible name and time even with a large thumbnail at
 // minimum panel width. The row tooltip always has seconds and exact bytes.
-fn entry_details(mut s:Screen,r:Rect,time:str,bytes:u64,folder:bool,color:u32) needs {Com,std.Unsafe} {
+priv fn entry_details(mut s:Screen,r:Rect,time:str,bytes:u64,folder:bool,color:u32) needs {Com,std.Unsafe} {
     let size=if folder {""} else {size_label(bytes)}
     let reserved=if folder {0.0f32} else {text_glyph(mut s,size,10.5,false).w+8.0}
     if !folder {draw_text(mut s,r,size,10.5,color,2,false)}
@@ -102,7 +102,7 @@ fn entry_details(mut s:Screen,r:Rect,time:str,bytes:u64,folder:bool,color:u32) n
     }
     fit_label(mut s,rect(r.x,r.y,room,r.h),stamp,10.5,color,false)
 }
-fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Identity) needs { Win,Com,std.Unsafe } {
+priv fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Identity) needs { Win,Com,std.Unsafe } {
     let t=s.palette
     let row=at(lib,pos)
     let active=s.active && s.focus==LIBRARY
@@ -157,16 +157,16 @@ fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Iden
     let info=rect(x,y+height,r.w-x-if row.dir {47.0f32} else {18.0f32},16.0)
     entry_details(mut s,info,modified,row.bytes,row.dir,if row.selected || t.contrast {foreground} else {t.muted})
 }
-fn sort_text(kind:u64) -> str {
+priv fn sort_text(kind:u64) -> str {
     match kind {1=>"更新日時",2=>"サイズ",_=>"ファイル名"}
 }
-fn draw_shade(mut s:Screen) needs {Com,std.Unsafe} {
+priv fn draw_shade(mut s:Screen) needs {Com,std.Unsafe} {
     s.hits.clear()
     let stage=rect(0.0,0.0,s.width,s.height)
     if s.palette.opaque {box(s.paint,stage,s.palette.bg)} else {shade(s.paint,stage,0.0,0x020407,0.65)}
     hit(mut s,DRAWER_CLOSE,stage,"",false)
 }
-fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe} {
+priv fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe} {
     let close=rect(right(panel)+9.0,9.0,38.0,38.0)
     pill(s.paint,close,7.0,s.palette.bar)
     icon_button(mut s,CLOSE_DIALOG,close,"ライブラリを閉じる   Esc",false)
@@ -178,7 +178,7 @@ fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe} {
         hit(mut s,901,area,msg,false)
     }
 }
-fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.Unsafe } {
+priv fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.Unsafe } {
     if r.w<1.0 { return }
     let p=s.paint
     let t=s.palette

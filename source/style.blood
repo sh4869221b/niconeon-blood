@@ -2,17 +2,17 @@ namespace player
 
 // Style and text limits mirror the shared MyGo commenttext and danmaku
 // packages. The list retains formatting even when the overlay must shorten it.
-const MAX_ROWS:u64=15000
-const MAX_SIDECAR:u64=16777216
-const NO_COLOR:u32=0x1000000
-fn blank_text(text:str) -> bool {
+priv const MAX_ROWS:u64=15000
+priv const MAX_SIDECAR:u64=16777216
+priv const NO_COLOR:u32=0x1000000
+priv fn blank_text(text:str) -> bool {
     for c in text.chars() {
         if c>32 && c!=0x85 && c!=0xa0 && c!=0x1680 && (c<0x2000 || c>0x200a) &&
             c!=0x2028 && c!=0x2029 && c!=0x202f && c!=0x205f && c!=0x3000 {return false}
     }
     true
 }
-fn formatted(body:str,overlay:bool) -> str {
+priv fn formatted(body:str,overlay:bool) -> str {
     let cap=if overlay {240u64} else {4096u64}
     let max_lines=if overlay {12u64} else {64u64}
     let text=std.text.Builder.new()
@@ -40,7 +40,7 @@ fn formatted(body:str,overlay:bool) -> str {
     }
     result
 }
-fn color_value(cmd:str) -> u32 {
+priv fn color_value(cmd:str) -> u32 {
     if cmd.len()==7 && cmd.starts_with("#") {
         let val=0u32
         for i in 1..7u64 {
@@ -61,14 +61,14 @@ fn color_value(cmd:str) -> u32 {
         "purple2"|"nobleviolet"=>0x6633cc,"black2"=>0x666666,_=>NO_COLOR
     }
 }
-struct Style {
+priv struct Style {
     position:u64=3
     size:u32=0
     color:u32=NO_COLOR
     anonymous:bool=false
     invisible:bool=false
 }
-fn command(mut style:Style,raw:str) {
+priv fn command(mut style:Style,raw:str) {
     if raw=="184" {style.anonymous=true}
     let cmd=std.text.ascii_lower_str(raw.trim())
     if cmd=="invisible" {style.invisible=true}
@@ -84,12 +84,12 @@ fn command(mut style:Style,raw:str) {
     }
     if style.color==NO_COLOR {style.color=color_value(cmd)}
 }
-fn styled(ms:u64,body:str,style:Style) -> Comment {
+priv fn styled(ms:u64,body:str,style:Style) -> Comment {
     Comment {ms,body:body.clone(),mode:if style.position==3 {0u64} else {style.position},
         size:if style.size==0 {26u32} else {style.size},rgb:if style.color==NO_COLOR {0xffffffu32} else {style.color},
         invisible:style.invisible}
 }
-fn sort_rows(mut rows:Vec<Comment>) {
+priv fn sort_rows(mut rows:Vec<Comment>) {
     for i in 0..rows.len() {rows[i].order=i}
     rows.sort_by_key(|r:Comment| -> u64 {(r.ms<<16)+r.order})
     for i in 0..rows.len() {rows[i].order=i}

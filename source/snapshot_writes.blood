@@ -3,36 +3,36 @@ namespace player
 // One active writer plus at most two serialized requests per process.
 // A new movie owns a new CommentFlow. These accepted writes stay with
 // the app until publication, shutdown or an explicit offline transition.
-struct QueuedSnapshot {
+priv struct QueuedSnapshot {
     video:str=""
     ticket:u64=0
     payload:str=""
 }
-struct SnapshotWrites {
+priv struct SnapshotWrites {
     active:Job=Job {}
     video:str=""
     current:u64=0
     last:u64=0
     waiting:Vec<QueuedSnapshot>=[]
 }
-fn saving_id(saves:SnapshotWrites,video:str) -> bool {
+priv fn saving_id(saves:SnapshotWrites,video:str) -> bool {
     if video=="" {return false}
     if saves.active.thread!=0 && saves.video==video {return true}
     for item in saves.waiting {if item.video==video {return true}}
     false
 }
-fn save_capacity(saves:SnapshotWrites,n:u64) -> bool {
+priv fn save_capacity(saves:SnapshotWrites,n:u64) -> bool {
     if n==0 || n>JOB_LIMIT || saves.waiting.len()>=2 {return false}
     let used=n
     for item in saves.waiting {used+=item.payload.len()}
     used<=JOB_LIMIT
 }
-fn save_failure(mut app:App,ticket:u64,message:str) needs {Win} {
+priv fn save_failure(mut app:App,ticket:u64,message:str) needs {Win} {
     if ticket==0 || ticket!=app.flow.snapshot {return}
     app.flow.saved=if message=="" {CACHE_FAILED} else {message.clone()}
     refresh_badge(mut app)
 }
-fn service_saves(mut app:App,drain:bool) needs {Win,Callbacks,std.Unsafe} {
+priv fn service_saves(mut app:App,drain:bool) needs {Win,Callbacks,std.Unsafe} {
     loop {
         if app.saves.active.thread!=0 {
             if !drain && !ready_job(app.saves.active) {return}
@@ -52,7 +52,7 @@ fn service_saves(mut app:App,drain:bool) needs {Win,Callbacks,std.Unsafe} {
         if !drain {return}
     }
 }
-fn accept_snapshot(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+priv fn accept_snapshot(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     service_saves(mut app,false)
     let video=app.m.video_id.clone()
     if app.m.config.offline || !valid_id(video) || app.saves.waiting.len()>=2 {
@@ -67,7 +67,7 @@ fn accept_snapshot(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     app.saves.waiting.push(QueuedSnapshot {video,ticket,payload})
     service_saves(mut app,false)
 }
-fn cancel_saves(mut app:App) needs {Win} {
+priv fn cancel_saves(mut app:App) needs {Win} {
     app.flow.snapshot=0
     app.saves.waiting.clear()
     retire(mut app.flow.stale,mut app.saves.active)

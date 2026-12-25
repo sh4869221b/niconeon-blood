@@ -1,25 +1,25 @@
 namespace player
 
-const CACHE_BAD:str="保存済みコメントを検証できません。元のファイルを保持しました"
-const HISTORY_BAD:str="履歴を検証できません。元の履歴を保持しました"
-const CACHE_FAILED:str="コメントを保存できませんでした"
-const HISTORY_FAILED:str="履歴を更新できませんでした。変更前の履歴を保持しました"
+priv const CACHE_BAD:str="保存済みコメントを検証できません。元のファイルを保持しました"
+priv const HISTORY_BAD:str="履歴を検証できません。元の履歴を保持しました"
+priv const CACHE_FAILED:str="コメントを保存できませんでした"
+priv const HISTORY_FAILED:str="履歴を更新できませんでした。変更前の履歴を保持しました"
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields:true)
-struct Snapshot {
+priv struct Snapshot {
     version:u64
     video:str
     history:bool
     rows:Vec<Comment>
     tag:str
 }
-struct CacheRead { doc:Document=Document {}, data:CommentData=CommentData {} }
+priv struct CacheRead { doc:Document=Document {}, data:CommentData=CommentData {} }
 
-fn cache_domain(video:str,history:bool) -> str {
+priv fn cache_domain(video:str,history:bool) -> str {
     if history {"history/v1/$video"} else {"guest/v1/$video"}
 }
-fn bounded_array(src:str,field:str,cap:u64) -> bool fails {std.json.Bad} {
+priv fn bounded_array(src:str,field:str,cap:u64) -> bool fails {std.json.Bad} {
     let items=std.json.Cursor.new(src).field(field)?
     let n=0u64
     loop {
@@ -29,7 +29,7 @@ fn bounded_array(src:str,field:str,cap:u64) -> bool fails {std.json.Bad} {
     }
     true
 }
-fn valid_cache(snap:Snapshot,video:str,history:bool) -> bool {
+priv fn valid_cache(snap:Snapshot,video:str,history:bool) -> bool {
     if snap.version!=1 || snap.video!=video || snap.history!=history || !valid_id(video) ||
        !hash_string(snap.tag) || snap.rows.len()>MAX_ROWS || (history && !history_valid(snap.rows)) {return false}
     let seen:Map<str,bool>=Map.new()
@@ -47,7 +47,7 @@ fn valid_cache(snap:Snapshot,video:str,history:bool) -> bool {
     }
     true
 }
-fn cache_read(profile:str,video:str,history:bool,s:Signing) -> CacheRead needs {Win} {
+priv fn cache_read(profile:str,video:str,history:bool,s:Signing) -> CacheRead needs {Win} {
     let failure=if history {HISTORY_BAD} else {CACHE_BAD}
     let result=CacheRead {data:CommentData {error:failure.clone()}}
     if !valid_id(video) || s.provider==0 {return result}
@@ -68,8 +68,8 @@ fn cache_read(profile:str,video:str,history:bool,s:Signing) -> CacheRead needs {
     result.data=CommentData {rows:snap.rows.clone(),ok:true,complete:true,matched:true,saved:true}
     result
 }
-fn cancelled(stop:u64) -> bool needs {Win} {stop!=0 && Win.wait(stop,0)!=258}
-fn cache_write(mut base:CacheRead,video:str,history:bool,rows:Vec<Comment>,s:Signing,guard:CommitGuard) -> bool needs {Win} {
+priv fn cancelled(stop:u64) -> bool needs {Win} {stop!=0 && Win.wait(stop,0)!=258}
+priv fn cache_write(mut base:CacheRead,video:str,history:bool,rows:Vec<Comment>,s:Signing,guard:CommitGuard) -> bool needs {Win} {
     let stop=guard.stop
     if (!base.data.ok && !base.data.missing) || !base.doc.writable || cancelled(stop) {return false}
     let json=std.json.encode(rows)
@@ -81,7 +81,7 @@ fn cache_write(mut base:CacheRead,video:str,history:bool,rows:Vec<Comment>,s:Sig
     if cancelled(stop) || content.len()>MAX_SIDECAR {return false}
     save_guarded(mut base.doc,content,guard)
 }
-fn append_history(mut base:CacheRead,video:str,rows:[Comment],s:Signing,guard:CommitGuard) -> CommentData needs {Win} {
+priv fn append_history(mut base:CacheRead,video:str,rows:[Comment],s:Signing,guard:CommitGuard) -> CommentData needs {Win} {
     if !base.data.ok && !base.data.missing {return CommentData {error:HISTORY_BAD}}
     let result=merge_history(base.data.rows,rows)
     if !result.ok {return result}

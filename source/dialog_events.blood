@@ -1,6 +1,6 @@
 namespace player
 
-fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     d.s.dirty=true
     if id==CLOSE_DIALOG {d.close=true;return}
     if id>=TAB_ID && id<TAB_ID+4 {
@@ -22,7 +22,7 @@ fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
         d.close=true
     }
 }
-fn list_activate(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn list_activate(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.selected>=d.count {return}
     if d.kind==FILTERS {dialog_action(mut app,mut d,RULE_EDIT_ID+d.selected)}
     else if d.kind==COMMENT_LIST {
@@ -30,7 +30,7 @@ fn list_activate(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} 
         dialog_action(mut app,mut d,action)
     } else if d.kind==SETTINGS && d.tab==1 {dialog_action(mut app,mut d,RATE_PICK)}
 }
-fn reveal_control(d:Dialog,id:u64) -> u64 {
+priv fn reveal_control(d:Dialog,id:u64) -> u64 {
     let offset=d.s.scroll
     if d.scroll_max==0 || id==CLOSE_DIALOG || (id>=TAB_ID && id<TAB_ID+4) {return offset}
     let top=if d.kind==SETTINGS {94.0f32} else {52.0f32}
@@ -45,14 +45,14 @@ fn reveal_control(d:Dialog,id:u64) -> u64 {
     }
     offset
 }
-fn dialog_focus(mut d:Dialog,id:u64) needs {Win} {
+priv fn dialog_focus(mut d:Dialog,id:u64) needs {Win} {
     current_text(mut d)
     d.s.focus=id
     if id!=EDIT_FIELD && Win.focus()!=d.s.hwnd {let _=Win.set_focus(d.s.hwnd)}
     d.s.scroll=reveal_control(d,id)
     d.s.dirty=true
 }
-fn step_scroll(mut d:Dialog,up:bool,page:bool) needs {Win} {
+priv fn step_scroll(mut d:Dialog,up:bool,page:bool) needs {Win} {
     if d.scroll_max>0 {
         current_text(mut d)
         let step=if page {maxf(72.0,d.s.height-212.0).to_u64()} else {66u64}
@@ -62,7 +62,7 @@ fn step_scroll(mut d:Dialog,up:bool,page:bool) needs {Win} {
     }
     d.s.dirty=true
 }
-fn dialog_key(mut app:App,mut d:Dialog,key:u64,repeat:bool,edit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn dialog_key(mut app:App,mut d:Dialog,key:u64,repeat:bool,edit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let ctrl=Win.key(17)<0
     let shift=Win.key(16)<0
     let focus=d.s.focus
@@ -117,7 +117,7 @@ fn dialog_key(mut app:App,mut d:Dialog,key:u64,repeat:bool,edit:bool) -> bool ne
     }
     true
 }
-fn scroll_pointer(mut d:Dialog) {
+priv fn scroll_pointer(mut d:Dialog) {
     let a=area_for(d.s,d.s.down)
     if a.h<=0.0 {return}
     let fraction=boundf((d.s.y-a.y)/a.h,0.0,1.0)
@@ -127,7 +127,7 @@ fn scroll_pointer(mut d:Dialog) {
     } else if d.s.down==DIALOG_CONTENT {d.s.scroll=(d.scroll_max.to_f32()*fraction).to_u64()}
     d.s.dirty=true
 }
-fn dialog_mouse(mut app:App,mut d:Dialog,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn dialog_mouse(mut app:App,mut d:Dialog,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if msg==0x2a3 {d.s.hot=0;d.s.dirty=true;return}
     pointer_position(mut d.s,l,msg==0x20a)
     let hot=d.s.hot
@@ -162,7 +162,7 @@ fn dialog_mouse(mut app:App,mut d:Dialog,msg:u32,w:u64,l:u64) needs {Win,Callbac
         d.s.dirty=true
     }
 }
-fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     for i in 0..app.windows.len() {
         let edit=app.windows[i].s.edit==h
         if !edit && h!=app.windows[i].s.hwnd {continue}

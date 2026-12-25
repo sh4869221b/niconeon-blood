@@ -2,7 +2,7 @@ namespace player
 
 // All network bytes used here are synthetic. Only the HTTP result is
 // replaced. The player receives the normal validated, scoped rows.
-fn probe_select_source(mut app:App,command:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_select_source(mut app:App,command:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !click_option(mut app,MENU,COMMENT_MENU) || app.m.popup.kind!=COMMENT_MENU {return false}
     for i in 0..app.m.popup.items.len() {
         let item=app.m.popup.items[i]
@@ -10,7 +10,7 @@ fn probe_select_source(mut app:App,command:u64) -> bool needs {Win,Callbacks,Com
     }
     false
 }
-fn test_list_snapshot(app:App,count:u64,peak:u64,op:u64) -> bool {
+priv fn test_list_snapshot(app:App,count:u64,peak:u64,op:u64) -> bool {
     let i=child_index(app,COMMENT_LIST)
     if i>=app.windows.len() || app.flow.source!=op || app.windows[i].count!=count ||
        app.m.rows.len()!=count || app.m.heat.max!=peak || app.m.heat.counts.len()!=16 {return false}
@@ -18,7 +18,7 @@ fn test_list_snapshot(app:App,count:u64,peak:u64,op:u64) -> bool {
     for n in app.m.heat.counts {total+=n}
     total==count && app.windows[i].change==app.flow.revision+1 && app.windows[i].media==app.m.media
 }
-fn probe_press_row(mut app:App,press:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_press_row(mut app:App,press:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let i=child_index(app,COMMENT_LIST)
     if i>=app.windows.len() || !in_window(app.windows[i].s,LIST_ACTION) {return false}
     let h=app.windows[i].s.hwnd
@@ -27,7 +27,7 @@ fn probe_press_row(mut app:App,press:bool) -> bool needs {Win,Callbacks,Com,std.
     if Win.post(h,0x200,0,pt)==0 || Win.post(h,if press {0x201u32} else {0x202u32},if press {1u64} else {0u64},pt)==0 {return false}
     advance_test(mut app,50) && (app.windows[i].s.down==LIST_ACTION)==press
 }
-fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !app.p.t.paused || app.p.overlay.active.len()==0 {return false}
     let comment=app.p.overlay.active[0]
     if !token_valid(app.m.rows[comment.row].poster) {return false}
@@ -49,7 +49,7 @@ fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=overlay-drag-block-undo-ok")
     true
 }
-fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !app.m.config.offline || app.m.media!=first || !app.p.t.paused {return false}
     let movie="sm900900900"
     let signing=signer(app.m.profile)

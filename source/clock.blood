@@ -2,7 +2,7 @@ namespace player
 
 /// Media Foundation units, 100 ns. The voice counts output frames. The player maps
 /// them to source frames at the current speed. Wall time is used only without audio or after audio EOF.
-struct Timeline {
+priv struct Timeline {
     speed: u64 = 100
     anchor: u64 = 0
     anchor_ns: u64 = 0
@@ -13,12 +13,12 @@ struct Timeline {
     length: u64 = 0
 }
 
-fn anchor(mut t: Timeline, media: u64, wall: u64) {
+priv fn anchor(mut t: Timeline, media: u64, wall: u64) {
     t.anchor = media
     t.media = media
     t.anchor_ns = wall
 }
-fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
+priv fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
     if t.paused || t.ended { return }
     if t.by_audio {
         t.media = sample_time
@@ -28,7 +28,7 @@ fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
     if t.length > 0 && t.media > t.length { t.media = t.length }
 }
 
-fn seek_target(media: u64, length: u64, forward: bool) -> u64 {
+priv fn seek_target(media: u64, length: u64, forward: bool) -> u64 {
     let step = SECOND*5
     if !forward {
         if media < step { return 0 }
@@ -64,7 +64,7 @@ test "silent clock continuity speed pause resume seek and audio handoff" {
 /// A decoded last PTS can lie just past the container duration. The clock
 /// cannot advance beyond the duration to release such a pending sample.
 /// Always drain the audible queue, even in the presence of AAC padding.
-fn reached_end(t: Timeline, eof: bool, pending: bool) -> bool {
+priv fn reached_end(t: Timeline, eof: bool, pending: bool) -> bool {
     if t.by_audio { return false }
     if t.length > 0 { return t.media>=t.length }
     eof && !pending

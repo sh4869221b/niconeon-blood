@@ -1,44 +1,44 @@
 namespace player
 
-const ROUTE_START:u64=1
-const ROUTE_PICK:u64=2
-const ROUTE_DROP:u64=3
-const ROUTE_LIBRARY:u64=4
-const ROUTE_DEMO:u64=5
-const ROUTE_RESUME:u64=6
-const OPEN_READY:u64=1
-const OPEN_FAILED:u64=2
-const OPEN_CANCELLED:u64=3
-const OPEN_WAIT:u64=4
-const OPEN_PATH:u64=5
-const OPEN_TIMEOUT:u64=6
-const OPEN_THREAD:u64=7
-const OPEN_STOP:u64=8
-const INFO_REFRESH:u64=37200
+priv const ROUTE_START:u64=1
+priv const ROUTE_PICK:u64=2
+priv const ROUTE_DROP:u64=3
+priv const ROUTE_LIBRARY:u64=4
+priv const ROUTE_DEMO:u64=5
+priv const ROUTE_RESUME:u64=6
+priv const OPEN_READY:u64=1
+priv const OPEN_FAILED:u64=2
+priv const OPEN_CANCELLED:u64=3
+priv const OPEN_WAIT:u64=4
+priv const OPEN_PATH:u64=5
+priv const OPEN_TIMEOUT:u64=6
+priv const OPEN_THREAD:u64=7
+priv const OPEN_STOP:u64=8
+priv const INFO_REFRESH:u64=37200
 
 /// No path, media identifiers, user data or raw errors enter this record.
-struct Diagnosis {
+priv struct Diagnosis {
     route:u64=0
     stage:u64=0
     since:u64=0
     elapsed:u64=0
     gpu:bool=false
 }
-fn mark_open(mut m:Model,stage:u64) needs {Win} {
+priv fn mark_open(mut m:Model,stage:u64) needs {Win} {
     m.diagnostics.stage=stage
     m.diagnostics.elapsed=Win.ticks()-m.diagnostics.since
     if env("BLOOD_TRACE")=="1" {log("startup=stage route=${m.diagnostics.route} stage=$stage elapsed_ms=${m.diagnostics.elapsed}")}
 }
-fn route_text(route:u64) -> str {
+priv fn route_text(route:u64) -> str {
     match route {
         ROUTE_START=>"起動時の指定",ROUTE_PICK=>"ファイル選択",ROUTE_DROP=>"ドロップ",
         ROUTE_LIBRARY=>"ライブラリ",ROUTE_DEMO=>"同期デモ",ROUTE_RESUME=>"前回の続き",_=>"未選択"
     }
 }
-fn machine_type(code:u16) -> str {
+priv fn machine_type(code:u16) -> str {
     match code {0x8664=>"x64",0xaa64=>"ARM64",0x014c=>"x86",_=>"不明"}
 }
-fn os_build() -> str needs {Win} {
+priv fn os_build() -> str needs {Win} {
     let version:[u32;71]=[0;71]
     version[0]=284
     if Win.version(mut version)!=0 {return "Windows"}
@@ -47,7 +47,7 @@ fn os_build() -> str needs {Win} {
     let _=Win.machine(Win.get_pid(),mut proc,mut native)
     "Windows ${version[1]}.${version[2]}.${version[3]}   ${machine_type(native[0])}"
 }
-fn diagnostic_text(record:Diagnosis,now:u64,os:str) -> str {
+priv fn diagnostic_text(record:Diagnosis,now:u64,os:str) -> str {
     let stage=match record.stage {
         OPEN_READY=>"再生準備完了",OPEN_WAIT=>"動画の準備中",OPEN_CANCELLED=>"中止",
         OPEN_THREAD=>"準備開始",OPEN_PATH=>"入力確認",OPEN_FAILED=>"動画の読み込み",
@@ -61,7 +61,7 @@ fn diagnostic_text(record:Diagnosis,now:u64,os:str) -> str {
     let elapsed=if record.stage==OPEN_WAIT {now-record.since} else {record.elapsed}
     "Niconeon Blood   $PROJECT_VERSION\r\n$COMMIT_ID\r\n$os\r\nアプリ   Windows $ARCH_LABEL\r\n再生方式   Media Foundation / $method\r\n経路   ${route_text(record.route)}\r\n段階   $stage\r\n準備時間   ${elapsed/1000}.${(elapsed%1000)/100} 秒\r\nエラー分類   $error"
 }
-fn set_clip_value(format:u32,value:[u16]) -> bool needs {Win} {
+priv fn set_clip_value(format:u32,value:[u16]) -> bool needs {Win} {
     if format==0 {return false}
     let n=value.len()*2
     let buffer=Win.global_alloc(2,n)
@@ -73,7 +73,7 @@ fn set_clip_value(format:u32,value:[u16]) -> bool needs {Win} {
     if Win.clip_text(format,buffer)==0 {let _=Win.global_free(buffer);return false}
     true
 }
-fn copy_visible_info(h:u64,text:str) -> bool needs {Win} {
+priv fn copy_visible_info(h:u64,text:str) -> bool needs {Win} {
     if text=="" || Win.open_clip(h)==0 {return false}
     defer {let _=Win.close_clip()}
     if Win.empty_clip()==0 {return false}
@@ -82,7 +82,7 @@ fn copy_visible_info(h:u64,text:str) -> bool needs {Win} {
        !set_clip_value(Win.clip_format(wide("ExcludeClipboardContentFromMonitorProcessing")),[1,0]) {return false}
     set_clip_value(13,wide(text))
 }
-fn key_guide() -> Vec<str> {
+priv fn key_guide() -> Vec<str> {
     ["再生画面","Space|再生・一時停止","←   →|5 秒戻す・進む","Home|先頭に戻る","Shift + S|動画を閉じる",
      "↑   ↓|音量を 5 % ずつ変更","M|ミュートの切り替え","Ctrl + ↑   ↓|2 倍・等速","C|弾幕の表示切り替え",
      "Ctrl + L|コメント一覧・NGユーザー","Ctrl + Z|最後の NG 登録を取り消す","F11|全画面の切り替え","Esc|キャンセル・全画面を終了",
@@ -100,7 +100,7 @@ fn key_guide() -> Vec<str> {
      "別ウィンドウ","Ctrl + Tab|設定・一覧の次のタブへ","Ctrl + Shift + Tab|前のタブへ",
      "コメント一覧   Enter|記録時刻に移動","コメント一覧   N|選択した投稿者を NG 登録"]
 }
-fn draw_shortcuts(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
+priv fn draw_shortcuts(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
     let entries=key_guide()
     let top=scroll_content(mut d,b,entries.len().to_f32()*35.0+20.0)
     let t=d.s.palette
@@ -116,7 +116,7 @@ fn draw_shortcuts(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
         fit_label(mut d.s,rect(26.0+width,y,b.w-width-46.0,29.0),fields[1],13.0,t.text,false)
     }
 }
-fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
+priv fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     if d.kind==SHORTCUTS {draw_shortcuts(mut d,b);return}
     if d.notice!=0 {draw_notice(mut d,b);return}
     let w=b.w
@@ -149,7 +149,7 @@ fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
         button(mut d.s,SHOW_LEGAL,rect(211.0,y+309.0,176.0,37.0),"依存ライセンス",false)
     }
 }
-fn info_action(app:App,mut d:Dialog,id:u64) needs {Win} {
+priv fn info_action(app:App,mut d:Dialog,id:u64) needs {Win} {
     if id==SHOW_LEGAL || ((id==LEGAL_PREV || id==LEGAL_NEXT) && d.notice!=0) {
         show_notice(mut d,id)
     } else if id==DETAILS || id==INFO_REFRESH {

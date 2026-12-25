@@ -1,17 +1,17 @@
 namespace player
 
-const BAD_HANDLE: u64 = 0xffffffffffffffff
-const BAD_ATTR: u32 = 0xffffffff
-const REPARSE: u32 = 0x400
-const DIRECTORY: u32 = 16
+priv const BAD_HANDLE: u64 = 0xffffffffffffffff
+priv const BAD_ATTR: u32 = 0xffffffff
+priv const REPARSE: u32 = 0x400
+priv const DIRECTORY: u32 = 16
 
-fn utf16z(data: [u16]) -> str {
+priv fn utf16z(data: [u16]) -> str {
     let n: u64 = 0
     while n < data.len() && data[n] != 0 { n += 1 }
     std.utf16.utf16_to_utf8_lossy(data[0..n])
 }
 
-fn from_wide(p: u64) -> str needs { Win } {
+priv fn from_wide(p: u64) -> str needs { Win } {
     if p == 0 { return "" }
     let n = Win.length(p).to_u64()
     if n == 0 || n > 32767 { return "" }
@@ -20,23 +20,23 @@ fn from_wide(p: u64) -> str needs { Win } {
     std.utf16.utf16_to_utf8_lossy(data)
 }
 
-fn slash_at(name: str) -> u64 {
+priv fn slash_at(name: str) -> u64 {
     let n = name.len()
     while n > 0 && name.byte(n-1) != 92 && name.byte(n-1) != 47 { n -= 1 }
     n
 }
-fn basename(path: str) -> str { path[slash_at(path)..path.len()].clone() }
-fn parent_dir(path: str) -> str {
+priv fn basename(path: str) -> str { path[slash_at(path)..path.len()].clone() }
+priv fn parent_dir(path: str) -> str {
     let n = slash_at(path)
     if n == 0 { return "" }
     if n <= 3 { return path[0..n].clone() }
     path[0..n-1].clone()
 }
-fn join_path(dir: str, name: str) -> str {
+priv fn join_path(dir: str, name: str) -> str {
     if dir.ends_with("\\") { return "$dir$name" }
     "$dir\\$name"
 }
-fn stem(name: str) -> str {
+priv fn stem(name: str) -> str {
     let n = name.len()
     let start = slash_at(name)
     while n > start {
@@ -46,7 +46,7 @@ fn stem(name: str) -> str {
     name.clone()
 }
 
-fn ordinary_part(part:str) -> bool {
+priv fn ordinary_part(part:str) -> bool {
     if part=="" || part.ends_with(".") || part.ends_with(" ") {return false}
     for i in 0..part.len() {
         let c=part.byte(i)
@@ -61,7 +61,7 @@ fn ordinary_part(part:str) -> bool {
     }
     true
 }
-fn local_absolute(p: str) -> bool {
+priv fn local_absolute(p: str) -> bool {
     if p.len() < 3 || p.byte(1) != 58 || p.byte(2) != 92 || p.contains("\0") || p.contains("/") { return false }
     let letter = p.byte(0) | 32
     if letter < 97 || letter > 122 || p[2..p.len()].contains(":") { return false }
@@ -72,14 +72,14 @@ fn local_absolute(p: str) -> bool {
     true
 }
 
-fn drive_local(path: str) -> bool needs { Win } {
+priv fn drive_local(path: str) -> bool needs { Win } {
     if !local_absolute(path) { return false }
     let kind = Win.drive(wide(path[0..3]))
     kind == 2 || kind == 3 || kind == 6
 }
 
 /// Never resolve a link or junction to discover what it points at.
-fn normal_dir(dir: str, create: bool) -> bool needs { Win } {
+priv fn normal_dir(dir: str, create: bool) -> bool needs { Win } {
     if !drive_local(dir) { return false }
     if dir.len() == 3 { return true }
     let current = dir[0..3].clone()
@@ -95,7 +95,7 @@ fn normal_dir(dir: str, create: bool) -> bool needs { Win } {
     }
     true
 }
-fn absolute(s: str) -> str needs { Win } {
+priv fn absolute(s: str) -> str needs { Win } {
     if s == "" || s.starts_with("\\\\") || s.starts_with("//") || s.contains("://") || s.contains("\0") { return "" }
     let buffer = Vec.filled<u16>(32768,0)
     let n = Win.fullpath(wide(s),32768,mut buffer,0).to_u64()
@@ -104,7 +104,7 @@ fn absolute(s: str) -> str needs { Win } {
     if !local_absolute(path) { return "" }
     path
 }
-fn app_dir() -> str needs { Win } {
+priv fn app_dir() -> str needs { Win } {
     let buf = Vec.filled<u16>(32768,0)
     let n = Win.exe_path(0,mut buf,32768).to_u64()
     if n == 0 || n >= 32768 { return "" }
@@ -112,14 +112,14 @@ fn app_dir() -> str needs { Win } {
 }
 
 @derive(Copy, std.Json)
-struct Identity { volume: u32 = 0, index: u64 = 0, created: u64 = 0 }
-fn same_id(a: Identity, b: Identity) -> bool {
+priv struct Identity { volume: u32 = 0, index: u64 = 0, created: u64 = 0 }
+priv fn same_id(a: Identity, b: Identity) -> bool {
     a.index != 0 && a.volume == b.volume && a.index == b.index && a.created == b.created
 }
-fn identity(info: [u32]) -> Identity {
+priv fn identity(info: [u32]) -> Identity {
     Identity { volume: info[7], index: pair(info[12],info[11]), created: pair(info[1],info[2]) }
 }
-fn get_id(path: str, directory: bool) -> Identity needs { Win } {
+priv fn get_id(path: str, directory: bool) -> Identity needs { Win } {
     let h = Win.create_file(wide(path),0x80,7,0,3,0x02200000,0)
     if h == BAD_HANDLE { return Identity {} }
     defer { let _ = Win.shut(h) }
@@ -128,8 +128,8 @@ fn get_id(path: str, directory: bool) -> Identity needs { Win } {
     identity(info)
 }
 
-struct ReadResult { exists: bool = false, valid: bool = false, data: Vec<u8> = [] }
-fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { Win } {
+priv struct ReadResult { exists: bool = false, valid: bool = false, data: Vec<u8> = [] }
+priv fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { Win } {
     if !local_absolute(path) || !normal_dir(parent_dir(path),false) { return ReadResult { exists:true } }
     let h = Win.create_file(wide(path),0x80000000,1,0,3,0x00200000,0)
     if h == BAD_HANDLE {
@@ -152,10 +152,10 @@ fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { W
     ReadResult { exists:true, valid:true, data:move data }
 }
 
-struct CommitGuard {stop:u64=0,gate:u64=0}
+priv struct CommitGuard {stop:u64=0,gate:u64=0}
 /// Cancellation can wait only for the final atomic rename. Serialization,
 /// disk writes, flushing and comparison never hold this gate.
-fn commit_file(h:u64,info:[u8],guard:CommitGuard) -> bool needs {Win} {
+priv fn commit_file(h:u64,info:[u8],guard:CommitGuard) -> bool needs {Win} {
     if guard.gate!=0 {Win.srw_lock(guard.gate)}
     defer {if guard.gate!=0 {Win.srw_unlock(guard.gate)}}
     !cancelled(guard.stop) && Win.file_disposition(h,3,info,info.len().to_u32())!=0
@@ -164,7 +164,7 @@ fn commit_file(h:u64,info:[u8],guard:CommitGuard) -> bool needs {Win} {
 /// FILE_RENAME_INFO on both 64-bit Windows ABIs. Keep the same handle
 /// exclusively open from CREATE_NEW through flush and final publication.
 /// A failed rename disposes only our temporary file, even in a race.
-fn rename_info(path:str,replace:bool) -> Vec<u8> {
+priv fn rename_info(path:str,replace:bool) -> Vec<u8> {
     let name=wide(path)
     let bytes=2*(name.len()-1)
     let info=Vec.filled<u8>(24+bytes,0)
@@ -176,10 +176,10 @@ fn rename_info(path:str,replace:bool) -> Vec<u8> {
     }
     info
 }
-fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
+priv fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
     write_guarded(path,data,replace,CommitGuard {})
 }
-fn write_guarded(path:str,data:[u8],replace:bool,guard:CommitGuard) -> bool needs {Win} {
+priv fn write_guarded(path:str,data:[u8],replace:bool,guard:CommitGuard) -> bool needs {Win} {
     if data.len()==0 || data.len()>67108864 || !local_absolute(path) || !normal_dir(parent_dir(path),false) { return false }
     let tmp = "$path.${Win.proc_id()}.${Win.ticks()}.tmp"
     let h = Win.create_file(wide(tmp),0x40010000,0,0,1,0x80,0)
@@ -193,13 +193,13 @@ fn write_guarded(path:str,data:[u8],replace:bool,guard:CommitGuard) -> bool need
     ok
 }
 
-struct Document {
+priv struct Document {
     path: str = ""
     raw: str = ""
     writable: bool = false
     limit: u64 = 65536
 }
-fn open_doc(path: str, limit: u64) -> Document needs { Win } {
+priv fn open_doc(path: str, limit: u64) -> Document needs { Win } {
     let r = read_bytes(path,limit,true)
     let raw = std.bytes.to_str(r.data) ?? ""
     let ok = !r.exists || (r.valid && raw!="")
@@ -208,15 +208,15 @@ fn open_doc(path: str, limit: u64) -> Document needs { Win } {
 
 /// Acquire a new, exclusively opened temporary sibling. A competing
 /// writer or an existing path (including a junction) fails closed.
-fn writer_lock(path:str) -> u64 needs {Win} {
+priv fn writer_lock(path:str) -> u64 needs {Win} {
     if !local_absolute(path) || !normal_dir(parent_dir(path),false) {return BAD_HANDLE}
     Win.create_file(wide("$path.lock"),0x40010000,0,0,1,0x04200100,0)
 }
 /// Save only if the document is still the one this process loaded.
-fn save_doc(mut doc: Document, value: str) -> bool needs { Win } {
+priv fn save_doc(mut doc: Document, value: str) -> bool needs { Win } {
     save_guarded(mut doc,value,CommitGuard {})
 }
-fn save_guarded(mut doc:Document,value:str,guard:CommitGuard) -> bool needs {Win} {
+priv fn save_guarded(mut doc:Document,value:str,guard:CommitGuard) -> bool needs {Win} {
     if !doc.writable || value.len()==0 || value.len()>doc.limit { return false }
     if value==doc.raw { return true }
     let lock=writer_lock(doc.path)
@@ -229,14 +229,14 @@ fn save_guarded(mut doc:Document,value:str,guard:CommitGuard) -> bool needs {Win
     true
 }
 
-struct Launch {
+priv struct Launch {
     profile: str = ""
     media: str = ""
     explicit: bool = false
     demo: bool = false
     invalid: bool = false
 }
-fn parse_args(args: [str]) -> Launch {
+priv fn parse_args(args: [str]) -> Launch {
     let q = Launch {}
     let n: u64 = 0
     let prefix="--profile-dir"
@@ -269,7 +269,7 @@ fn parse_args(args: [str]) -> Launch {
     }
     q
 }
-fn launch() -> Launch needs { Win, std.Unsafe } {
+priv fn launch() -> Launch needs { Win, std.Unsafe } {
     let count: [u32;1] = [0]
     let argv = Win.argv(Win.command(),mut count)
     if argv==0 { return Launch { invalid:true } }
@@ -320,7 +320,7 @@ test "keep trial profiles and Windows paths local, unambiguous and separate" {
 
 /// Keep all ancestors stable while a profile is in use or a confirmed
 /// item is being removed. Do not deny ordinary reads and writes.
-fn pin_directory(mut pins:Vec<u64>,dir:str,parent:Identity) -> bool needs {Win} {
+priv fn pin_directory(mut pins:Vec<u64>,dir:str,parent:Identity) -> bool needs {Win} {
     if !drive_local(dir) {return false}
     let part=dir[0..3].clone()
     loop {
@@ -339,6 +339,6 @@ fn pin_directory(mut pins:Vec<u64>,dir:str,parent:Identity) -> bool needs {Win} 
     }
     true
 }
-fn release_pins(pins: [u64]) needs { Win } {
+priv fn release_pins(pins: [u64]) needs { Win } {
     for h in pins { let _=Win.shut(h) }
 }

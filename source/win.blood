@@ -3,32 +3,32 @@ namespace player
 /// Windows 64-bit. x64 is tested, ARM64 is a cross-build check only. COM objects are held by the owning player session.
 /// GUID fields are the two little-endian words of the 16-byte Windows GUID.
 @repr(C) @derive(Copy)
-struct Guid { a: u64, b: u64 }
+priv struct Guid { a: u64, b: u64 }
 
-const IID_IDXGISurface: Guid = Guid { a: 0x48896ac3cafcb56c, b: 0xec60d2bb239e47bf }
-const IID_ID3D11Texture2D: Guid = Guid { a: 0x4e89d2086f15aaf2, b: 0x9c4fd3359548b49a }
-const IID_ID2D1Factory: Guid = Guid { a: 0x465a6f5006152247, b: 0x07603bfd8b114592 }
-const IID_IDWriteFactory: Guid = Guid { a: 0x4b5bd838b859ee5a, b: 0x48db937ddc1ae8a2 }
-const IID_ID3D10Multithread: Guid = Guid { a: 0x4106342c9b7e4e00, b: 0xf089f604274f9fa1 }
-const IID_ID3D11VideoDevice: Guid = Guid { a: 0x4689975a10ec4d5b, b: 0x33e30fc3aad0e4b9 }
-const IID_ID3D11VideoContext: Guid = Guid { a: 0x4a743c0e61f21c45, b: 0xe4d59a0d1067ea9c }
-const IID_IMFDXGIBuffer: Guid = Guid { a: 0x48b11c9ee7174cfa, b: 0x58c2bf2662626688 }
-const IID_IDXGIDevice1: Guid = Guid { a: 0x48ba627677db970f, b: 0x2c39b443010728ba }
-const MF_SOURCE_READER_D3D_MANAGER: Guid = Guid { a: 0x4b29e1e9ec822da2, b: 0x69529f713c56d8a0 }
-const MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS: Guid = Guid { a: 0x41b9822ba634a91c, b: 0xb0123664e44d94a4 }
-const MF_SOURCE_READER_DISABLE_DXVA: Guid = Guid { a: 0x4a1e3943aa456cfd, b: 0x352eeac038187da7 }
-const MF_MT_FRAME_SIZE: Guid = Guid { a: 0x4012d6b21652c33d, b: 0x7da34908037234b8 }
-const MF_MT_MAJOR_TYPE: Guid = Guid { a: 0x4687f8c948eba18e, b: 0x8f6af9c9740a11bf }
-const MF_MT_SUBTYPE: Guid = Guid { a: 0x471442e8f7e34c9a, b: 0xe5352cd729cb4bb7 }
-const MF_PD_DURATION: Guid = Guid { a: 0x477abb8e6c990d33, b: 0x8ad8fc965d0d9885 }
-const MFMediaType_Video: Guid = Guid { a: 0x0010000073646976, b: 0x719b3800aa000080 }
-const MFMediaType_Audio: Guid = Guid { a: 0x0010000073647561, b: 0x719b3800aa000080 }
-const STRIDE: Guid = Guid { a: 0x45161e02644b4e48, b: 0xc69ad4a91cc0ebb0 }
-const NV12: Guid = Guid { a: 0x001000003231564e, b: 0x719b3800aa000080 }
-const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
-const EMPTY: Guid = Guid { a: 0, b: 0 }
+priv const IID_IDXGISurface: Guid = Guid { a: 0x48896ac3cafcb56c, b: 0xec60d2bb239e47bf }
+priv const IID_ID3D11Texture2D: Guid = Guid { a: 0x4e89d2086f15aaf2, b: 0x9c4fd3359548b49a }
+priv const IID_ID2D1Factory: Guid = Guid { a: 0x465a6f5006152247, b: 0x07603bfd8b114592 }
+priv const IID_IDWriteFactory: Guid = Guid { a: 0x4b5bd838b859ee5a, b: 0x48db937ddc1ae8a2 }
+priv const IID_ID3D10Multithread: Guid = Guid { a: 0x4106342c9b7e4e00, b: 0xf089f604274f9fa1 }
+priv const IID_ID3D11VideoDevice: Guid = Guid { a: 0x4689975a10ec4d5b, b: 0x33e30fc3aad0e4b9 }
+priv const IID_ID3D11VideoContext: Guid = Guid { a: 0x4a743c0e61f21c45, b: 0xe4d59a0d1067ea9c }
+priv const IID_IMFDXGIBuffer: Guid = Guid { a: 0x48b11c9ee7174cfa, b: 0x58c2bf2662626688 }
+priv const IID_IDXGIDevice1: Guid = Guid { a: 0x48ba627677db970f, b: 0x2c39b443010728ba }
+priv const MF_SOURCE_READER_D3D_MANAGER: Guid = Guid { a: 0x4b29e1e9ec822da2, b: 0x69529f713c56d8a0 }
+priv const MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS: Guid = Guid { a: 0x41b9822ba634a91c, b: 0xb0123664e44d94a4 }
+priv const MF_SOURCE_READER_DISABLE_DXVA: Guid = Guid { a: 0x4a1e3943aa456cfd, b: 0x352eeac038187da7 }
+priv const MF_MT_FRAME_SIZE: Guid = Guid { a: 0x4012d6b21652c33d, b: 0x7da34908037234b8 }
+priv const MF_MT_MAJOR_TYPE: Guid = Guid { a: 0x4687f8c948eba18e, b: 0x8f6af9c9740a11bf }
+priv const MF_MT_SUBTYPE: Guid = Guid { a: 0x471442e8f7e34c9a, b: 0xe5352cd729cb4bb7 }
+priv const MF_PD_DURATION: Guid = Guid { a: 0x477abb8e6c990d33, b: 0x8ad8fc965d0d9885 }
+priv const MFMediaType_Video: Guid = Guid { a: 0x0010000073646976, b: 0x719b3800aa000080 }
+priv const MFMediaType_Audio: Guid = Guid { a: 0x0010000073647561, b: 0x719b3800aa000080 }
+priv const STRIDE: Guid = Guid { a: 0x45161e02644b4e48, b: 0xc69ad4a91cc0ebb0 }
+priv const NV12: Guid = Guid { a: 0x001000003231564e, b: 0x719b3800aa000080 }
+priv const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
+priv const EMPTY: Guid = Guid { a: 0, b: 0 }
 
-extern service Win {
+priv extern service Win {
     fn set_position(arg0: u64, arg1: i64, arg2: u64, arg3: u32) -> i32 = "SetFilePointerEx"
     fn thread_ui(arg0: u32, @ptr mut arg1: [u64]) -> i32 = "GetGUIThreadInfo"
     fn active_popup(arg0: u64) -> u64 = "GetLastActivePopup"
@@ -198,7 +198,7 @@ extern service Win {
     fn wait(arg0: u64, arg1: u32) -> u32 = "WaitForSingleObject"
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
-extern service Com {
+priv extern service Com {
     @indirect fn output_color(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u32])
     @indirect fn stream_color(arg0: u64, arg1: u64, arg2: u64, arg3: u32, @ptr arg4: [u32])
     @indirect fn native_type(arg0: u64, arg1: u64, arg2: u32, arg3: u32, @ptr mut arg4: [u64]) -> i32
@@ -296,7 +296,7 @@ extern service Com {
     @indirect fn end_draw(fp: u64, p: u64, arg0: u64, arg1: u64) -> i32
     @indirect fn present(fp: u64, p: u64, arg0: u32, arg1: u32) -> i32
 }
-extern service Callbacks {
+priv extern service Callbacks {
     @c_symbol("bn_picker") fn picker_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_directory") fn directory_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_remove") fn removal_fn() -> std.ffi.CFn<fn(u64) -> u32>
@@ -312,19 +312,19 @@ extern service Callbacks {
     @c_symbol("bn_fetch") fn worker_fn() -> std.ffi.CFn<fn(u64) -> u32>
 }
 
-fn slot(p: u64, i: u64) -> u64 needs { std.Unsafe } {
+priv fn slot(p: u64, i: u64) -> u64 needs { std.Unsafe } {
     let table = std.ffi.Ptr.from_raw<u64>(p).read()
     std.ffi.Ptr.from_raw<u64>(table).read_at(i)
 }
 
-fn release(p: u64) needs { Com, std.Unsafe } {
+priv fn release(p: u64) needs { Com, std.Unsafe } {
     if p != 0 { let _ = Com.release(slot(p,2),p) }
 }
 
-fn query(p: u64, iid: Guid) -> u64 needs { Com, std.Unsafe } {
+priv fn query(p: u64, iid: Guid) -> u64 needs { Com, std.Unsafe } {
     let result: [u64;1] = [0]
     if p == 0 || Com.query(slot(p,0),p,iid,mut result) < 0 { return 0 }
     result[0]
 }
 
-fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
+priv fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }

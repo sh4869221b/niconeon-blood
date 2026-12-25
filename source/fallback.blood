@@ -2,7 +2,7 @@ namespace player
 
 /// Contiguous NV12 with the decoder's SDR color information. Only selected if hardware
 /// processing is unavailable or explicitly disabled for diagnostics.
-struct Software {
+priv struct Software {
     enabled: bool = false
     coeff:Coefficients=Coefficients {}
     width: u64 = 0
@@ -17,7 +17,7 @@ struct Software {
     x: Vec<u64> = []
 }
 
-fn configure_software(mut s: Software, t: u64, width: u32, height: u32, area:VideoArea) -> bool needs { Com, std.Unsafe } {
+priv fn configure_software(mut s: Software, t: u64, width: u32, height: u32, area:VideoArea) -> bool needs { Com, std.Unsafe } {
     if width < 2 || height < 2 || width > 8192 || height > 8192 || width%2 != 0 || height%2 != 0 { return false }
     let stride: [u32;1] = [0]
     if Com.get_u32(slot(t,7),t,STRIDE,mut stride) < 0 { stride[0] = width }
@@ -30,7 +30,7 @@ fn configure_software(mut s: Software, t: u64, width: u32, height: u32, area:Vid
     s.bgra = Vec.filled<u32>(s.out_w*s.out_h,0)
     true
 }
-fn apply_crop(mut s:Software,area:VideoArea) {
+priv fn apply_crop(mut s:Software,area:VideoArea) {
     let size=output_raster(area,true)
     s.out_w=size.w.to_u64()
     s.out_h=size.h.to_u64()
@@ -39,14 +39,14 @@ fn apply_crop(mut s:Software,area:VideoArea) {
     s.x.clear()
     for x in 0..s.out_w {s.x.push(area.x.to_u64()+(2*x+1)*area.w.to_u64()/(2*s.out_w))}
 }
-fn source_row(s:Software,y:u64) -> u64 {s.top+(2*y+1)*s.rows/(2*s.out_h)}
-fn byte_channel(value: i32) -> u32 {
+priv fn source_row(s:Software,y:u64) -> u64 {s.top+(2*y+1)*s.rows/(2*s.out_h)}
+priv fn byte_channel(value: i32) -> u32 {
     if value <= 0 { return 0 }
     if value >= 65280 { return 255 }
     (value >> 8).to_u32()
 }
 
-fn convert_nv12(mut s: Software) {
+priv fn convert_nv12(mut s: Software) {
     let base = s.stride*s.height
     for y in 0..s.out_h {
         let row = source_row(s,y)
@@ -61,7 +61,7 @@ fn convert_nv12(mut s: Software) {
     }
 }
 
-fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
     let p: [u64;1] = [0]
     if Com.out(slot(sample,41),sample,mut p) < 0 { return false }
     let buf = p[0]
@@ -74,7 +74,7 @@ fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win
     if !valid { log("error=NV12-size"); return false }
     upload_nv12(mut s,g)
 }
-fn upload_nv12(mut s:Software,g:Graphics) -> bool needs {Com,std.Unsafe} {
+priv fn upload_nv12(mut s:Software,g:Graphics) -> bool needs {Com,std.Unsafe} {
     if g.video==0 || g.raster.w.to_u64()!=s.out_w || g.raster.h.to_u64()!=s.out_h ||
         s.bgra.len()!=s.out_w*s.out_h {return false}
     convert_nv12(mut s)

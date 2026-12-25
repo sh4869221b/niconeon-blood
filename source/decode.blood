@@ -1,15 +1,15 @@
 namespace player
 
-const BAD_ROWS:str="コメントの本文または再生時刻が不正です"
-const BAD_FILE:str="yt-dlp のコメント形式を確認してください"
-const ID_MISMATCH:str="コメントファイルの動画IDが一致しません"
-const BAD_REMOTE:str="公開コメントの応答を確認できませんでした"
-const TOO_MANY:str="コメントは 15,000 件までです"
-const EMPTY_FILE:str="コメントファイルにコメントがありません"
+priv const BAD_ROWS:str="コメントの本文または再生時刻が不正です"
+priv const BAD_FILE:str="yt-dlp のコメント形式を確認してください"
+priv const ID_MISMATCH:str="コメントファイルの動画IDが一致しません"
+priv const BAD_REMOTE:str="公開コメントの応答を確認できませんでした"
+priv const TOO_MANY:str="コメントは 15,000 件までです"
+priv const EMPTY_FILE:str="コメントファイルにコメントがありません"
 
 // Raw identifiers exist only inside the decoder. No RawRow has a JSON
 // implementation. A worker must replace them with scoped tokens before use.
-struct RawRow {
+priv struct RawRow {
     row:Comment=Comment {ms:0,body:""}
     user:str=""
     anonymous:bool=false
@@ -19,13 +19,13 @@ struct RawRow {
     explicit_id:str=""
     error:str=""
 }
-struct Batch {
+priv struct Batch {
     rows:Vec<RawRow>=[]
     video:str=""
     complete:bool=false
     error:str=""
 }
-fn ascii_id(id:str) -> bool {
+priv fn ascii_id(id:str) -> bool {
     if id=="" || id.len()>128 {return false}
     for i in 0..id.len() {
         let c=id.byte(i)
@@ -33,7 +33,7 @@ fn ascii_id(id:str) -> bool {
     }
     true
 }
-fn poster_scope(video:str,id:str,anon:bool) -> str {
+priv fn poster_scope(video:str,id:str,anon:bool) -> str {
     if id=="" {return ""}
     let tagged=id.starts_with("nvc:")
     if anon || tagged {
@@ -45,14 +45,14 @@ fn poster_scope(video:str,id:str,anon:bool) -> str {
     if id.len()<=20 && id.byte(0)!=48 && digits(id) {return "u"}
     ""
 }
-fn posted_time(raw:str) -> u64 {
+priv fn posted_time(raw:str) -> u64 {
     if raw.len()<20 || raw.len()>48 {return 0}
     let t=std.time.parse_rfc3339(raw) ?? std.time.Timestamp {ns:0}
     if t.ns<=0 {return 0}
     t.ns.to_u64()/1000000000
 }
 
-fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad} {
+priv fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad} {
     let fields=item
     let seen:Map<str,bool>=Map.new()
     let result=RawRow {}
@@ -100,7 +100,7 @@ fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad} {
     result
 }
 
-fn parse_sidecar(bytes:[u8],video:str,filename:str) -> Batch fails {std.json.Bad} {
+priv fn parse_sidecar(bytes:[u8],video:str,filename:str) -> Batch fails {std.json.Bad} {
     if bytes.len()>MAX_SIDECAR {return Batch {error:"コメントファイルは 16 MiB までです"}}
     let start=if bytes.len()>=3 && bytes[0]==239 && bytes[1]==187 && bytes[2]==191 {3u64} else {0u64}
     let id=filename_id(filename)
@@ -124,7 +124,7 @@ fn parse_sidecar(bytes:[u8],video:str,filename:str) -> Batch fails {std.json.Bad
     out.complete=true
     out
 }
-fn unique_fields(c:std.json.Cursor) -> bool fails {std.json.Bad} {
+priv fn unique_fields(c:std.json.Cursor) -> bool fails {std.json.Bad} {
     let fields=c
     let seen:Map<str,bool>=Map.new()
     loop {
@@ -135,7 +135,7 @@ fn unique_fields(c:std.json.Cursor) -> bool fails {std.json.Bad} {
     }
     true
 }
-fn response_batch(bytes:[u8],video:str,mut targets:Vec<ThreadKey>) -> Batch fails {std.json.Bad} {
+priv fn response_batch(bytes:[u8],video:str,mut targets:Vec<ThreadKey>) -> Batch fails {std.json.Bad} {
     let invalid=Batch {error:BAD_REMOTE}
     if bytes.len()>MAX_REPLY || !valid_id(video) || targets.len()==0 {return invalid}
     let stream=std.json.Cursor.new(bytes)

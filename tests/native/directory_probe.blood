@@ -3,7 +3,7 @@ namespace player
 // The live filesystem probe checks normal HDROP and NTFS identity.
 // This isolated 50,000-row snapshot stresses scrolling, filtering and
 // sort preservation without creating or deleting thousands of files.
-fn probe_virtual_folder() -> bool needs {Win} {
+priv fn probe_virtual_folder() -> bool needs {Win} {
     let n=50000u64
     let lib=Library {loaded:true,page:12}
     for i in 0..n {

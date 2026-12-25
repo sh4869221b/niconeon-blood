@@ -3,13 +3,13 @@ namespace player
 /// An isolated, signed synthetic seed, no browser or network transport.
 /// Drive the production worker and UI, injecting a fixture only at the
 /// boundary where WebView2 would hand off its final page result.
-fn finish_past_worker(mut app:App,phase:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn finish_past_worker(mut app:App,phase:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let job=app.flow.past.job
     if app.flow.past.phase!=phase || job.thread==0 || Win.wait(job.thread,15000)!=0 {return false}
     service_past(mut app)
     true
 }
-fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if app.flow.job.thread!=0 || app.flow.past.phase!=0 || app.web.view!=0 || app.m.lib.prefs.thumbs {return false}
     end_lookup(mut app.flow)
     app.m.video_id=video.clone()
@@ -27,7 +27,7 @@ fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs {Win,
     service_comments(mut app)
     app.flow.job.thread==0 && app.saves.active.thread==0
 }
-fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if app.flow.past.phase!=PAST_DELAY || app.web.view!=0 || app.flow.past.page>1 {return false}
     let id=app.m.video_id.clone()
     let first=app.flow.past.page==0
@@ -47,7 +47,7 @@ fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,std.Un
     if raw.starts_with("{") {return finish_past_worker(mut app,PAST_PAGE)}
     true
 }
-fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !app.m.config.offline || !app.p.t.paused || app.web.phase!=0 || app.windows.len()!=0 ||
         app.m.config.restore_login || app.m.lib.prefs.thumbs {return false}
     let time=app.p.t.media

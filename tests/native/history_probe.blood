@@ -1,9 +1,9 @@
 namespace player
 
-fn fake_page() -> str {
+priv fn fake_page() -> str {
     r#"{"targets":"[{\"id\":\"105\",\"fork\":\"main\"}]","page":"{\"meta\":{\"status\":200},\"data\":{\"threads\":[{\"id\":\"105\",\"fork\":\"main\",\"commentCount\":2,\"comments\":[{\"body\":\"一件目\",\"vposMs\":710,\"id\":\"new_1\",\"postedAt\":\"2021-01-01T00:00:00Z\",\"userId\":\"11899172\",\"commands\":[\"big\",\"red\"]},{\"body\":\"二件目\",\"vposMs\":350,\"id\":\"new_2\",\"postedAt\":\"2020-01-01T00:00:00Z\",\"userId\":\"11899172\"}]}]}}"}"#
 }
-fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
+priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     let signing=signer(profile)
     defer {close_signer(mut signing)}
     if signing.provider==0 {return false}

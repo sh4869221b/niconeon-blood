@@ -1,7 +1,7 @@
 namespace player
 
 @derive(Copy)
-struct Theme {
+priv struct Theme {
     dark: bool = true
     contrast: bool = false
     still: bool = false
@@ -23,37 +23,37 @@ struct Theme {
     video: u32 = 0x070b11
     on_select: u32 = 0xf1f6fc
 }
-fn light_palette() -> Theme {
+priv fn light_palette() -> Theme {
     Theme { dark:false,bg:0xf3f6fa,bar:0xffffff,raised:0xe9eff5,hover:0xdfeaf2,line:0xc9d5e2,
         text:0x122033,muted:0x4d6076,accent:0x007961,on_accent:0xffffff,select:0xc9f4e9,
         inactive:0xdde6f1,focus:0x0057ba,danger:0xb72638,video:0x090f17,on_select:0x083b34 }
 }
-fn reverse_rgb(c: u32) -> u32 { ((c&255)<<16) | (c&0xff00) | ((c>>16)&255) }
-fn preference(key:str,label:str,mut value:u32) -> bool needs {Win} {
+priv fn reverse_rgb(c: u32) -> u32 { ((c&255)<<16) | (c&0xff00) | ((c>>16)&255) }
+priv fn preference(key:str,label:str,mut value:u32) -> bool needs {Win} {
     let data:[u32;1]=[0]
     let n:[u32;1]=[4]
     if Win.reg_dword(-2147483647,wide(key),wide(label),0x10,0,mut data,mut n)!=0 || n[0]!=4 {return false}
     value=data[0]
     true
 }
-fn registry_flag(label: str, default_on: bool) -> bool needs { Win } {
+priv fn registry_flag(label: str, default_on: bool) -> bool needs { Win } {
     let value=0u32
     if !preference(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",label,mut value) {return default_on}
     value!=0
 }
-fn linear_ink(channel:u32) -> f64 {
+priv fn linear_ink(channel:u32) -> f64 {
     let x=(channel & 255).to_f64()/255.0
     if x<=0.04045 {x/12.92} else {std.f64.pow((x+0.055)/1.055,2.4)}
 }
-fn luminance(c:u32) -> f64 {
+priv fn luminance(c:u32) -> f64 {
     linear_ink(c>>16)*0.2126+linear_ink(c>>8)*0.7152+linear_ink(c)*0.0722
 }
-fn color_ratio(a:u32,b:u32) -> f64 {
+priv fn color_ratio(a:u32,b:u32) -> f64 {
     let x=luminance(a)+0.05
     let y=luminance(b)+0.05
     if x>y {x/y} else {y/x}
 }
-fn mix_ink(base:u32,tint:u32,pct:u32) -> u32 {
+priv fn mix_ink(base:u32,tint:u32,pct:u32) -> u32 {
     let color=0u32
     for shift in [0u32,8u32,16u32] {
         let a=(base>>shift)&255
@@ -65,7 +65,7 @@ fn mix_ink(base:u32,tint:u32,pct:u32) -> u32 {
 // Use the Windows accent as the starting point. It may be as dark as
 // the sidebar or as bright as white. The same ink is used on buttons,
 // switches, the seek track, links and hover/selection indicators.
-fn desktop_accent(mut t:Theme,accent:u32) {
+priv fn desktop_accent(mut t:Theme,accent:u32) {
     if t.contrast {return}
     let color=accent
     for step in 0..21u32 {
@@ -78,17 +78,17 @@ fn desktop_accent(mut t:Theme,accent:u32) {
     t.on_select=t.text
     t.focus=mix_ink(color,t.text,24)
 }
-fn text_preference(raw:u32) -> u32 {
+priv fn text_preference(raw:u32) -> u32 {
     if raw>=100 && raw<=500 {raw} else {100u32}
 }
-fn contrast_theme(bg:u32,fg:u32,hi:u32,on:u32) -> Theme {
+priv fn contrast_theme(bg:u32,fg:u32,hi:u32,on:u32) -> Theme {
     Theme {dark:luminance(bg)<luminance(fg),contrast:true,still:true,opaque:true,bg,bar:bg,raised:bg,hover:hi,line:fg,text:fg,
         muted:fg,accent:hi,on_accent:on,select:hi,inactive:bg,focus:fg,danger:fg,video:bg,on_select:on}
 }
-fn row_ink(t:Theme,selected:bool,active:bool,hover:bool) -> u32 {
+priv fn row_ink(t:Theme,selected:bool,active:bool,hover:bool) -> u32 {
     if (selected && active) || (!selected && t.contrast && hover) {t.on_select} else {t.text}
 }
-fn current_theme(mode: u64) -> Theme needs { Win } {
+priv fn current_theme(mode: u64) -> Theme needs { Win } {
     let contrast: [u32;4]=[16,0,0,0]
     let hc=Win.system_settings(0x42,16,mut contrast,0)!=0 && (contrast[1]&1)!=0
     let animation: [u32;1]=[1]
@@ -116,12 +116,12 @@ fn current_theme(mode: u64) -> Theme needs { Win } {
     theme.opaque=!registry_flag("EnableTransparency",true)
     theme
 }
-fn set_window_theme(hwnd: u64,theme: Theme) needs { Win } {
+priv fn set_window_theme(hwnd: u64,theme: Theme) needs { Win } {
     let dark=if theme.dark && !theme.contrast {1u32} else {0u32}
     if Win.dwm_attr(hwnd,20,[dark],4)<0 { let _=Win.dwm_attr(hwnd,19,[dark],4) }
     let _=Win.default_theme(hwnd,wide(if dark==1 {"DarkMode_Explorer"} else {"Explorer"}),0)
 }
-fn theme_name(i: u64) -> str {
+priv fn theme_name(i: u64) -> str {
     match i {1=>"ライト",2=>"ダーク",_=>"システム"}
 }
 test "text palettes distinguish selection and COLORREF swaps red and blue" {

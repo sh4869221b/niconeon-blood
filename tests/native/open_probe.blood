@@ -2,7 +2,7 @@ namespace player
 
 // Hold a real, decoded first frame behind a manual event. This models a
 // late SourceReader return without sleeping in or modifying the decoder.
-fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if app.retiring.task.thread!=0 || app.opening.task.thread!=0 {return false}
     let ready=prepare_open(first,0,0)
     if ready.task.thread==0 {return false}

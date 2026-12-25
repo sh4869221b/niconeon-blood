@@ -4,7 +4,7 @@ namespace player
 // sync clip or an opt-in local Front Left test recording. Render the
 // exact production hop sequence before XAudio2, without a sound device,
 // a microphone, loopback scheduling or the platform mixer.
-fn fixture_format(reader:u64,stride:u64) -> bool needs {Win,Com,std.Unsafe} {
+priv fn fixture_format(reader:u64,stride:u64) -> bool needs {Win,Com,std.Unsafe} {
     let p:[u64;1]=[0]
     if Com.out_index(slot(reader,6),reader,AUDIO,mut p)<0 {return false}
     let t=p[0]
@@ -16,11 +16,11 @@ fn fixture_format(reader:u64,stride:u64) -> bool needs {Win,Com,std.Unsafe} {
         std.ffi.Ptr.from_raw<u16>(p[0]+2).read().to_u64()==stride/2 && std.ffi.Ptr.from_raw<u16>(p[0]+12).read().to_u64()==stride &&
         std.ffi.Ptr.from_raw<u16>(p[0]+14).read()==16
 }
-struct FixturePCM {
+priv struct FixturePCM {
     data:Vec<u8>=[]
     stops:Vec<u64>=[]
 }
-fn fixture_input(file:str,stride:u64,mut source:FixturePCM) -> bool needs {Win,Com,std.Unsafe} {
+priv fn fixture_input(file:str,stride:u64,mut source:FixturePCM) -> bool needs {Win,Com,std.Unsafe} {
     if !normal_dir(parent_dir(file),false) {return false}
     if !((stride==2 && basename(file)=="sync.mp4") || (stride==4 && basename(file)=="front-left.mp4")) {return false}
     let a=Audio {reader:reader_for(file,0,AUDIO),rate:48000,align:stride,fmt:shape(48000,stride,2)}
@@ -41,7 +41,7 @@ fn fixture_input(file:str,stride:u64,mut source:FixturePCM) -> bool needs {Win,C
     }
     false
 }
-fn render_fixture(source:FixturePCM,stride:u64,speed:u64,mut pcm:Vec<u8>) -> bool {
+priv fn render_fixture(source:FixturePCM,stride:u64,speed:u64,mut pcm:Vec<u8>) -> bool {
     // Feed every rate from one decode. Preserve packet boundaries and
     // timestamp correction, including a separate empty EOS read.
     let a=Audio {rate:48000,align:stride,fmt:shape(48000,stride,2),speed}
@@ -72,7 +72,7 @@ fn render_fixture(source:FixturePCM,stride:u64,speed:u64,mut pcm:Vec<u8>) -> boo
         a.submitted!=(a.decoded*100+speed-1)/speed {return false}
     true
 }
-fn pcm_fixture(q:Launch,source:FixturePCM,speed:u64) -> bool needs {Win} {
+priv fn pcm_fixture(q:Launch,source:FixturePCM,speed:u64) -> bool needs {Win} {
     let pcm:Vec<u8>=[]
     if !render_fixture(source,4,speed,mut pcm) {return false}
     let wav=std.bytes.Bytes.with_capacity(44+pcm.len())
@@ -93,7 +93,7 @@ fn pcm_fixture(q:Launch,source:FixturePCM,speed:u64) -> bool needs {Win} {
     log("probe=pcm-$speed-${source.data.len()/4}-${pcm.len()/2}")
     true
 }
-fn probe_pcm(q:Launch) -> bool needs {Win,Com,std.Unsafe} {
+priv fn probe_pcm(q:Launch) -> bool needs {Win,Com,std.Unsafe} {
     let source=FixturePCM {}
     if !fixture_input(absolute(q.media),4,mut source) {return false}
     for rate in [100u64,200u64,50u64,75u64,125u64,175u64] {

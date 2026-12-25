@@ -2,22 +2,22 @@ namespace player
 
 // Store times 1 second ahead of media. This represents a negative entrance
 // at t=0 without wrapping and keeps the original timestamp for histograms.
-const LEAD:u64=1000
-const MOVING_MS:u64=4000
-const STILL_MS:u64=3000
-const HISTORY_BUDGET:u64=192
+priv const LEAD:u64=1000
+priv const MOVING_MS:u64=4000
+priv const STILL_MS:u64=3000
+priv const HISTORY_BUDGET:u64=192
 @derive(Copy)
-struct Entrance {row:u64,start:u64,end:u64,mode:u64}
+priv struct Entrance {row:u64,start:u64,end:u64,mode:u64}
 @derive(Copy)
-struct Extent {y:f32=0.0,w:f32=0.0,h:f32=0.0}
+priv struct Extent {y:f32=0.0,w:f32=0.0,h:f32=0.0}
 @derive(Copy)
-struct Band {a:f32,b:f32}
-struct Track {
+priv struct Band {a:f32,b:f32}
+priv struct Track {
     cues:Vec<Entrance>=[]
     fixed:Vec<u64>=[]
     cuts:Vec<u64>=[]
 }
-fn make_track(rows:[Comment]) -> Track {
+priv fn make_track(rows:[Comment]) -> Track {
     let t=Track {}
     let ends:Vec<u64>=[]
     for i in 0..rows.len() {
@@ -53,7 +53,7 @@ fn make_track(rows:[Comment]) -> Track {
     }
     t
 }
-fn restart_point(cuts:[u64],ms:u64) -> u64 {
+priv fn restart_point(cuts:[u64],ms:u64) -> u64 {
     let lo=0u64
     let hi=cuts.len()
     while lo<hi {
@@ -62,7 +62,7 @@ fn restart_point(cuts:[u64],ms:u64) -> u64 {
     }
     if lo==0 {0u64} else {cuts[lo-1]}
 }
-fn scan_from(cues:[Entrance],ms:u64) -> u64 {
+priv fn scan_from(cues:[Entrance],ms:u64) -> u64 {
     if ms<MOVING_MS {return 0}
     let lo=0u64
     let hi=cues.len()
@@ -73,14 +73,14 @@ fn scan_from(cues:[Entrance],ms:u64) -> u64 {
     }
     lo
 }
-fn x_at(c:Entrance,ms:u64,width:f32,view:f32) -> f32 {
+priv fn x_at(c:Entrance,ms:u64,width:f32,view:f32) -> f32 {
     if c.mode!=0 {return (view-width)*0.5}
     let d=if ms<=c.start {0u64} else {ms-c.start}
     view-(view+width)*d.to_f32()/MOVING_MS.to_f32()
 }
 /// Horizontal separation is affine throughout the shared lifetime. If the
 /// same side stays clear at both endpoints, the two bands may be reused.
-fn crossing(a:Entrance,wa:f32,b:Entrance,wb:f32,view:f32,pad:f32) -> bool {
+priv fn crossing(a:Entrance,wa:f32,b:Entrance,wb:f32,view:f32,pad:f32) -> bool {
     let start=std.num.max(a.start,b.start)
     let end=std.num.min(a.end,b.end)
     if start>=end {return false}
@@ -88,11 +88,11 @@ fn crossing(a:Entrance,wa:f32,b:Entrance,wb:f32,view:f32,pad:f32) -> bool {
     let right=x_at(a,end,wa,view)-x_at(b,end,wb,view)
     !(maxf(left,right)<=-wa-pad || minf(left,right)>=wb+pad)
 }
-fn band_for(other:Extent,height:f32,from_bottom:bool,pad:f32) -> Band {
+priv fn band_for(other:Extent,height:f32,from_bottom:bool,pad:f32) -> Band {
     let y=if from_bottom {height-other.y-other.h} else {other.y}
     Band {a:maxf(0.0,y-pad),b:minf(height,y+other.h+pad)}
 }
-fn first_gap(sorted:[Band],h:f32,height:f32) -> f32 {
+priv fn first_gap(sorted:[Band],h:f32,height:f32) -> f32 {
     let y=0.0f32
     for b in sorted {
         if y+h<=b.a {return y}
@@ -100,12 +100,12 @@ fn first_gap(sorted:[Band],h:f32,height:f32) -> f32 {
     }
     if y+h<=height {y} else {-1.0f32}
 }
-fn cost_at(bands:[Band],y:f32,h:f32) -> f32 {
+priv fn cost_at(bands:[Band],y:f32,h:f32) -> f32 {
     let total=0.0f32
     for b in bands {total+=maxf(0.0,minf(b.b,y+h)-maxf(b.a,y))}
     total
 }
-fn least_overlap(bands:[Band],h:f32,height:f32) -> f32 {
+priv fn least_overlap(bands:[Band],h:f32,height:f32) -> f32 {
     let best=0.0f32
     let low=cost_at(bands,best,h)
     for b in bands {
@@ -117,7 +117,7 @@ fn least_overlap(bands:[Band],h:f32,height:f32) -> f32 {
     }
     best
 }
-fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_bottom:bool,avoid:bool) -> f32 {
+priv fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_bottom:bool,avoid:bool) -> f32 {
     if h>=height {return if avoid && tight.len()!=0 {-1.0f32} else {0.0f32}}
     padded.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
     let y=first_gap(padded,h,height)
@@ -133,15 +133,15 @@ fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_botto
 // For crowded intervals accumulate outward-rounded coverage into 180 bands.
 // Only occupancy is rounded. All glyphs use their actual dimensions.
 @derive(Copy)
-struct Coverage {delta:[i32;181]=[0;181]}
-fn cover(mut c:Coverage,b:Band,height:f32) {
+priv struct Coverage {delta:[i32;181]=[0;181]}
+priv fn cover(mut c:Coverage,b:Band,height:f32) {
     let a=boundf(b.a*180.0/height,0.0,180.0).to_u64()
     let raw=boundf(b.b*180.0/height,0.0,180.0)
     let stop=raw.to_u64()
     if stop.to_f32()<raw {stop+=1}
     if stop>a {c.delta[a]+=1;c.delta[stop]-=1}
 }
-fn coverage_y(c:Coverage,h:f32,height:f32,from_bottom:bool,require_gap:bool) -> f32 {
+priv fn coverage_y(c:Coverage,h:f32,height:f32,from_bottom:bool,require_gap:bool) -> f32 {
     let distances:[f32;181]=[0.0;181]
     let tally=0i32
     let unit=height/180.0

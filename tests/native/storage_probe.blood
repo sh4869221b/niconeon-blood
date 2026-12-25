@@ -1,6 +1,6 @@
 namespace player
 
-fn probe_storage(dir:str) -> bool needs {Win} {
+priv fn probe_storage(dir:str) -> bool needs {Win} {
     let path=join_path(dir,"設定の競合.json")
     let a=open_doc(path,8192)
     let b=open_doc(path,8192)

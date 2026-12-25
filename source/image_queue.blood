@@ -1,6 +1,6 @@
 namespace player
 
-fn visible_ids(lib:Library,show:bool) -> Vec<str> {
+priv fn visible_ids(lib:Library,show:bool) -> Vec<str> {
     let ids:Vec<str>=[]
     if !show || !lib.prefs.thumbs || !lib.loaded {return ids}
     for i in lib.top..std.num.min(lib.visible.len(),lib.top+lib.page) {
@@ -10,17 +10,17 @@ fn visible_ids(lib:Library,show:bool) -> Vec<str> {
     }
     move ids
 }
-fn pause_thumbnails(mut images:Images) needs {Win} {
+priv fn pause_thumbnails(mut images:Images) needs {Win} {
     for x in mut images.active {retire(mut images.stale,mut x.job)}
     images.active.clear()
     images.wanted.clear()
 }
-fn stop_thumbnails(mut images:Images) needs {Win,Com,std.Unsafe} {
+priv fn stop_thumbnails(mut images:Images) needs {Win,Com,std.Unsafe} {
     pause_thumbnails(mut images)
     reap(mut images.stale,true)
     clear_images(mut images)
 }
-fn update_visible(mut images:Images,ids:Vec<str>,offline:bool) needs {Win,Com,std.Unsafe} {
+priv fn update_visible(mut images:Images,ids:Vec<str>,offline:bool) needs {Win,Com,std.Unsafe} {
     if offline!=images.offline {
         pause_thumbnails(mut images)
         clear_images(mut images)
@@ -44,11 +44,11 @@ fn update_visible(mut images:Images,ids:Vec<str>,offline:bool) needs {Win,Com,st
     }
     images.wanted=ids.clone()
 }
-fn image_pending(images:Images,id:str) -> bool {
+priv fn image_pending(images:Images,id:str) -> bool {
     for item in images.active {if item.id==id {return true}}
     false
 }
-fn poll_images(mut images:Images,rt:u64,profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn poll_images(mut images:Images,rt:u64,profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=false
     reap(mut images.stale,false)
     let i=0u64

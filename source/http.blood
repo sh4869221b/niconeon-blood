@@ -1,18 +1,18 @@
 namespace player
 
-const MAX_REPLY: u64 = 8388608
-const REQUEST_HEADERS: str = "Accept: */*\r\nAccept-Language: ja-JP,ja;q=0.9\r\nX-Niconico-Language: ja-jp\r\nX-Frontend-ID: 6\r\nX-Frontend-Version: 0\r\nReferer: https://www.nicovideo.jp/\r\nOrigin: https://www.nicovideo.jp\r\n"
+priv const MAX_REPLY: u64 = 8388608
+priv const REQUEST_HEADERS: str = "Accept: */*\r\nAccept-Language: ja-JP,ja;q=0.9\r\nX-Niconico-Language: ja-jp\r\nX-Frontend-ID: 6\r\nX-Frontend-Version: 0\r\nReferer: https://www.nicovideo.jp/\r\nOrigin: https://www.nicovideo.jp\r\n"
 
-fn stopped(cancel: u64, start: u64) -> bool needs { Win } {
+priv fn stopped(cancel: u64, start: u64) -> bool needs { Win } {
     Win.wait(cancel,0) != 258 || Win.ticks() - start > 30000
 }
 
 /// Synchronous WinHTTP on one background thread. No redirects, cookies,
 /// automatic authentication, certificate overrides, or file/URL arguments.
-fn request(session:u64,host:str,path:str,body:str,cancel:u64,start:u64) -> Vec<u8> needs {Win} {
+priv fn request(session:u64,host:str,path:str,body:str,cancel:u64,start:u64) -> Vec<u8> needs {Win} {
     request_bytes(session,host,path,body,cancel,start,MAX_REPLY,true)
 }
-fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u64,limit:u64,utf8:bool) -> Vec<u8> needs {Win} {
+priv fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u64,limit:u64,utf8:bool) -> Vec<u8> needs {Win} {
     if stopped(cancel,start) { return [] }
     let conn = Win.connect(session,wide(host),443,0)
     if conn == 0 { log("http=connect code=${Win.last_error()}"); return [] }
@@ -55,7 +55,7 @@ fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u64,lim
     move result
 }
 
-fn guest_batch(id:str,cancel:u64) -> Batch needs { Win } {
+priv fn guest_batch(id:str,cancel:u64) -> Batch needs { Win } {
     let bad=Batch {error:"公開コメントを取得できませんでした"}
     if id == "" || id != video_id(id) { return bad }
     let start = Win.ticks()

@@ -1,17 +1,17 @@
 namespace player
 
-fn pos_of(lib:Library,name:str) -> u64 {
+priv fn pos_of(lib:Library,name:str) -> u64 {
     for i in 0..lib.visible.len() {if at(lib,i).name==name {return i}}
     lib.visible.len()
 }
-fn right_click_row(mut app:App,pos:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn right_click_row(mut app:App,pos:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let r=area_for(app.s,ROW_ID+pos)
     if r.h<=0.0 {return false}
     let pt=local_point(app.s,cx(r),cy(r))
     if Win.post(app.s.hwnd,0x204,2,pt)==0 || Win.post(app.s.hwnd,0x205,0,pt)==0 {return false}
     advance_test(mut app,90) && app.m.popup.kind==LIBRARY && app.m.popup.row==pos
 }
-fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     let movie=app.m.media.clone()
     if !test_click(mut app,ROW_ID+1) || !right_click_row(mut app,2) ||
@@ -38,7 +38,7 @@ fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} 
     log("probe=context-row-preserved-selection-and-generation-ok")
     true
 }
-fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let pos=pos_of(app.m.lib,name)
     if pos>=app.m.lib.visible.len() || !test_click(mut app,ROW_ID+pos) {return false}
     if app.m.lib.count!=1 || app.s.focus!=LIBRARY {log("probe=selection-missing");return false}
@@ -47,7 +47,7 @@ fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbacks,Co
     if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=name {return false}
     in_window(app.s,ACCEPT) && in_window(app.s,CANCEL)
 }
-fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let start=Win.ticks()
     while Win.ticks()-start<18000 {
         if !advance_test(mut app,10) {return false}
@@ -57,7 +57,7 @@ fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
 }
 /// Only runs against CREATE_NEW fixtures inside an exclusively created
 /// child of the new test profile. A folder is never a valid target.
-fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let root=join_path(app.m.profile,"処理専用")
     if Win.mkdir(wide(root),0)==0 || Win.mkdir(wide(join_path(root,"触れないフォルダー")),0)==0 {return false}
     let keep=join_path(root,"a.txt")

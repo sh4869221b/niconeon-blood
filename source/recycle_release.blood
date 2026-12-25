@@ -4,7 +4,7 @@ namespace player
 // active Media Foundation session. It does so after path validation, using
 // the still-open video handle to identify the exact child of a folder.
 @derive(std.Json)
-struct ReleaseGate {
+priv struct ReleaseGate {
     abort:u64=0
     request:u64=0
     released:u64=0
@@ -12,13 +12,13 @@ struct ReleaseGate {
     id:Identity=Identity {}
 }
 @derive(std.Json)
-struct RemovalOrder {item:RemovalTarget=RemovalTarget {},gate:ReleaseGate=ReleaseGate {}}
+priv struct RemovalOrder {item:RemovalTarget=RemovalTarget {},gate:ReleaseGate=ReleaseGate {}}
 
-fn close_gate(mut gate:ReleaseGate) needs {Win} {
+priv fn close_gate(mut gate:ReleaseGate) needs {Win} {
     for h in [gate.abort,gate.request,gate.released] {if h!=0 {let _=Win.shut(h)}}
     gate=ReleaseGate {}
 }
-fn playback_path(app:App) -> str needs {Win} {
+priv fn playback_path(app:App) -> str needs {Win} {
     let h=app.p.pin
     if h==0 || h==BAD_HANDLE {return ""}
     let info:[u32;13]=[0;13]
@@ -26,11 +26,11 @@ fn playback_path(app:App) -> str needs {Win} {
         !same_id(identity(info),app.m.active_id) {return ""}
     canonical_name(h)
 }
-fn affects_movie(item:RemovalTarget,path:str,id:Identity) -> bool {
+priv fn affects_movie(item:RemovalTarget,path:str,id:Identity) -> bool {
     if item.directory {return within_folder(path,join_path(item.dir,item.name))}
     same_id(item.id,id)
 }
-fn prepare_gate(app:App,item:RemovalTarget,mut gate:ReleaseGate) -> str needs {Win} {
+priv fn prepare_gate(app:App,item:RemovalTarget,mut gate:ReleaseGate) -> str needs {Win} {
     gate.abort=Win.create_event(0,1,0,0)
     if gate.abort==0 {return REMOVE_CHANGED}
     if app.m.media=="" {return ""}
@@ -46,7 +46,7 @@ fn prepare_gate(app:App,item:RemovalTarget,mut gate:ReleaseGate) -> str needs {W
     if gate.request==0 || gate.released==0 {return RELEASE_ERROR}
     ""
 }
-fn service_release(mut app:App) needs {Win,Com,std.Unsafe} {
+priv fn service_release(mut app:App) needs {Win,Com,std.Unsafe} {
     let gate=app.m.removal.gate
     if gate.request==0 || Win.wait(gate.request,0)!=0 || Win.wait(gate.released,0)!=258 || cancelled(gate.abort) {return}
     if app.m.removal.stop || app.m.pending!="" || !same_id(app.m.active_id,gate.id) || playback_path(app)!=gate.path {
@@ -57,7 +57,7 @@ fn service_release(mut app:App) needs {Win,Com,std.Unsafe} {
     focus_player(mut app,CANCEL)
     let _=Win.signal(gate.released)
 }
-fn exclusive_video(path:str,id:Identity,abort:u64) -> str needs {Win} {
+priv fn exclusive_video(path:str,id:Identity,abort:u64) -> str needs {Win} {
     let started=Win.ticks()
     loop {
         if cancelled(abort) {return REMOVE_CANCELLED}
@@ -73,7 +73,7 @@ fn exclusive_video(path:str,id:Identity,abort:u64) -> str needs {Win} {
         Win.sleep(50)
     }
 }
-fn release_video(gate:ReleaseGate) -> str needs {Win} {
+priv fn release_video(gate:ReleaseGate) -> str needs {Win} {
     if cancelled(gate.abort) {return REMOVE_CANCELLED}
     if gate.request==0 {return if gate.path=="" {""} else {RELEASE_ERROR}}
     if gate.released==0 || gate.abort==0 || gate.id.index==0 || gate.path=="" ||

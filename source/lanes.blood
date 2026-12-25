@@ -1,15 +1,17 @@
 namespace player
-const W: f32 = 1280.0
-const DURATION: u64 = 4000000000u64
-const INTERVAL: u64 = 100000000u64
+priv const W: f32 = 1280.0
+priv const DURATION: u64 = 4000000000u64
+priv const INTERVAL: u64 = 100000000u64
 
-@derive(Copy) struct Cue {
+@derive(Copy)
+priv struct Cue {
     start: u64
     lane: u64
     label: u64
     width: f32
 }
-@derive(Copy) struct Active {
+@derive(Copy)
+priv struct Active {
     key: u64
     x: f32
     y: f32
@@ -17,7 +19,7 @@ const INTERVAL: u64 = 100000000u64
     label: u64
 }
 
-fn position(c: Cue, now: u64) -> f32 {
+priv fn position(c: Cue, now: u64) -> f32 {
     if c.lane >= 16u64 { return (W - c.width) / 2.0 }
     let elapsed = now - c.start
     W - (W + c.width) * elapsed.to_f32() / DURATION.to_f32()
@@ -25,7 +27,7 @@ fn position(c: Cue, now: u64) -> f32 {
 
 /// Fixed duration scrolling lane allocation: check both start clearance and
 /// possible tail collision at the earlier cue's exit time. No unbounded overlap.
-fn first_live(cues: [Cue], now: u64) -> u64 {
+priv fn first_live(cues: [Cue], now: u64) -> u64 {
     if now < DURATION { return 0u64 }
     let cutoff = now - DURATION
     let lo = 0u64
@@ -37,7 +39,7 @@ fn first_live(cues: [Cue], now: u64) -> u64 {
     lo
 }
 
-fn allocate(cues: [Cue], at: u64, width: f32, lane: u64) -> bool {
+priv fn allocate(cues: [Cue], at: u64, width: f32, lane: u64) -> bool {
     for i in first_live(cues, at)..cues.len() {
         let old = cues[i]
         if old.start > at { break }
@@ -51,7 +53,7 @@ fn allocate(cues: [Cue], at: u64, width: f32, lane: u64) -> bool {
     true
 }
 
-fn prepare(widths: [f32; 8], count: u64) -> Vec<Cue> {
+priv fn prepare(widths: [f32; 8], count: u64) -> Vec<Cue> {
     let cues = Vec.with_capacity<Cue>(count)
     for i in 0..count {
         let at = i * INTERVAL
@@ -66,13 +68,13 @@ fn prepare(widths: [f32; 8], count: u64) -> Vec<Cue> {
     move cues
 }
 
-fn lane_y(lane: u64) -> f32 {
+priv fn lane_y(lane: u64) -> f32 {
     if lane >= 19u64 { return 594.0 + (lane - 19u64).to_f32() * 38.0 }
     if lane >= 16u64 { return 8.0 + (lane - 16u64).to_f32() * 38.0 }
     lane.to_f32() * 38.0 + 122.0
 }
 
-fn visible_into(cues: [Cue], now: u64, mut act: Vec<Active>) {
+priv fn visible_into(cues: [Cue], now: u64, mut act: Vec<Active>) {
     act.clear()
     for i in first_live(cues, now)..cues.len() {
         let c = cues[i]
@@ -94,7 +96,7 @@ test "lanes allocate all synthetic comments" {
 }
 
 // Reference scan for proving the bounded scan yields identical positions.
-fn reference_visible(cues: [Cue], now: u64) -> Vec<Active> {
+priv fn reference_visible(cues: [Cue], now: u64) -> Vec<Active> {
     let act: Vec<Active> = []
     for i in 0..cues.len() {
         let c = cues[i]

@@ -1,18 +1,18 @@
 namespace player
 
-fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
+priv fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
     if up {return std.num.min(max,value+amount)}
     if value<=amount {return 0}
     value-amount
 }
-fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
+priv fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
     let _=attempt_seek(mut app,requested)
 }
-const SEEK_REFUSED:str="位置を変更できません。元の位置を維持します"
-const SEEK_UNREADABLE:str="指定した位置を読み込めませんでした"
+priv const SEEK_REFUSED:str="位置を変更できません。元の位置を維持します"
+priv const SEEK_UNREADABLE:str="指定した位置を読み込めませんでした"
 // Signal success only once the new picture is ready. A rejected
 // operation must not stop, unmute, re-time, or tear down current playback.
-fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
+priv fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
     if app.m.media=="" || app.p.t.length==0 {return false}
     let ended=app.p.t.ended
     let end=app.p.t.length
@@ -37,7 +37,7 @@ fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
     mark_dirty(mut app)
     ready
 }
-fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
+priv fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
     let n=std.num.min(value,100u64)
     app.p.a.volume=n
     app.p.a.muted=mute
@@ -51,7 +51,7 @@ fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
     }
     mark_dirty(mut app)
 }
-fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Unsafe} {
+priv fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Unsafe} {
     let speed=proposed.speed
     if speed<50 || speed>200 || !proposed.rates.contains(speed) {return false}
     if app.m.media!="" && !change_rate(mut app.p,speed) {
@@ -65,20 +65,20 @@ fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Unsafe}
     mark_dirty(mut app)
     true
 }
-fn set_rate(mut app:App,value:u64) -> bool needs {Win,Com,std.Unsafe} {
+priv fn set_rate(mut app:App,value:u64) -> bool needs {Win,Com,std.Unsafe} {
     let proposed=app.m.config.clone()
     if !proposed.rates.contains(value) && !add_preset(mut proposed,value) {return false}
     proposed.speed=value
     commit_rate(mut app,proposed)
 }
-fn focus_player(mut app:App,id:u64) needs {Win} {
+priv fn focus_player(mut app:App,id:u64) needs {Win} {
     app.s.focus=id
     app.s.key_hint=0
     if id!=LIBRARY {app.m.lib.enter_when_ready=false}
     if id!=SEARCH && Win.focus()!=app.s.hwnd {let _=Win.set_focus(app.s.hwnd)}
     app.s.dirty=true
 }
-fn toggle_panel(mut app:App,show:bool) needs {Win} {
+priv fn toggle_panel(mut app:App,show:bool) needs {Win} {
     if app.m.full {return}
     if app.s.width<NARROW_WINDOW {app.m.drawer=show}
     else {app.m.lib.prefs.show=show;app.m.drawer=false}
@@ -86,7 +86,7 @@ fn toggle_panel(mut app:App,show:bool) needs {Win} {
     focus_player(mut app,if show {LIBRARY} else {PANEL})
     mark_dirty(mut app)
 }
-fn navigate(mut app:App,path:str) needs {Win} {
+priv fn navigate(mut app:App,path:str) needs {Win} {
     if path=="" {return}
     cancel_drag(mut app)
     app.s.hot=0
@@ -94,7 +94,7 @@ fn navigate(mut app:App,path:str) needs {Win} {
     focus_player(mut app,LIBRARY)
     mark_dirty(mut app)
 }
-fn play_entry(mut app:App,pos:u64) needs {Win} {
+priv fn play_entry(mut app:App,pos:u64) needs {Win} {
     if pos>=app.m.lib.visible.len() {return}
     let path=row_path(app.m.lib,pos)
     let row=at(app.m.lib,pos)
@@ -105,11 +105,11 @@ fn play_entry(mut app:App,pos:u64) needs {Win} {
     else {tell(mut app.m,"再生できる動画ファイルを選んでください",true)}
     app.s.dirty=true
 }
-fn menu_at(mut app:App,id:u64,x:f32,y:f32) {
+priv fn menu_at(mut app:App,id:u64,x:f32,y:f32) {
     open_popup(mut app.m,app.s,id,x,y)
     app.s.dirty=true
 }
-fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if index>=app.m.popup.items.len() || app.m.popup.items[index].disabled {return}
     let command=app.m.popup.items[index].id
     let file=app.m.popup.kind==LIBRARY
@@ -141,7 +141,7 @@ fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
 }
 // Both the settings window and player menu can change these preferences.
 // A modal confirmation in the owner must never consume a settings click.
-fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
     else if id==OFFLINE {
         app.m.config.offline=!app.m.config.offline
@@ -157,7 +157,7 @@ fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsa
     }
     else if id==DENSITY {app.m.config.density=!app.m.config.density}
 }
-fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=app.m.media!=""
     app.s.dirty=true
     if app.m.modal!=0 {

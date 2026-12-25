@@ -3,7 +3,7 @@ namespace player
 // This reads only the four small, silent, synthetic color bars in testdata.
 // The normal open worker owns the file and the Media Foundation reader.
 // Stage an independent CPU-converted picture on the same D3D11 device.
-fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u32) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+priv fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u32) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
     let temp=prepare_open(path,0,0)
     if temp.task.thread==0 {return false}
     if Win.wait(temp.task.thread,20000)!=0 {drop_packet(finish_open(mut temp));return false}
@@ -39,7 +39,7 @@ fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u32) -
     log("probe=color-${w}x$h-matrix-${v.color.matrix}-range-${v.color.range}-error-$worst")
     worst<=8
 }
-fn probe_colors(g:Graphics,dir:str) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+priv fn probe_colors(g:Graphics,dir:str) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
     if !check_color_clip(g,join_path(dir,"bars-480x270-smpte170m-tv.mp4"),480,270,2,2) ||
        !check_color_clip(g,join_path(dir,"bars-640x360-smpte170m-pc.mp4"),640,360,2,1) ||
        !check_color_clip(g,join_path(dir,"bars-1920x1080-bt709-tv.mp4"),1920,1080,1,2) ||

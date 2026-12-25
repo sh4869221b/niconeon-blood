@@ -1,25 +1,25 @@
 namespace player
 
-const IID_SHELL_ITEM: Guid = Guid { a:0x42eee71843826d1e,b:0xfe7bc361e2a155bc }
-const BHID_TRANSFER: Guid = Guid { a:0x4932f753d5e346a1,b:0x98240e80744503b4 }
-const IID_TRANSFER_SOURCE: Guid = Guid { a:0x45c6bde900adb003,b:0x08e153939fd0298e }
-const CLSID_FILE_OPEN: Guid = Guid { a:0x4ddee88adc1c5a9c,b:0xf7ae202af860a1a5 }
-const IID_FILE_OPEN: Guid = Guid { a:0x4768d4add57c7288,b:0x60d93295969d02be }
+priv const IID_SHELL_ITEM: Guid = Guid { a:0x42eee71843826d1e,b:0xfe7bc361e2a155bc }
+priv const BHID_TRANSFER: Guid = Guid { a:0x4932f753d5e346a1,b:0x98240e80744503b4 }
+priv const IID_TRANSFER_SOURCE: Guid = Guid { a:0x45c6bde900adb003,b:0x08e153939fd0298e }
+priv const CLSID_FILE_OPEN: Guid = Guid { a:0x4ddee88adc1c5a9c,b:0xf7ae202af860a1a5 }
+priv const IID_FILE_OPEN: Guid = Guid { a:0x4768d4add57c7288,b:0x60d93295969d02be }
 
-fn shell_path(item: u64) -> str needs { Win,Com,std.Unsafe } {
+priv fn shell_path(item: u64) -> str needs { Win,Com,std.Unsafe } {
     let addr: [u64;1]=[0]
     if Com.out_index(slot(item,5),item,0x80058000,mut addr)!=0 || addr[0]==0 { return "" }
     defer { Win.free_wave(addr[0]) }
     from_wide(addr[0])
 }
 
-fn ntfs_drive(path: str) -> bool needs { Win } {
+priv fn ntfs_drive(path: str) -> bool needs { Win } {
     if !local_absolute(path) { return false }
     let root=wide(path[0..3])
     let fs: [u16;64]=[0;64]
     Win.drive(root)==3 && Win.volume_info(root,0,0,0,0,0,mut fs,64)!=0 && utf16z(fs)=="NTFS"
 }
-fn canonical_name(h: u64) -> str needs { Win } {
+priv fn canonical_name(h: u64) -> str needs { Win } {
     let buf=Vec.filled<u16>(32768,0)
     let n=Win.final_path(h,mut buf,32768,0).to_u64()
     if n<7 || n>=32768 { return "" }
@@ -27,7 +27,7 @@ fn canonical_name(h: u64) -> str needs { Win } {
     if !value.starts_with("\\\\?\\") { return "" }
     value[4..value.len()].clone()
 }
-fn matches_entry(h: u64,path: str,e: Entry) -> bool needs { Win } {
+priv fn matches_entry(h: u64,path: str,e: Entry) -> bool needs { Win } {
     let info: [u32;13]=[0;13]
     if Win.file_info(h,mut info)==0 || (info[0] & REPARSE)!=0 ||
         ((info[0] & DIRECTORY)!=0)!=e.dir {return false}
@@ -36,19 +36,19 @@ fn matches_entry(h: u64,path: str,e: Entry) -> bool needs { Win } {
     } else if info[10]!=1 || pair(info[9],info[8])!=e.bytes {return false}
     same_id(e.id,identity(info)) && pair(info[5],info[6])==e.modified && canonical_name(h)==path
 }
-fn open_item(path: str) -> u64 needs { Win } {
+priv fn open_item(path: str) -> u64 needs { Win } {
     let p: [u64;1]=[0]
     if Win.shell_item(wide(path),0,IID_SHELL_ITEM,mut p)!=0 { return 0 }
     p[0]
 }
 
-const REMOVE_CHANGED: str = "項目が変更されたか、安全に確認できません"
-const BIN_ERROR: str = "ごみ箱を使えません。完全削除は行いません"
-const VERIFY_BIN: str = "移動を確認できません。元の場所とごみ箱を確認してください"
+priv const REMOVE_CHANGED: str = "項目が変更されたか、安全に確認できません"
+priv const BIN_ERROR: str = "ごみ箱を使えません。完全削除は行いません"
+priv const VERIFY_BIN: str = "移動を確認できません。元の場所とごみ箱を確認してください"
 
 /// RecycleItem is the sole Shell operation. A continuation, unavailable
 /// recycle bin, or failure returns an error without requesting deletion.
-fn recycle_entry(path:str,e:Entry,gate:ReleaseGate) -> str needs { Win,Com,std.Unsafe } {
+priv fn recycle_entry(path:str,e:Entry,gate:ReleaseGate) -> str needs { Win,Com,std.Unsafe } {
     if !bin_available(path) {return BIN_ERROR}
     let h=Win.create_file(wide(path),0x80,7,0,3,REMOVE_FLAGS,0)
     if h==BAD_HANDLE {return file_error(Win.last_error())}
@@ -98,7 +98,7 @@ fn recycle_entry(path:str,e:Entry,gate:ReleaseGate) -> str needs { Win,Com,std.U
     ""
 }
 /// Only reachable from the distinct, confirmed Shift+Delete action.
-fn permanent_file(path:str,e:Entry,gate:ReleaseGate) -> str needs {Win} {
+priv fn permanent_file(path:str,e:Entry,gate:ReleaseGate) -> str needs {Win} {
     if e.dir {return REMOVE_CHANGED}
     if gate.request!=0 {
         let before=Win.create_file(wide(path),0x80,7,0,3,0x00200000,0)
@@ -118,7 +118,7 @@ fn permanent_file(path:str,e:Entry,gate:ReleaseGate) -> str needs {Win} {
     ""
 }
 
-fn confirmed_remove(dir:str,parent:Identity,e:Entry,permanent:bool,gate:ReleaseGate) -> str needs { Win,Com,std.Unsafe } {
+priv fn confirmed_remove(dir:str,parent:Identity,e:Entry,permanent:bool,gate:ReleaseGate) -> str needs { Win,Com,std.Unsafe } {
     if (permanent && e.dir) || parent.index==0 || e.id.index==0 || !ntfs_drive(dir) || !normal_dir(dir,false) || !list_name(e.name) {return REMOVE_CHANGED}
     let path=join_path(dir,e.name)
     if !bin_path(path) {return REMOVE_CHANGED}

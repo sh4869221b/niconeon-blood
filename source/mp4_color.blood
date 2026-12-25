@@ -5,12 +5,12 @@ namespace player
 // file in the open worker. No raw responses, paths or payloads are logged.
 // Skip media data by offset, never allocate according to a box length.
 @derive(Copy)
-struct MovieBox {kind:u32=0,body:u64=0,end:u64=0}
-struct MovieScan {file:u64,stop:u64,remaining:u64=192}
-fn movie_word(p:[u8],i:u64) -> u32 {
+priv struct MovieBox {kind:u32=0,body:u64=0,end:u64=0}
+priv struct MovieScan {file:u64,stop:u64,remaining:u64=192}
+priv fn movie_word(p:[u8],i:u64) -> u32 {
     (p[i].to_u32()<<24) | (p[i+1].to_u32()<<16) | (p[i+2].to_u32()<<8) | p[i+3].to_u32()
 }
-fn movie_box(header:[u8],at:u64,end:u64) -> MovieBox {
+priv fn movie_box(header:[u8],at:u64,end:u64) -> MovieBox {
     let blank=MovieBox {}
     if at>end || end-at<8 || header.len()<8 {return blank}
     let total=movie_word(header,0).to_u64()
@@ -23,7 +23,7 @@ fn movie_box(header:[u8],at:u64,end:u64) -> MovieBox {
     if total<prefix || total>end-at {return blank}
     MovieBox {kind:movie_word(header,4),body:at+prefix,end:at+total}
 }
-fn movie_slice(mut s:MovieScan,at:u64,end:u64,limit:u64) -> Vec<u8> needs {Win} {
+priv fn movie_slice(mut s:MovieScan,at:u64,end:u64,limit:u64) -> Vec<u8> needs {Win} {
     if s.remaining==0 || at>=end || end>0x7fffffffffffffff || limit==0 || limit>8192 {return []}
     if s.stop!=0 && Win.wait(s.stop,0)!=258 {return []}
     s.remaining-=1
@@ -34,7 +34,7 @@ fn movie_slice(mut s:MovieScan,at:u64,end:u64,limit:u64) -> Vec<u8> needs {Win} 
         Win.file_read(s.file,mut buf,n.to_u32(),mut read,0)==0 || read[0].to_u64()!=n {return []}
     move buf
 }
-fn first_box(mut s:MovieScan,root:MovieBox,kind:u32) -> MovieBox needs {Win} {
+priv fn first_box(mut s:MovieScan,root:MovieBox,kind:u32) -> MovieBox needs {Win} {
     let at=root.body
     while at<root.end && s.remaining>0 {
         let head=movie_slice(mut s,at,root.end,16)
@@ -45,7 +45,7 @@ fn first_box(mut s:MovieScan,root:MovieBox,kind:u32) -> MovieBox needs {Win} {
     }
     MovieBox {}
 }
-fn colr_fields(bytes:[u8]) -> VideoColor {
+priv fn colr_fields(bytes:[u8]) -> VideoColor {
     if bytes.len()<10 {return VideoColor {}}
     let kind=movie_word(bytes,0)
     if kind!=0x6e636c63 && kind!=0x6e636c78 {return VideoColor {}} // nclc, nclx
@@ -54,7 +54,7 @@ fn colr_fields(bytes:[u8]) -> VideoColor {
     if bytes.len()<11 {return VideoColor {}}
     VideoColor {matrix,range:if (bytes[10]&0x80)!=0 {1u32} else {2u32}}
 }
-fn sample_color(mut s:MovieScan,mdia:MovieBox) -> VideoColor needs {Win} {
+priv fn sample_color(mut s:MovieScan,mdia:MovieBox) -> VideoColor needs {Win} {
     let missing=VideoColor {}
     let minf=first_box(mut s,mdia,0x6d696e66)
     let stbl=first_box(mut s,minf,0x7374626c)
@@ -75,7 +75,7 @@ fn sample_color(mut s:MovieScan,mdia:MovieBox) -> VideoColor needs {Win} {
     if config.end-config.body>8192 {return color}
     fill_color(color,avcc_color(movie_slice(mut s,config.body,config.end,8192)))
 }
-fn movie_color(file:u64,stop:u64,size:u64,path:str) -> VideoColor needs {Win} {
+priv fn movie_color(file:u64,stop:u64,size:u64,path:str) -> VideoColor needs {Win} {
     let name=std.text.ascii_lower_str(basename(path))
     let missing=VideoColor {}
     if !name.ends_with(".mp4") && !name.ends_with(".mov") && !name.ends_with(".m4v") {return missing}

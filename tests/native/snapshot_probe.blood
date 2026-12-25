@@ -1,6 +1,6 @@
 namespace player
 
-fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
+priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     let app=App {}
     app.m.profile=profile.clone()
     app.m.media="試験.mp4"

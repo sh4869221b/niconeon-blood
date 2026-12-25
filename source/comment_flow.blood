@@ -1,6 +1,6 @@
 namespace player
 
-struct CommentFlow {
+priv struct CommentFlow {
     job:Job=Job {}
     snapshot:u64=0
     explicit_fetch:bool=false
@@ -23,7 +23,7 @@ struct CommentFlow {
     revision:u64=0
     last_heat_width:u64=0
 }
-fn stop_lookup(mut flow:CommentFlow) needs {Win} {
+priv fn stop_lookup(mut flow:CommentFlow) needs {Win} {
     discard_past(mut flow)
     retire(mut flow.stale,mut flow.job)
     flow.explicit_fetch=false
@@ -31,13 +31,13 @@ fn stop_lookup(mut flow:CommentFlow) needs {Win} {
     flow.want_online=false
     flow.probe=false
 }
-fn end_lookup(mut flow:CommentFlow) needs {Win} {
+priv fn end_lookup(mut flow:CommentFlow) needs {Win} {
     stop_lookup(mut flow)
     let old=flow.stale.clone()
     let rev=flow.revision+1
     flow=CommentFlow {stale:old,revision:rev}
 }
-fn clear_rows(mut m:Model) {
+priv fn clear_rows(mut m:Model) {
     m.rows.clear()
     m.all.clear()
     m.heat=Heatmap {}
@@ -45,7 +45,7 @@ fn clear_rows(mut m:Model) {
     m.source=""
     m.hidden_counts=""
 }
-fn apply_filters(mut app:App) {
+priv fn apply_filters(mut app:App) {
     app.m.rows.clear()
     app.rules.hidden_posters=0
     app.rules.hidden_text=0
@@ -63,7 +63,7 @@ fn apply_filters(mut app:App) {
     app.flow.last_heat_width=0
     app.s.dirty=true
 }
-fn refresh_heat(mut app:App,width:f32) {
+priv fn refresh_heat(mut app:App,width:f32) {
     let w=maxf(width,1.0).to_u64()
     let ms=app.p.t.length/10000
     if w==app.flow.last_heat_width && ms==app.m.heat.length {return}
@@ -72,14 +72,14 @@ fn refresh_heat(mut app:App,width:f32) {
 }
 // The library has its own 「動画のみ」 switch. Its state is independent
 // of an unread sidecar, a failed lookup and a valid source with zero rows.
-fn source_heading(source:str,flow:CommentFlow,audio:bool) -> str {
+priv fn source_heading(source:str,flow:CommentFlow,audio:bool) -> str {
     if source!="" {return source.clone()}
     let phase=if lookup_busy(flow) {"コメント"} else {"コメント未取得"}
     if audio {phase} else {"$phase · 音声なし"}
 }
 // If the adjacent account link already reports offline status, do not
 // repeat it in the source label. Keep errors and notice text intact.
-fn source_status(m:Model,identity:bool) -> str {
+priv fn source_status(m:Model,identity:bool) -> str {
     if m.media=="" {return if m.config.offline {"オフライン"} else {""}}
     if m.config.offline && (!identity || m.config.clear_login) {return "${m.status}   ·   オフライン"}
     m.status.clone()
@@ -93,7 +93,7 @@ test "empty player has no separator or stale comments or audio label after a set
     assert source_status(m,false)=="コメント未取得 · 音声なし   ·   オフライン"
     assert source_status(m,true)==m.status
 }
-fn refresh_badge(mut app:App) {
+priv fn refresh_badge(mut app:App) {
     let tag=source_heading(app.m.source,app.flow,app.p.audio_ok)
     let counts=""
     if app.flow.source!=0 {
@@ -119,19 +119,19 @@ fn refresh_badge(mut app:App) {
     for d in mut app.windows {if d.kind==COMMENT_LIST {d.s.dirty=true}}
     app.s.dirty=true
 }
-fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {
+priv fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {
     valid_id(id) && !hidden && !offline && !sidecar_failed
 }
-fn lookup_busy(flow:CommentFlow) -> bool {
+priv fn lookup_busy(flow:CommentFlow) -> bool {
     flow.job.thread!=0 || flow.op==CACHE
 }
-fn fetch_ready(flow:CommentFlow,id:str,comments:bool,offline:bool) -> bool {
+priv fn fetch_ready(flow:CommentFlow,id:str,comments:bool,offline:bool) -> bool {
     !lookup_busy(flow) && flow.want_online && can_fetch(id,!comments && !flow.explicit_fetch,offline,flow.blocked)
 }
-fn awaiting_visibility(flow:CommentFlow,c:Settings) -> bool {
+priv fn awaiting_visibility(flow:CommentFlow,c:Settings) -> bool {
     !c.comments && !c.offline && !flow.explicit_fetch && flow.want_online && !flow.blocked && !lookup_busy(flow)
 }
-fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
+priv fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
     retire(mut app.flow.stale,mut app.flow.job)
     app.flow.op=0
     if app.flow.stale.len()>6 {
@@ -164,7 +164,7 @@ fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
     }
     refresh_badge(mut app)
 }
-fn begin_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+priv fn begin_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     end_lookup(mut app.flow)
     clear_rows(mut app.m)
     app.flow.id_from_file=valid_id(app.m.video_id)
@@ -173,7 +173,7 @@ fn begin_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     let file="${stem(app.m.media)}.comments.json"
     start_lookup(mut app,SIDECAR,file)
 }
-fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
+priv fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
     if app.m.media=="" || app.m.demo || !valid_id(id) {return}
     let same=id==app.m.video_id
     let source=app.flow.source
@@ -192,7 +192,7 @@ fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
     app.m.notice=""
     start_lookup(mut app,CACHE,"")
 }
-fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
+priv fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
     let source=match op {
         SIDECAR=>if result.matched {"同名ファイル · ID一致"} else {"同名ファイル · ID未照合"},
         MANUAL_FILE=>if result.matched {"ファイル · ID一致"} else {"ファイル · ID未照合"},
@@ -213,7 +213,7 @@ fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,
         accept_snapshot(mut app)
     }
 }
-fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
+priv fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
     app.flow.detail=""
     if op==SIDECAR {
         app.flow.probe=false
@@ -237,7 +237,7 @@ fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbac
     }
     refresh_badge(mut app)
 }
-fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+priv fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     reap(mut app.flow.stale,false)
     service_saves(mut app,false)
     if app.flow.op==CACHE && app.flow.job.thread==0 && !saving_id(app.saves,app.m.video_id) {
@@ -256,7 +256,7 @@ fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         start_lookup(mut app,PUBLIC,"")
     }
 }
-fn online_changed(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+priv fn online_changed(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     let flow=app.flow
     let local=flow.source==SIDECAR || flow.source==MANUAL_FILE || flow.op==SIDECAR || flow.op==MANUAL_FILE
     let history=flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
@@ -275,7 +275,7 @@ fn online_changed(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     } else if !local && !history && !app.flow.blocked && valid_id(app.m.video_id) {app.flow.want_online=true}
     refresh_badge(mut app)
 }
-fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
+priv fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
     if id==CANCEL_FETCH {
         stop_lookup(mut app.flow)
         app.flow.detail=OP_CANCELLED

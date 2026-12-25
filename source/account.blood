@@ -2,7 +2,7 @@ namespace player
 
 // Never infer authentication from a saved preference. An active session
 // requires a successful response from the official page in this process.
-fn login_label(c:Settings,web:Browser,unknown:bool) -> str {
+priv fn login_label(c:Settings,web:Browser,unknown:bool) -> str {
     if clearing_account(web) {return "ログアウト中"}
     if c.clear_login {return "ログアウト未完了"}
     if c.offline {return "オフライン"}
@@ -15,21 +15,21 @@ fn login_label(c:Settings,web:Browser,unknown:bool) -> str {
     if c.restore_login {return "ログイン未確認"}
     "未ログイン"
 }
-fn playback_identity(m:Model,web:Browser) -> str {
+priv fn playback_identity(m:Model,web:Browser) -> str {
     if m.demo {return ""}
     let id=if valid_id(m.video_id) {m.video_id.clone()} else {""}
     let state=login_label(m.config,web,m.login_unknown)
     if id=="" {return state}
     "$id   ·   $state"
 }
-fn account_status(mut app:App,text:str,problem:bool) {
+priv fn account_status(mut app:App,text:str,problem:bool) {
     app.m.login_unknown=problem && text!=WEB_NEED_LOGIN && text!=PAST_LOGIN
     app.m.login_status=text.clone()
     app.s.dirty=true
     if problem {tell(mut app.m,text,true)}
     refresh_dialogs(mut app)
 }
-fn save_account(mut app:App,restore:bool,clear:bool) -> bool needs {Win} {
+priv fn save_account(mut app:App,restore:bool,clear:bool) -> bool needs {Win} {
     app.m.config.restore_login=restore
     app.m.config.clear_login=clear
     let settings=app.m.config.clone()
@@ -37,7 +37,7 @@ fn save_account(mut app:App,restore:bool,clear:bool) -> bool needs {Win} {
     settings.muted=false
     save_doc(mut app.m.store,std.json.encode(settings))
 }
-fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Unsafe} {
+priv fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Unsafe} {
     for d in mut app.windows {
         if d.kind==LOGIN_VIEW && d.s.hwnd==app.web.hwnd {d.close=true}
     }
@@ -46,18 +46,18 @@ fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Unsafe}
     release_browser(mut app.web)
     account_status(mut app,if wrong {WEB_FOLDER_ERROR} else {status},problem || wrong)
 }
-fn hide_login(mut web:Browser) needs {Win,Com,std.Unsafe} {
+priv fn hide_login(mut web:Browser) needs {Win,Com,std.Unsafe} {
     web.hidden=true
     if web.controller!=0 {let _=Com.wv_int(slot(web.controller,4),web.controller,0)}
     if web.hwnd!=0 {let _=Win.show(web.hwnd,0)}
 }
-fn checking_login(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn checking_login(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     if app.web.host!=2 || app.web.phase==WEB_HISTORY || app.web.phase==WEB_TESTING {return}
     app.web.status="ログイン状態を確認しています…"
     account_status(mut app,"ログイン状態を確認中…",false)
     if !begin_web_request(mut app.web,"",0) {close_account(mut app,WEB_VERIFY_ERROR,true)}
 }
-fn login_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn login_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.s.hwnd!=app.web.hwnd {return}
     if id==WEB_HOME && app.web.host==1 {
         if !navigate_official(mut app.web,false) {close_account(mut app,WEB_OPEN_ERROR,true);d.close=true}
@@ -66,7 +66,7 @@ fn login_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Un
         if app.web.hwnd==0 {d.close=true}
     }
 }
-fn login_close_request(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn login_close_request(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.s.hwnd!=app.web.hwnd {return}
     if clearing_account(app.web) {d.close=false;return}
     if app.web.phase==WEB_TESTING || app.web.phase==WEB_ACTIVE || app.web.phase==WEB_HISTORY {
@@ -84,11 +84,11 @@ fn login_close_request(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Un
     }
     close_account(mut app,"ログインを中止しました",false)
 }
-fn login_mode(request:u64) -> bool {
+priv fn login_mode(request:u64) -> bool {
     request==LOGIN || request==CHECK_LOGIN || request==RESTORE_LOGIN || request==LOGOUT_YES
 }
-fn can_restore(c:Settings) -> bool {c.goal>0 && c.restore_login && !c.clear_login && !c.offline}
-fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn can_restore(c:Settings) -> bool {c.goal>0 && c.restore_login && !c.clear_login && !c.offline}
+priv fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let logout=mode==LOGOUT_YES
     if clearing_account(app.web) {return}
     if app.m.config.offline {
@@ -135,7 +135,7 @@ fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let text=if logout {"ログアウト処理中…"} else if mode==LOGIN {"公式サイトでログインを完了してください"} else {"保存済みのログイン状態を確認中…"}
     account_status(mut app,text,false)
 }
-fn finished_check(mut app:App,result:str) needs {Win,Com,std.Unsafe} {
+priv fn finished_check(mut app:App,result:str) needs {Win,Com,std.Unsafe} {
     if result=="\"ready\"" {
         app.web.phase=WEB_ACTIVE
         hide_login(mut app.web)
@@ -148,7 +148,7 @@ fn finished_check(mut app:App,result:str) needs {Win,Com,std.Unsafe} {
     let message=if result=="\"limit\"" {PAST_LIMIT} else if result=="\"login\"" {WEB_NEED_LOGIN} else {WEB_VERIFY_ERROR}
     close_account(mut app,message,true)
 }
-fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if app.web.phase==0 {return}
     let logout=clearing_account(app.web)
     if app.m.config.offline && !logout {
@@ -223,7 +223,7 @@ fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if app.web.hidden {checking_login(mut app)}
     refresh_dialogs(mut app)
 }
-fn service_account(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn service_account(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     if login_mode(app.request) {
         let request=app.request
         app.request=0
@@ -235,7 +235,7 @@ fn service_account(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
         if !app.m.config.clear_login {app.m.done=true}
     }
 }
-fn draw_login(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
+priv fn draw_login(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     option_hint(mut d.s,b.y+5.0,"公式サイトでログインし、公式トップで確認します。ログイン状態はこのプロファイルに残ります")
     let web=app.web
     let status=rect(22.0,b.y+39.0,b.w-262.0,34.0)

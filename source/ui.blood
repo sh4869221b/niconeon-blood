@@ -1,18 +1,18 @@
 namespace player
 
-const CLASS_NAME:str="NiconeonBloodWindow"
-const IDLE:str="Niconeon  ·  Blood"
-const APP_CLOSE:u32=0x8001
-const APP_REDRAW:u32=0x8002
-const APP_THEME:u32=0x8003
-const APP_INACTIVE:u32=0x8004
-fn log(s: str) needs { Win } {
+priv const CLASS_NAME:str="NiconeonBloodWindow"
+priv const IDLE:str="Niconeon  ·  Blood"
+priv const APP_CLOSE:u32=0x8001
+priv const APP_REDRAW:u32=0x8002
+priv const APP_THEME:u32=0x8003
+priv const APP_INACTIVE:u32=0x8004
+priv fn log(s: str) needs { Win } {
     let text = std.bytes.of_str("$s\r\n")
     let n: [u32;1] = [0]
     let _ = Win.write(Win.stdout(0xfffffff5),text,text.len().to_u32(),mut n,0)
 }
 
-fn title(hwnd: u64, s: str) needs { Win } {
+priv fn title(hwnd: u64, s: str) needs { Win } {
     let _ = Win.title(hwnd, wide("Niconeon  ·  $s"))
 }
 
@@ -78,7 +78,7 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
     }
 }
 
-fn make_window() -> u64 needs { Win, Callbacks } {
+priv fn make_window() -> u64 needs { Win, Callbacks } {
     let instance = Win.module(0)
     let cls = wide(CLASS_NAME)
     let addr = Win.alloc(64,cls.len()*2)
@@ -102,24 +102,24 @@ fn make_window() -> u64 needs { Win, Callbacks } {
 }
 
 @overflow(wrap)
-fn extent(high: u32, low: u32) -> u32 { high - low }
+priv fn extent(high: u32, low: u32) -> u32 { high - low }
 
-fn env(name: str) -> str needs { Win } {
+priv fn env(name: str) -> str needs { Win } {
     let data = Vec.filled<u16>(32768,0)
     let n = Win.env(wide(name),mut data,32768).to_u64()
     if n == 0 || n >= data.len() { return "" }
     std.utf16.utf16_to_utf8_lossy(data[0..n])
 }
-const QUIT: u64 = 1
-const OPEN: u64 = 2
-const PAUSE: u64 = 3
-const NORMAL: u64 = 4
-const DOUBLE: u64 = 5
-const BACK: u64 = 6
-const FORWARD: u64 = 7
-const REPLACE: u64 = 8
+priv const QUIT: u64 = 1
+priv const OPEN: u64 = 2
+priv const PAUSE: u64 = 3
+priv const NORMAL: u64 = 4
+priv const DOUBLE: u64 = 5
+priv const BACK: u64 = 6
+priv const FORWARD: u64 = 7
+priv const REPLACE: u64 = 8
 
-fn key_action(key: u64, ctrl: bool, shift: bool, repeat: bool) -> u64 {
+priv fn key_action(key: u64, ctrl: bool, shift: bool, repeat: bool) -> u64 {
     if shift || repeat { return 0 }
     if ctrl {
         if key == 79 { return OPEN }
@@ -152,7 +152,7 @@ test "open and speed are disjoint for all virtual keys" {
 
 /// The same seven-size resource is used by Explorer and all app windows.
 /// Keep ownership of the two private HICONs and retire them on a DPI change.
-fn window_icons(mut s:Screen,dpi:u32) needs {Win} {
+priv fn window_icons(mut s:Screen,dpi:u32) needs {Win} {
     if s.hwnd==0 || s.icons_dpi==dpi || dpi==0 {return}
     for i in 0..2u64 {
         let metric=if i==0 {49i32} else {11i32}
@@ -168,7 +168,7 @@ fn window_icons(mut s:Screen,dpi:u32) needs {Win} {
     }
     s.icons_dpi=dpi
 }
-fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
+priv fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
     // SetWindowTheme synchronously broadcasts WM_THEMECHANGED. Reapplying
     // an unchanged native theme would continuously repost APP_THEME.
     let native=s.edit_brush==0 || s.palette.dark!=theme.dark || s.palette.contrast!=theme.contrast
@@ -188,7 +188,7 @@ fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
 // Use one scale for controls, their hit targets, native EDITs and drawing.
 // Cap only the additional zoom at the minimum usable client area so the
 // controls remain reachable on small screens. It grows back upon resize.
-fn layout_scale(dpi:u32,w:u32,h:u32,kind:u64,percent:u32) -> f32 {
+priv fn layout_scale(dpi:u32,w:u32,h:u32,kind:u64,percent:u32) -> f32 {
     let base=if dpi>=72 {dpi.to_f32()/96.0} else {1.0f32}
     let wanted=base*text_preference(percent).to_f32()/100.0
     let min_w=if kind==0 {412.0f32} else if kind==LOGIN_VIEW {560.0f32} else {440.0f32}
@@ -196,7 +196,7 @@ fn layout_scale(dpi:u32,w:u32,h:u32,kind:u64,percent:u32) -> f32 {
     let room=minf(w.to_f32()/min_w,h.to_f32()/min_h)
     maxf(base,minf(wanted,room))
 }
-fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
+priv fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
     let client:[i32;4]=[0;4]
     if Win.client(s.hwnd,mut client)==0 || client[2]<=0 || client[3]<=0 { return true }
     let x=client[2].to_u32()
@@ -217,7 +217,7 @@ fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe 
     s.height=y.to_f32()/scale
     resize_graphics(mut g,x,y)
 }
-fn end_screen(mut s:Screen) needs { Win,Com,std.Unsafe } {
+priv fn end_screen(mut s:Screen) needs { Win,Com,std.Unsafe } {
     clear_labels(mut s)
     if s.hwnd!=0 && Win.is_window(s.hwnd)!=0 { let _=Win.destroy(s.hwnd) }
     for handle in s.app_icons {if handle!=0 {let _=Win.destroy_icon(handle)}}
@@ -226,7 +226,7 @@ fn end_screen(mut s:Screen) needs { Win,Com,std.Unsafe } {
     s=Screen {}
 }
 
-fn full_mode(h:u64,mut m:Model,mut s:Screen,on:bool,auto:bool) needs { Win } {
+priv fn full_mode(h:u64,mut m:Model,mut s:Screen,on:bool,auto:bool) needs { Win } {
     if on==m.full { return }
     if on {
         let info:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
@@ -254,7 +254,7 @@ fn full_mode(h:u64,mut m:Model,mut s:Screen,on:bool,auto:bool) needs { Win } {
     s.dirty=true
 }
 
-fn edit_value(s:Screen) -> str needs { Win } {
+priv fn edit_value(s:Screen) -> str needs { Win } {
     if s.edit==0 { return "" }
     let buf:[u16;1025]=[0;1025]
     let _=Win.get_text(s.edit,mut buf,1025)
@@ -263,7 +263,7 @@ fn edit_value(s:Screen) -> str needs { Win } {
 
 /// Native EDIT supplies IME composition, selection, clipboard and undo.
 /// It receives keyboard messages before player shortcuts.
-fn edit_box(mut s:Screen,id:u64,r:Rect,initial:str,placeholder:str) needs { Win,Com,std.Unsafe } {
+priv fn edit_box(mut s:Screen,id:u64,r:Rect,initial:str,placeholder:str) needs { Win,Com,std.Unsafe } {
     let t=s.palette
     pill(s.paint,r,6.0,t.raised)
     if t.contrast {outline(s.paint,r,5.0,1.0,t.text)}

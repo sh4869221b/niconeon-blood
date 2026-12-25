@@ -1,29 +1,29 @@
 namespace player
 
 @derive(Copy)
-struct Rect { x:f32=0.0, y:f32=0.0, w:f32=0.0, h:f32=0.0 }
-fn rect(x:f32,y:f32,w:f32,h:f32) -> Rect { Rect {x,y,w,h} }
-fn right(r:Rect) -> f32 { r.x+r.w }
-fn bottom(r:Rect) -> f32 { r.y+r.h }
-fn cx(r:Rect) -> f32 { r.x+r.w*0.5 }
-fn cy(r:Rect) -> f32 { r.y+r.h*0.5 }
-fn inside(r:Rect,x:f32,y:f32) -> bool { x>=r.x && y>=r.y && x<right(r) && y<bottom(r) }
-fn inset(r:Rect,p:f32) -> Rect { rect(r.x+p,r.y+p,r.w-2.0*p,r.h-2.0*p) }
-fn minf(a:f32,b:f32)->f32 { if a<b {a} else {b} }
-fn maxf(a:f32,b:f32)->f32 { if a>b {a} else {b} }
-fn boundf(v:f32,low:f32,high:f32)->f32 { maxf(low,minf(high,v)) }
-fn rgba(rgb:u32,a:f32) -> [f32;4] {
+priv struct Rect { x:f32=0.0, y:f32=0.0, w:f32=0.0, h:f32=0.0 }
+priv fn rect(x:f32,y:f32,w:f32,h:f32) -> Rect { Rect {x,y,w,h} }
+priv fn right(r:Rect) -> f32 { r.x+r.w }
+priv fn bottom(r:Rect) -> f32 { r.y+r.h }
+priv fn cx(r:Rect) -> f32 { r.x+r.w*0.5 }
+priv fn cy(r:Rect) -> f32 { r.y+r.h*0.5 }
+priv fn inside(r:Rect,x:f32,y:f32) -> bool { x>=r.x && y>=r.y && x<right(r) && y<bottom(r) }
+priv fn inset(r:Rect,p:f32) -> Rect { rect(r.x+p,r.y+p,r.w-2.0*p,r.h-2.0*p) }
+priv fn minf(a:f32,b:f32)->f32 { if a<b {a} else {b} }
+priv fn maxf(a:f32,b:f32)->f32 { if a>b {a} else {b} }
+priv fn boundf(v:f32,low:f32,high:f32)->f32 { maxf(low,minf(high,v)) }
+priv fn rgba(rgb:u32,a:f32) -> [f32;4] {
     [((rgb>>16)&255).to_f32()/255.0,((rgb>>8)&255).to_f32()/255.0,(rgb&255).to_f32()/255.0,a]
 }
 
 @derive(Copy)
-struct Paint { rt:u64=0, ink:u64=0, font:u64=0, dw:u64=0 }
+priv struct Paint { rt:u64=0, ink:u64=0, font:u64=0, dw:u64=0 }
 @derive(Copy)
-struct Glyph { layout:u64=0,w:f32=0.0,h:f32=0.0 }
+priv struct Glyph { layout:u64=0,w:f32=0.0,h:f32=0.0 }
 // area excludes pixels outside the scrolling viewport. Keep the entire
 // control bounds so Tab can scroll to targets beyond either edge.
-struct Hit { id:u64, area:Rect, bounds:Rect, hint:str="", tab:bool=true }
-struct Screen {
+priv struct Hit { id:u64, area:Rect, bounds:Rect, hint:str="", tab:bool=true }
+priv struct Screen {
     app_icons:[u64;2]=[0,0]
     icons_dpi:u32=0
     hwnd:u64=0
@@ -55,65 +55,65 @@ struct Screen {
     tab:u64=0
 }
 
-fn paint_target(g:Graphics) -> Paint { Paint {rt:g.rt,ink:g.ink,font:g.font,dw:g.dw} }
-fn clear_labels(mut s:Screen) needs { Com,std.Unsafe } {
+priv fn paint_target(g:Graphics) -> Paint { Paint {rt:g.rt,ink:g.ink,font:g.font,dw:g.dw} }
+priv fn clear_labels(mut s:Screen) needs { Com,std.Unsafe } {
     for key in s.labels.keys_view() {
         if s.labels.get_view(key) is .Some(g) { release(g.layout) }
     }
     s.labels=Map.new()
     s.fitted=Map.new()
 }
-fn set_ink(p:Paint,color:u32,a:f32) needs { Com,std.Unsafe } {
+priv fn set_ink(p:Paint,color:u32,a:f32) needs { Com,std.Unsafe } {
     Com.color(slot(p.ink,8),p.ink,rgba(color,a))
 }
-fn shade(p:Paint,r:Rect,radius:f32,color:u32,a:f32) needs { Com,std.Unsafe } {
+priv fn shade(p:Paint,r:Rect,radius:f32,color:u32,a:f32) needs { Com,std.Unsafe } {
     if r.w<=0.0 || r.h<=0.0 { return }
     set_ink(p,color,a)
     let area:[f32;6]=[r.x,r.y,right(r),bottom(r),radius,radius]
     let index=if radius>0.0 {19u64} else {17u64}
     Com.fill(slot(p.rt,index),p.rt,area,p.ink)
 }
-fn box(p:Paint,r:Rect,color:u32) needs { Com,std.Unsafe } { shade(p,r,0.0,color,1.0) }
-fn pill(p:Paint,r:Rect,radius:f32,color:u32) needs { Com,std.Unsafe } { shade(p,r,radius,color,1.0) }
-fn outline(p:Paint,r:Rect,radius:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
+priv fn box(p:Paint,r:Rect,color:u32) needs { Com,std.Unsafe } { shade(p,r,0.0,color,1.0) }
+priv fn pill(p:Paint,r:Rect,radius:f32,color:u32) needs { Com,std.Unsafe } { shade(p,r,radius,color,1.0) }
+priv fn outline(p:Paint,r:Rect,radius:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
     if r.w<=0.0 || r.h<=0.0 { return }
     set_ink(p,color,1.0)
     Com.edge(slot(p.rt,18),p.rt,[r.x,r.y,right(r),bottom(r),radius,radius],p.ink,thick,0)
 }
-fn circle(p:Paint,x:f32,y:f32,r:f32,color:u32) needs { Com,std.Unsafe } {
+priv fn circle(p:Paint,x:f32,y:f32,r:f32,color:u32) needs { Com,std.Unsafe } {
     set_ink(p,color,1.0)
     Com.fill(slot(p.rt,21),p.rt,[x,y,r,r],p.ink)
 }
-fn ring(p:Paint,x:f32,y:f32,r:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
+priv fn ring(p:Paint,x:f32,y:f32,r:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
     set_ink(p,color,1.0)
     Com.edge(slot(p.rt,20),p.rt,[x,y,r,r],p.ink,thick,0)
 }
 /// DrawTextLayout takes an eight-byte point by value on x64 and an
 /// aggregate of float pairs in S0/S1 on ARM64.
-fn paint_layout(fp:u64,rt:u64,x:f32,y:f32,layout:u64,ink:u64,flags:u32) needs {Com} {
+priv fn paint_layout(fp:u64,rt:u64,x:f32,y:f32,layout:u64,ink:u64,flags:u32) needs {Com} {
     if TARGET_ARM64 {Com.arm_text(fp,rt,x,y,layout,ink,flags)}
     else {Com.draw(fp,rt,point(x,y),layout,ink,flags)}
 }
-fn line(p:Paint,x:f32,y:f32,u:f32,v:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
+priv fn line(p:Paint,x:f32,y:f32,u:f32,v:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
     set_ink(p,color,1.0)
     // D2D1_POINT_2F is an HFA of two floats on ARM64. All coordinates
     // plus stroke width fit in the FP argument registers of DrawLine.
     if TARGET_ARM64 {Com.arm_line(slot(p.rt,15),p.rt,x,y,u,v,p.ink,thick,0)}
     else {Com.segment(slot(p.rt,15),p.rt,point(x,y),point(u,v),p.ink,thick,0)}
 }
-fn clip(p:Paint,r:Rect) needs { Com,std.Unsafe } {
+priv fn clip(p:Paint,r:Rect) needs { Com,std.Unsafe } {
     Com.push_clip(slot(p.rt,45),p.rt,[r.x,r.y,right(r),bottom(r)],1)
 }
-fn unclip(p:Paint) needs { Com,std.Unsafe } { Com.begin(slot(p.rt,46),p.rt) }
-fn image(p:Paint,bitmap:u64,r:Rect) needs { Com,std.Unsafe } {
+priv fn unclip(p:Paint) needs { Com,std.Unsafe } { Com.begin(slot(p.rt,46),p.rt) }
+priv fn image(p:Paint,bitmap:u64,r:Rect) needs { Com,std.Unsafe } {
     if bitmap!=0 && r.w>0.0 && r.h>0.0 {
         Com.bitmap(slot(p.rt,26),p.rt,bitmap,[r.x,r.y,right(r),bottom(r)],1.0,1,0)
     }
 }
 
-const LAYOUT_W:f32=65535.0
-const LAYOUT_H:f32=512.0
-fn glyph(p:Paint,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
+priv const LAYOUT_W:f32=65535.0
+priv const LAYOUT_H:f32=512.0
+priv fn glyph(p:Paint,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
     if text=="" { return Glyph {} }
     let value=wide(text)
     let n=(value.len()-1).to_u32()
@@ -127,14 +127,14 @@ fn glyph(p:Paint,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } 
     if Com.metrics(slot(layout,60),layout,mut metrics)<0 { release(layout); return Glyph {} }
     Glyph {layout,w:metrics[3],h:metrics[4]}
 }
-fn text_glyph(mut s:Screen,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
+priv fn text_glyph(mut s:Screen,text:str,size:f32,bold:bool) -> Glyph needs { Com,std.Unsafe } {
     let key="${size.to_bits()}/$bold/$text"
     if s.labels.get_view(key) is .Some(found) { return found.to_owned() }
     let g=glyph(s.paint,text,size,bold)
     s.labels.insert(key,g)
     g
 }
-fn draw_text(mut s:Screen,r:Rect,text:str,size:f32,color:u32,align:u64,bold:bool) needs { Com,std.Unsafe } {
+priv fn draw_text(mut s:Screen,r:Rect,text:str,size:f32,color:u32,align:u64,bold:bool) needs { Com,std.Unsafe } {
     if r.w<1.0 || r.h<1.0 || text=="" { return }
     let g=text_glyph(mut s,text,size,bold)
     if g.layout==0 { return }
@@ -146,10 +146,10 @@ fn draw_text(mut s:Screen,r:Rect,text:str,size:f32,color:u32,align:u64,bold:bool
     paint_layout(slot(s.paint.rt,28),s.paint.rt,x,y,g.layout,s.paint.ink,0)
     if cut { unclip(s.paint) }
 }
-fn label(mut s:Screen,r:Rect,text:str,size:f32,color:u32) needs { Com,std.Unsafe } {
+priv fn label(mut s:Screen,r:Rect,text:str,size:f32,color:u32) needs { Com,std.Unsafe } {
     draw_text(mut s,r,text,size,color,0,false)
 }
-fn fit_label(mut s:Screen,r:Rect,text:str,size:f32,color:u32,bold:bool) needs { Com,std.Unsafe } {
+priv fn fit_label(mut s:Screen,r:Rect,text:str,size:f32,color:u32,bold:bool) needs { Com,std.Unsafe } {
     if r.w<=0.0 { return }
     let original=text_glyph(mut s,text,size,bold)
     if original.w<=r.w {
@@ -182,7 +182,7 @@ fn fit_label(mut s:Screen,r:Rect,text:str,size:f32,color:u32,bold:bool) needs { 
     draw_text(mut s,r,value,size,color,0,bold)
 }
 
-fn begin_screen(mut s:Screen,g:Graphics) needs { Com,std.Unsafe } {
+priv fn begin_screen(mut s:Screen,g:Graphics) needs { Com,std.Unsafe } {
     s.paint=paint_target(g)
     if s.labels.len()>1024 { clear_labels(mut s) }
     s.hits.clear()
@@ -191,7 +191,7 @@ fn begin_screen(mut s:Screen,g:Graphics) needs { Com,std.Unsafe } {
     Com.begin(slot(g.rt,48),g.rt)
     Com.clear(slot(g.rt,47),g.rt,rgba(s.palette.bg,1.0))
 }
-fn finish_screen(mut s:Screen,g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
+priv fn finish_screen(mut s:Screen,g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
     if s.edit!=0 && !s.edit_used { let _=Win.show(s.edit,0) }
     s.dirty=false
     if failed(Com.end_draw(slot(g.rt,49),g.rt,0,0),"EndDraw") { return false }
@@ -201,14 +201,14 @@ fn finish_screen(mut s:Screen,g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
     !failed(hr,"Present")
 }
 
-fn hit(mut s:Screen,id:u64,r:Rect,hint:str,tab:bool) {
+priv fn hit(mut s:Screen,id:u64,r:Rect,hint:str,tab:bool) {
     if r.w>0.0 && r.h>0.0 { s.hits.push(Hit { id,area:r,bounds:r,hint:hint.clone(),tab }) }
 }
-fn area_for(s:Screen,id:u64) -> Rect {
+priv fn area_for(s:Screen,id:u64) -> Rect {
     for h in s.hits { if h.id==id { return h.area } }
     Rect {}
 }
-fn locate(s:Screen,x:f32,y:f32) -> u64 {
+priv fn locate(s:Screen,x:f32,y:f32) -> u64 {
     let i=s.hits.len()
     while i>0 {
         i-=1
@@ -216,7 +216,7 @@ fn locate(s:Screen,x:f32,y:f32) -> u64 {
     }
     0
 }
-fn next_tab(s:Screen,back:bool) -> u64 {
+priv fn next_tab(s:Screen,back:bool) -> u64 {
     let items:Vec<u64>=[]
     let pos=s.hits.len()
     for h in s.hits {
@@ -229,10 +229,10 @@ fn next_tab(s:Screen,back:bool) -> u64 {
     if back { return items[(pos+items.len()-1)%items.len()] }
     items[(pos+1)%items.len()]
 }
-fn focus_ring(s:Screen,id:u64,r:Rect) needs { Com,std.Unsafe } {
+priv fn focus_ring(s:Screen,id:u64,r:Rect) needs { Com,std.Unsafe } {
     if s.focus==id && s.active { outline(s.paint,inset(r,-1.5),6.0,1.75,s.palette.focus) }
 }
-fn control(mut s:Screen,id:u64,r:Rect,hint:str,on:bool) -> u32 needs { Com,std.Unsafe } {
+priv fn control(mut s:Screen,id:u64,r:Rect,hint:str,on:bool) -> u32 needs { Com,std.Unsafe } {
     hit(mut s,id,r,hint,true)
     let t=s.palette
     let hot=s.hot==id || s.down==id
@@ -242,11 +242,11 @@ fn control(mut s:Screen,id:u64,r:Rect,hint:str,on:bool) -> u32 needs { Com,std.U
     if on || (hot && t.contrast) { return t.on_select }
     t.text
 }
-fn button(mut s:Screen,id:u64,r:Rect,text:str,on:bool) needs { Com,std.Unsafe } {
+priv fn button(mut s:Screen,id:u64,r:Rect,text:str,on:bool) needs { Com,std.Unsafe } {
     let fg=control(mut s,id,r,text,on)
     draw_text(mut s,r,text,13.0,fg,1,on)
 }
-fn primary(mut s:Screen,id:u64,r:Rect,text:str) needs { Com,std.Unsafe } {
+priv fn primary(mut s:Screen,id:u64,r:Rect,text:str) needs { Com,std.Unsafe } {
     hit(mut s,id,r,text,true)
     let t=s.palette
     pill(s.paint,r,8.0,t.accent)
@@ -254,7 +254,7 @@ fn primary(mut s:Screen,id:u64,r:Rect,text:str) needs { Com,std.Unsafe } {
     draw_text(mut s,r,text,14.0,t.on_accent,1,true)
     focus_ring(s,id,r)
 }
-fn tip_bounds(s:Screen,area:Rect,keyboard:bool,width:f32,height:f32) -> Rect {
+priv fn tip_bounds(s:Screen,area:Rect,keyboard:bool,width:f32,height:f32) -> Rect {
     let x=s.x+10.0
     let y=if s.y+height+26.0<s.height {s.y+21.0} else {maxf(4.0,s.y-height-9.0)}
     if keyboard {
@@ -265,7 +265,7 @@ fn tip_bounds(s:Screen,area:Rect,keyboard:bool,width:f32,height:f32) -> Rect {
     }
     rect(boundf(x,6.0,s.width-width-6.0),boundf(y,4.0,s.height-height-4.0),width,height)
 }
-fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
+priv fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
     let keyboard=s.key_hint!=0 && s.key_hint==s.focus
     if !s.active || s.down!=0 || (!keyboard && (s.hot==0 || now<s.since+450)) {return}
     let id=if keyboard {s.focus} else {s.hot}

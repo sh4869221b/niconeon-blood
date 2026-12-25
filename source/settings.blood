@@ -4,7 +4,7 @@ namespace player
 /// comments and regexes. Fields use logical pixels and integer percentages.
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
-struct Settings {
+priv struct Settings {
     version: u64 = 1
     volume: u64 = 50
     muted: bool = false
@@ -28,7 +28,7 @@ struct Settings {
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
-struct PanelPrefs {
+priv struct PanelPrefs {
     version: u64 = 1
     show: bool = true
     width: u64 = 340
@@ -48,7 +48,7 @@ struct PanelPrefs {
     last_id: Identity = Identity {}
     last_time: u64 = 0
 }
-fn settings_valid(s: Settings) -> bool {
+priv fn settings_valid(s: Settings) -> bool {
     if s.version!=1 || s.theme>2 || s.volume>100 || !s.rates.contains(s.speed) ||
         s.font<12 || s.font>72 || (s.fps!=0 && s.fps!=30 && s.fps!=60 && s.fps!=120) ||
         s.goal>1200 || (s.auto_full && (s.close_start || s.open_end)) ||
@@ -60,17 +60,17 @@ fn settings_valid(s: Settings) -> bool {
     }
     true
 }
-fn panel_valid(p: PanelPrefs) -> bool {
+priv fn panel_valid(p: PanelPrefs) -> bool {
     if p.version!=1 || p.width<210 || p.width>2400 || p.sort>2 || p.columns>=32 ||
         p.weights.len()!=5 || p.size>2 || p.last_time>LIMIT ||
         (p.folder!="" && !local_absolute(p.folder)) || (p.last_path!="" && !local_absolute(p.last_path)) { return false }
     for w in p.weights { if w<1 || w>100000 { return false } }
     true
 }
-fn document_version(raw:str) -> u64 fails {std.json.Bad} {
+priv fn document_version(raw:str) -> u64 fails {std.json.Bad} {
     std.json.Cursor.new(raw).field("version")?.as_u64()?
 }
-fn load_settings(mut doc: Document) -> Settings {
+priv fn load_settings(mut doc: Document) -> Settings {
     if doc.raw!="" {
         let s: Settings = std.json.decode(doc.raw) ?? Settings { version:0 }
         if (document_version(doc.raw) ?? 0)==1 && settings_valid(s) { return s }
@@ -78,7 +78,7 @@ fn load_settings(mut doc: Document) -> Settings {
     }
     Settings {}
 }
-fn load_panel(mut doc: Document) -> PanelPrefs {
+priv fn load_panel(mut doc: Document) -> PanelPrefs {
     if doc.raw!="" {
         let p: PanelPrefs = std.json.decode(doc.raw) ?? PanelPrefs {version:0}
         if (document_version(doc.raw) ?? 0)==1 && panel_valid(p) { return p }
@@ -86,14 +86,14 @@ fn load_panel(mut doc: Document) -> PanelPrefs {
     }
     PanelPrefs {}
 }
-fn add_preset(mut s: Settings, rate: u64) -> bool {
+priv fn add_preset(mut s: Settings, rate: u64) -> bool {
     if rate<50 || rate>200 || s.rates.contains(rate) { return false }
     s.rates.push(rate)
     s.rates.sort()
     s.speed=rate
     true
 }
-fn remove_preset(mut s: Settings, rate: u64) -> bool {
+priv fn remove_preset(mut s: Settings, rate: u64) -> bool {
     if !s.rates.contains(rate) || s.rates.len()==1 { return false }
     let next: Vec<u64> = []
     for v in s.rates { if v!=rate { next.push(v) } }

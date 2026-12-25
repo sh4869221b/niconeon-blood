@@ -3,12 +3,12 @@ namespace player
 // A bounded reader for the color fields only. It never decodes video.
 // H.264 7.3.2.1 and Annex E. Unsupported or incomplete syntax leaves the
 // media-type defaults unchanged. Never use SPS dimensions for allocation.
-struct ColorBits {
+priv struct ColorBits {
     data:Vec<u8>=[]
     bit:u64=0
     bad:bool=false
 }
-fn take_bits(mut fields:ColorBits,n:u64) -> u64 {
+priv fn take_bits(mut fields:ColorBits,n:u64) -> u64 {
     if fields.bad || n>32 || fields.bit+n>fields.data.len()*8 {fields.bad=true;return 0}
     let value=0u64
     for i in 0..n {
@@ -18,7 +18,7 @@ fn take_bits(mut fields:ColorBits,n:u64) -> u64 {
     }
     value
 }
-fn ue_limit(mut b:ColorBits,limit:u64) -> u64 {
+priv fn ue_limit(mut b:ColorBits,limit:u64) -> u64 {
     let zeros=0u64
     while !b.bad && take_bits(mut b,1)==0 {
         zeros+=1
@@ -29,10 +29,10 @@ fn ue_limit(mut b:ColorBits,limit:u64) -> u64 {
     if v>limit {b.bad=true;return 0}
     v
 }
-fn avc_matrix(code:u64) -> u32 {
+priv fn avc_matrix(code:u64) -> u32 {
     match code {1=>1u32,5=>2u32,6=>2u32,_=>0u32}
 }
-fn avc_extended(mut b:ColorBits) -> bool {
+priv fn avc_extended(mut b:ColorBits) -> bool {
     let chroma=ue_limit(mut b,3)
     if chroma==3 {let _=take_bits(mut b,1)}
     let _=ue_limit(mut b,6)
@@ -54,7 +54,7 @@ fn avc_extended(mut b:ColorBits) -> bool {
     }
     !b.bad
 }
-fn sps_color(raw:[u8]) -> VideoColor {
+priv fn sps_color(raw:[u8]) -> VideoColor {
     let missing=VideoColor {}
     if raw.len()<6 || raw.len()>4096 || (raw[0]&0x9f)!=7 {return missing}
     let b=ColorBits {}
@@ -109,7 +109,7 @@ fn sps_color(raw:[u8]) -> VideoColor {
     }
     if b.bad {missing} else {VideoColor {matrix,range}}
 }
-fn avcc_color(data:[u8]) -> VideoColor {
+priv fn avcc_color(data:[u8]) -> VideoColor {
     if data.len()<9 || data.len()>8192 || data[0]!=1 || (data[5]&31)!=1 {return VideoColor {}}
     let length=data[6].to_u64()*256+data[7].to_u64()
     if length+8>=data.len() {return VideoColor {}}

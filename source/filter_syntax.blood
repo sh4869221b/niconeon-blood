@@ -3,8 +3,8 @@ namespace player
 // Go regexp/syntax uses ASCII short classes and boundaries. Blood
 // includes Unicode by default. Translate at compile time only, retaining
 // the original text for editing, duplicate detection and JSON.
-struct FilterPattern { text:str="", error:str="" }
-fn filter_class(key:str) -> str {
+priv struct FilterPattern { text:str="", error:str="" }
+priv fn filter_class(key:str) -> str {
     match key {
         "d"=>"[0-9]", "D"=>"[^0-9]",
         "w"=>"[A-Za-z0-9_]", "W"=>"[^A-Za-z0-9_]",
@@ -12,7 +12,7 @@ fn filter_class(key:str) -> str {
         _=>""
     }
 }
-fn octal_escape(n:u64) -> str {
+priv fn octal_escape(n:u64) -> str {
     let h="0123456789abcdef"
     let a=n/256
     let b=(n/16)%16
@@ -20,7 +20,7 @@ fn octal_escape(n:u64) -> str {
     "\\x{${h[a..a+1]}${h[b..b+1]}${h[c..c+1]}}"
 }
 // A complete counted repetition is bounded at 1000 in the original app.
-fn repeat_end(pattern:str,start:u64) -> u64 {
+priv fn repeat_end(pattern:str,start:u64) -> u64 {
     let i=start+1
     let n=pattern.len()
     for part in 0..2u64 {
@@ -33,7 +33,7 @@ fn repeat_end(pattern:str,start:u64) -> u64 {
     }
     start
 }
-fn filter_pattern(raw:str) -> FilterPattern {
+priv fn filter_pattern(raw:str) -> FilterPattern {
     let out=std.text.Builder.new()
     let inside=false
     let first=false
@@ -119,7 +119,7 @@ fn filter_pattern(raw:str) -> FilterPattern {
     FilterPattern {text:out.to_str()}
 }
 
-fn rule_matches(pattern:str,body:str) -> bool {
+priv fn rule_matches(pattern:str,body:str) -> bool {
     let rules:Vec<regex.Matcher>=[]
     assert parse_rule(mut rules,pattern)==""
     regex.is_match(rules[0],body)

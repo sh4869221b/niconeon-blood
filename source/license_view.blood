@@ -1,21 +1,21 @@
 namespace player
 
-const SHOW_LEGAL:u64=37210
-const LEGAL_PREV:u64=37211
-const LEGAL_NEXT:u64=37212
-const NOTICE_COUNT:u64=5
-fn notice_name(page:u64) -> str {
+priv const SHOW_LEGAL:u64=37210
+priv const LEGAL_PREV:u64=37211
+priv const LEGAL_NEXT:u64=37212
+priv const NOTICE_COUNT:u64=5
+priv fn notice_name(page:u64) -> str {
     match page {
         1=>"Niconeon の出典",2=>"Blood",3=>"Blood の第三者表記",4=>"Unicode",5=>"MyGo",_=>""
     }
 }
-fn notice_file(page:u64) -> str {
+priv fn notice_file(page:u64) -> str {
     match page {
         1=>"NOTICES.md",2=>r"notices\LICENSE",3=>r"notices\THIRD-PARTY-NOTICES.md",
         4=>r"notices\UNICODE-LICENSE.txt",5=>r"notices\MyGo-LICENSE",_=>""
     }
 }
-fn show_notice(mut d:Dialog,id:u64) needs {Win} {
+priv fn show_notice(mut d:Dialog,id:u64) needs {Win} {
     let i=if id==LEGAL_NEXT {d.notice%NOTICE_COUNT+1} else if id==LEGAL_PREV && d.notice>1 {d.notice-1}
         else if id==LEGAL_PREV {NOTICE_COUNT} else {1u64}
     d.notice=i
@@ -30,7 +30,7 @@ fn show_notice(mut d:Dialog,id:u64) needs {Win} {
 }
 /// DirectWrite handles wrapping, Japanese and proportional Latin text.
 /// The allowlisted notices are never interpreted as links or scripts.
-fn notice_block(mut s:Screen,page:u64,text:str,w:f32) -> Glyph needs {Com,std.Unsafe} {
+priv fn notice_block(mut s:Screen,page:u64,text:str,w:f32) -> Glyph needs {Com,std.Unsafe} {
     let key="notice-$page-${w.to_bits()}"
     if s.labels.get_view(key) is .Some(found) {return found.to_owned()}
     let data=wide(text)
@@ -46,7 +46,7 @@ fn notice_block(mut s:Screen,page:u64,text:str,w:f32) -> Glyph needs {Com,std.Un
     s.labels.insert(key,g)
     g
 }
-fn draw_notice(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
+priv fn draw_notice(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
     let w=b.w
     let t=d.s.palette
     let y=b.y+9.0

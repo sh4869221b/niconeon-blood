@@ -1,11 +1,11 @@
 namespace player
 
-fn show_selected(mut d:Dialog) {
+priv fn show_selected(mut d:Dialog) {
     if d.selected<d.top {d.top=d.selected}
     else if d.selected>=d.top+d.page {d.top=d.selected+1-d.page}
     d.top=std.num.min(d.top,last_top(d.count,d.page))
 }
-fn start_list(mut d:Dialog,r:Rect,n:u64,row_height:f32) needs {Com,std.Unsafe} {
+priv fn start_list(mut d:Dialog,r:Rect,n:u64,row_height:f32) needs {Com,std.Unsafe} {
     let t=d.s.palette
     d.row_height=row_height
     d.page=maxf(1.0,(r.h-8.0)/row_height).to_u64()
@@ -24,7 +24,7 @@ fn start_list(mut d:Dialog,r:Rect,n:u64,row_height:f32) needs {Com,std.Unsafe} {
         pill(d.s.paint,rect(bar.x+4.0,y,6.0,h),3.0,if d.s.hot==LIST_BAR {t.accent} else {t.muted})
     }
 }
-fn list_item(mut d:Dialog,r:Rect,j:u64) -> Rect needs {Com,std.Unsafe} {
+priv fn list_item(mut d:Dialog,r:Rect,j:u64) -> Rect needs {Com,std.Unsafe} {
     let t=d.s.palette
     let x=r.x+4.0
     let y=r.y+4.0+(j-d.top).to_f32()*d.row_height
@@ -35,11 +35,11 @@ fn list_item(mut d:Dialog,r:Rect,j:u64) -> Rect needs {Com,std.Unsafe} {
     if j==d.selected && t.contrast && !d.s.active {outline(d.s.paint,b,5.0,1.4,t.text)}
     b
 }
-fn list_ink(d:Dialog,j:u64) -> u32 {
+priv fn list_ink(d:Dialog,j:u64) -> u32 {
     let t=d.s.palette
     row_ink(t,j==d.selected,d.s.active,d.s.hot==LIST_ID+j)
 }
-fn nearby(rows:[Comment],ms:u64) -> u64 {
+priv fn nearby(rows:[Comment],ms:u64) -> u64 {
     let lo=0u64
     let hi=rows.len()
     while lo<hi {
@@ -50,16 +50,16 @@ fn nearby(rows:[Comment],ms:u64) -> u64 {
     if lo>=rows.len() || rows[lo].ms-ms>ms-rows[lo-1].ms {return lo-1}
     lo
 }
-fn center_row(mut d:Dialog,index:u64) {
+priv fn center_row(mut d:Dialog,index:u64) {
     d.selected=index
     d.top=std.num.min(move_by(index,d.page/2,d.count,false),last_top(d.count,d.page))
     d.s.focus=LIST_AREA
     d.s.dirty=true
 }
-fn history_view(flow:CommentFlow) -> bool {
+priv fn history_view(flow:CommentFlow) -> bool {
     flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
 }
-fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
+priv fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     let name=if app.m.media=="" {"動画が選択されていません"} else {basename(app.m.media)}
     let title=rect(20.0,b.y+6.0,b.w-172.0,28.0)
     fit_label(mut d.s,title,name,14.0,d.s.palette.text,true)
@@ -102,7 +102,7 @@ fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
         }
     } else {option_hint(mut d.s,b.y+88.0,"コメントをダブルクリック、または Enter で記録時刻へ移動します")}
 }
-fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
+priv fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
     let h=if d.tab!=0 {69.0f32} else if app.flow.past_summary!="" {150.0f32} else {125.0f32}
     let r=rect(20.0,body.y+h,body.w-40.0,body.h-h-12.0)
     let count=if d.tab==0 {app.m.rows.len()} else {app.rules.entries.len()}
@@ -148,7 +148,7 @@ fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
         }
     }
 }
-fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.change!=app.flow.revision+1 || d.media!=app.m.media {d.s.dirty=true;return}
     if id==CANCEL_PAST {
         if app.flow.past.phase!=PAST_PUBLISH {cancel_past(mut app,true)}
@@ -180,7 +180,7 @@ fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.
         d.message=""
     }
 }
-fn draw_rules(mut d:Dialog,app:App,b:Rect) needs {Win,Com,std.Unsafe} {
+priv fn draw_rules(mut d:Dialog,app:App,b:Rect) needs {Win,Com,std.Unsafe} {
     let w=b.w
     let n=app.rules.patterns.len()
     let note=if app.rules.invalid_rules {BAD_FILTERS} else {"本文が式に一致するコメントを隠します。正規表現は 128 文字以内、32 件までです"}
@@ -204,7 +204,7 @@ fn draw_rules(mut d:Dialog,app:App,b:Rect) needs {Win,Com,std.Unsafe} {
         }
     }
 }
-fn rule_action(mut app:App,mut d:Dialog,id:u64) needs {Win} {
+priv fn rule_action(mut app:App,mut d:Dialog,id:u64) needs {Win} {
     if id==RESET || id==ABORT_EDIT {
         d.editing=0
         set_input(mut d,"",true)
@@ -245,7 +245,7 @@ test "reading window opens near recorded time and handles empty or repeated rows
     assert d.top==18 && d.selected==24
 }
 
-fn empty_reading(m:Model,flow:CommentFlow) -> str {
+priv fn empty_reading(m:Model,flow:CommentFlow) -> str {
     if m.media=="" {return "動画を開くと、ここにコメントが表示されます"}
     if lookup_busy(flow) {return "コメントを確認しています…"}
     if m.all.len()!=0 {return "すべてのコメントが非表示になっています"}

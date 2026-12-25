@@ -1,6 +1,6 @@
 namespace player
 
-struct Stats {
+priv struct Stats {
     started: u64 = 0
     last: u64 = 0
     next_report: u64 = 0
@@ -14,7 +14,7 @@ struct Stats {
     peak_lag: u64 = 0
     comment_ms: u64 = 0
 }
-struct Playback {
+priv struct Playback {
     t: Timeline = Timeline {}
     a: Audio = Audio {}
     v: Video = Video {}
@@ -26,13 +26,13 @@ struct Playback {
     hw: u64 = 0
     pin: u64 = 0
 }
-fn update_title(p: Playback) needs { Win } {
+priv fn update_title(p: Playback) needs { Win } {
     let sound = if p.audio_ok { "音声" } else { "音声なし" }
     let mode = if p.t.ended { "終了" } else if p.t.paused { "停止" } else { "再生" }
     title(p.hw,"$mode   ${speed_text(p.t.speed)}×   $sound")
 }
 
-fn p95(stats: Stats) -> u64 {
+priv fn p95(stats: Stats) -> u64 {
     let total: u64 = 0
     for i in 0..251u64 {
         total += stats.intervals[i]
@@ -40,14 +40,14 @@ fn p95(stats: Stats) -> u64 {
     }
     250
 }
-fn report(p: Playback, event: str) needs { Win } {
+priv fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
     log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()} tiles=${p.overlay.gallery.made} draws=${p.overlay.gallery.reused} tile_off=${p.overlay.gallery.disabled} avoid_overlap=${p.overlay.avoid} overlaps_skipped=${p.overlay.omitted_now}")
 }
 
-fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
+priv fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
     close_audio(mut p.a)
     p.audio_ok = false
     p.t.by_audio = false
@@ -56,7 +56,7 @@ fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
     update_title(p)
 }
 
-fn tick(mut p: Playback) needs { Win, Com, std.Unsafe } {
+priv fn tick(mut p: Playback) needs { Win, Com, std.Unsafe } {
     if p.t.paused || p.t.ended { return }
     if p.t.by_audio {
         if !fill_audio(mut p.a) {
@@ -72,7 +72,7 @@ fn tick(mut p: Playback) needs { Win, Com, std.Unsafe } {
     } else { advance(mut p.t,std.perf.now_ns(),0) }
 }
 
-fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
+priv fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
     if p.t.paused == paused || p.t.ended { return }
     if p.t.by_audio && !play_audio(mut p.a,!paused) { lose_audio(mut p) }
     if paused { tick(mut p) }
@@ -85,7 +85,7 @@ fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
     report(p,"pause")
 }
 
-fn change_rate(mut p: Playback, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn change_rate(mut p: Playback, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
     if speed<50 || speed>200 {return false}
     if speed==p.t.speed {return true}
     if p.t.by_audio {
@@ -109,7 +109,7 @@ fn change_rate(mut p: Playback, speed: u64) -> bool needs { Win, Com, std.Unsafe
     true
 }
 
-fn prime_seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn prime_seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com, std.Unsafe } {
     if p.audio_ok { drop_voice(mut p.a) }
     p.t.ended = false
     p.dirty = true
@@ -136,7 +136,7 @@ fn prime_seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win
     true
 }
 
-fn record_interval(mut s:Stats,now:u64,playing:bool) {
+priv fn record_interval(mut s:Stats,now:u64,playing:bool) {
     s.presents+=1
     if !playing {s.last=0;return}
     if s.last!=0 {
@@ -160,7 +160,7 @@ test "idle repaints do not inflate active playback frame intervals" {
     record_interval(mut s,3132000000,true)
     assert s.samples==2 && s.peak_us==32000 && s.slow==1
 }
-fn rendered(mut p: Playback) needs { Win } {
+priv fn rendered(mut p: Playback) needs { Win } {
     let now = std.perf.now_ns()
     p.dirty = false
     record_interval(mut p.stats,now,!p.t.paused && !p.t.ended)
@@ -177,7 +177,7 @@ fn rendered(mut p: Playback) needs { Win } {
     }
 }
 
-struct App {
+priv struct App {
     s:Screen=Screen {}
     pins:Vec<u64>=[]
     g:Graphics=Graphics {}
@@ -206,7 +206,7 @@ struct App {
     request:u64=0
 }
 
-fn save_state(mut app:App) needs { Win } {
+priv fn save_state(mut app:App) needs { Win } {
     snapshot_library(mut app.m.lib)
     if app.m.media!="" && !app.m.demo {
         app.m.lib.prefs.last_path=app.m.media.clone()
@@ -226,13 +226,13 @@ fn save_state(mut app:App) needs { Win } {
     app.m.dirty_since=0
     app.m.last_save=Win.ticks()
 }
-fn mark_dirty(mut app:App) needs { Win } {
+priv fn mark_dirty(mut app:App) needs { Win } {
     app.s.dirty=true
     app.m.dirty_since=Win.ticks()
     refresh_dialogs(mut app)
 }
 
-fn start_visibility(mut app:App) needs {Win} {
+priv fn start_visibility(mut app:App) needs {Win} {
     if app.m.automatic && !app.m.config.auto_full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
     if app.m.full || app.m.modal!=0 {return}
     if app.m.config.auto_full {full_mode(app.s.hwnd,mut app.m,mut app.s,true,true)}
@@ -241,11 +241,11 @@ fn start_visibility(mut app:App) needs {Win} {
         focus_player(mut app,0)
     }
 }
-fn show_after_end(app:App,ended:bool) -> bool {
+priv fn show_after_end(app:App,ended:bool) -> bool {
     ended && app.m.config.open_end && !app.p.seek_to_end && app.m.pending=="" &&
         !app.m.full && !panel_open(app.m,app.s.width) && app.m.modal==0
 }
-fn after_play(mut app:App,ended:bool) needs { Win } {
+priv fn after_play(mut app:App,ended:bool) needs { Win } {
     if app.m.automatic { full_mode(app.s.hwnd,mut app.m,mut app.s,false,false) }
     if show_after_end(app,ended) {
         if app.s.width<NARROW_WINDOW {app.m.drawer=true} else {app.m.lib.prefs.show=true}
@@ -255,7 +255,7 @@ fn after_play(mut app:App,ended:bool) needs { Win } {
     mark_dirty(mut app)
 }
 
-fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
+priv fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     cancel_open(mut app)
     if app.m.media=="" {return}
     cancel_drag(mut app)
@@ -280,7 +280,7 @@ fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     after_play(mut app,false)
 }
 
-fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+priv fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.m.media=app.m.pending.clone()
     app.m.pending=""
     app.m.notice=""
@@ -304,7 +304,7 @@ fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.last_picture=0
     mark_dirty(mut app)
 }
-fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
+priv fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
     if !app.start_pending {return}
     app.start_pending=false
     app.p.stats.started=std.perf.now_ns()
@@ -327,7 +327,7 @@ fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
     report(app.p,"start")
     mark_dirty(mut app)
 }
-fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
+priv fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
     if app.start_pending || app.m.media=="" || app.p.t.paused || app.p.t.ended {return}
     tick(mut app.p)
     let before=app.p.v.decoded
@@ -347,7 +347,7 @@ fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
         report(app.p,"end")
     }
 }
-fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
+priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     if !app.m.full {
         let library=library_control(app.s.focus)
         if app.s.width<NARROW_WINDOW && library {app.m.drawer=true}
@@ -402,7 +402,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     app.last_frame=now
     true
 }
-fn cleanup(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+priv fn cleanup(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     finish_picker(mut app.picker,app.s.hwnd)
     cancel_open(mut app)
     if app.directory.task.thread!=0 {let _=collect(app.directory.task,true)}
@@ -425,7 +425,7 @@ fn cleanup(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     end_screen(mut app.s)
     release_pins(app.pins)
 }
-fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
+priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
     app.p.stats.trace=env("BLOOD_TRACE")=="1"
     if !pin_directory(mut app.pins,q.profile,Identity {}) {return false}
     app.m.profile=q.profile.clone()
@@ -468,7 +468,7 @@ fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
     true
 }
 
-fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
+priv fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
     if Win.dpi_context(-4)==0 { let _=Win.dpi() }
     if failed(Win.co(0,2),"COM") {return 2u8}
     defer { Win.unco() }
@@ -493,7 +493,7 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
 }
 /// Test builds drive this same message pump, asynchronous services,
 /// timeline and D2D presentation path with synthetic WM_DROPFILES.
-fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
     pump(mut app)
     service_picker(mut app)
     // A confirmation click and WM_CLOSE can arrive in the same pump.
@@ -560,7 +560,7 @@ fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe}
     app.p.dirty=false
     0u8
 }
-fn idle_measurement(m:Model,started:u64,priming:bool,elapsed:u64) -> bool {
+priv fn idle_measurement(m:Model,started:u64,priming:bool,elapsed:u64) -> bool {
     started==0 && !priming && m.pending=="" && elapsed>=m.timeout*1000+5000
 }
 test "four-second measurements wait for cold open and first presentation" {

@@ -3,25 +3,25 @@ namespace player
 // The worker owns the directory handle and the sort. Return a bounded
 // snapshot without pointers into a thread's Blood values. The UI expands
 // just a slice per turn and publishes the whole visit atomically.
-const FOLDER_HUGE:str="一覧が大きすぎます。小さいフォルダーを選んでください"
-const FOLDER_UNREADABLE:str="一覧を読み取れませんでした。更新してください"
-const FOLDER_CHANGED:str="フォルダーが変わりました。更新してください"
-const FOLDER_HDR:u64=25
-const ENTRY_HDR:u64=39
+priv const FOLDER_HUGE:str="一覧が大きすぎます。小さいフォルダーを選んでください"
+priv const FOLDER_UNREADABLE:str="一覧を読み取れませんでした。更新してください"
+priv const FOLDER_CHANGED:str="フォルダーが変わりました。更新してください"
+priv const FOLDER_HDR:u64=25
+priv const ENTRY_HDR:u64=39
 @derive(std.Json)
-struct DirectoryRequest {
+priv struct DirectoryRequest {
     path:str
     sort:u64=0
     down:bool=false
 }
-struct DirectoryData {
+priv struct DirectoryData {
     dir:Identity=Identity {}
     rows:Vec<Entry>=[]
     error:str=""
     packed:u64=FOLDER_HDR
     fast:bool=false
 }
-struct DirectoryJob {
+priv struct DirectoryJob {
     task:Job=Job {}
     generation:u64=0
     since:u64=0
@@ -31,11 +31,11 @@ struct DirectoryJob {
     sort:u64=0
     down:bool=false
 }
-fn list_name(name:str) -> bool {
+priv fn list_name(name:str) -> bool {
     name!="" && name!="." && name!=".." && !name.contains("\\") && !name.contains("/") &&
         !name.contains(":") && !name.contains("\0")
 }
-fn append_file(mut result:DirectoryData,name:str,flags:u32,id:Identity,bytes:u64,modified:u64) -> bool {
+priv fn append_file(mut result:DirectoryData,name:str,flags:u32,id:Identity,bytes:u64,modified:u64) -> bool {
     if (flags & (REPARSE|6))!=0 || !list_name(name) {return true}
     result.packed+=ENTRY_HDR+name.len()
     if result.packed>JOB_LIMIT || result.rows.len()>=ROW_ID || name.len()>1024 {
@@ -47,13 +47,13 @@ fn append_file(mut result:DirectoryData,name:str,flags:u32,id:Identity,bytes:u64
     result.rows.push(Entry {name:name.clone(),folded,dir,id,bytes:if dir {0u64} else {bytes},modified})
     true
 }
-fn wide_pair(data:[u16],offset:u64) -> u64 {
+priv fn wide_pair(data:[u16],offset:u64) -> u64 {
     pair(read_u32_at(data,offset),read_u32_at(data,offset+2))
 }
 // FILE_ID_BOTH_DIR_INFO on 64-bit Windows. Offsets here count WCHARS,
 // NextEntryOffset and FileNameLength count BYTES. FileName is not NUL
 // terminated. No partial batch may escape on a malformed offset.
-fn read_batch(data:[u16],mut out:DirectoryData) -> bool {
+priv fn read_batch(data:[u16],mut out:DirectoryData) -> bool {
     let at=0u64
     while at+52<=data.len() {
         let next=read_u32_at(data,at).to_u64()
@@ -71,7 +71,7 @@ fn read_batch(data:[u16],mut out:DirectoryData) -> bool {
     }
     false
 }
-fn fast_listing(h:u64,stop:u64,mut out:DirectoryData) -> bool needs {Win} {
+priv fn fast_listing(h:u64,stop:u64,mut out:DirectoryData) -> bool needs {Win} {
     let data=Vec.filled<u16>(32768,0)
     loop {
         if cancelled(stop) {return false}
@@ -79,7 +79,7 @@ fn fast_listing(h:u64,stop:u64,mut out:DirectoryData) -> bool needs {Win} {
         if !read_batch(data,mut out) {return false}
     }
 }
-fn portable_listing(dir:str,stop:u64,mut out:DirectoryData) needs {Win} {
+priv fn portable_listing(dir:str,stop:u64,mut out:DirectoryData) needs {Win} {
     // File systems without FILE_ID_BOTH_DIR_INFO still work. Query their
     // identities on this thread and never infer identity from a name.
     let data:[u16;296]=[0;296]
@@ -106,7 +106,7 @@ fn portable_listing(dir:str,stop:u64,mut out:DirectoryData) needs {Win} {
         }
     }
 }
-fn scan_directory(q:DirectoryRequest,stop:u64) -> DirectoryData needs {Win} {
+priv fn scan_directory(q:DirectoryRequest,stop:u64) -> DirectoryData needs {Win} {
     if !normal_dir(q.path,false) {return DirectoryData {error:"ローカルのフォルダーを確認できません"}}
     let h=Win.create_file(wide(q.path),0x81,3,0,3,0x02200000,0)
     if h==BAD_HANDLE {return DirectoryData {error:if Win.last_error()==5 {"フォルダーへのアクセス権がありません"} else {"フォルダーを開けません"}}}
@@ -129,16 +129,16 @@ fn scan_directory(q:DirectoryRequest,stop:u64) -> DirectoryData needs {Win} {
     move result
 }
 
-fn put_identity(mut wire:std.bytes.Bytes,id:Identity) {
+priv fn put_identity(mut wire:std.bytes.Bytes,id:Identity) {
     wire.push_u32_le(id.volume)
     wire.push_u64_le(id.index)
     wire.push_u64_le(id.created)
 }
-fn wire_id(buf:[u8],i:u64) -> Identity {
+priv fn wire_id(buf:[u8],i:u64) -> Identity {
     Identity {volume:std.bytes.load_u32_le(buf,i),index:std.bytes.load_u64_le(buf,i+4),
         created:std.bytes.load_u64_le(buf,i+12)}
 }
-fn encode_directory(data:DirectoryData,stop:u64) -> Vec<u8> needs {Win} {
+priv fn encode_directory(data:DirectoryData,stop:u64) -> Vec<u8> needs {Win} {
     let wire=std.bytes.Bytes.with_capacity(data.packed)
     if data.error!="" {
         wire.push_byte(0)
@@ -173,7 +173,7 @@ pub fn directory_worker(block:u64) -> u32 {
         0u32
     }}
 }
-fn begin_unpack(mut work:DirectoryJob) -> bool {
+priv fn begin_unpack(mut work:DirectoryJob) -> bool {
     if work.packet.len()>1 && work.packet[0]==0 {
         work.partial.error=std.text.from_utf8_slice(work.packet[1..work.packet.len()]) ?? FOLDER_UNREADABLE
         return false
@@ -186,7 +186,7 @@ fn begin_unpack(mut work:DirectoryJob) -> bool {
     work.pos=FOLDER_HDR
     true
 }
-fn unpack_item(mut work:DirectoryJob) -> bool {
+priv fn unpack_item(mut work:DirectoryJob) -> bool {
     let p=work.pos
     if p+ENTRY_HDR>work.packet.len() {return false}
     let n=std.bytes.load_u16_le(work.packet,p+1).to_u64()
@@ -202,7 +202,7 @@ fn unpack_item(mut work:DirectoryJob) -> bool {
     work.pos+=ENTRY_HDR+n
     true
 }
-fn unpack_step(mut work:DirectoryJob) -> bool {
+priv fn unpack_step(mut work:DirectoryJob) -> bool {
     let now=std.perf.now_ns()
     let n=std.bytes.load_u32_le(work.packet,21).to_u64()
     while work.partial.rows.len()<n {
@@ -216,7 +216,7 @@ fn unpack_step(mut work:DirectoryJob) -> bool {
     true
 }
 
-fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+priv fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     if !app.m.lib.loading {return}
     if app.directory.generation!=app.m.lib.generation {
         if app.directory.task.thread!=0 {

@@ -1,10 +1,10 @@
 namespace player
 
-fn signed_word(n:u64) -> i32 {
+priv fn signed_word(n:u64) -> i32 {
     let v=(n & 65535u64).to_i32()
     if v>=32768 {v-65536} else {v}
 }
-fn pointer_position(mut s:Screen,l:u64,screen:bool) needs {Win} {
+priv fn pointer_position(mut s:Screen,l:u64,screen:bool) needs {Win} {
     if s.key_hint!=0 {s.key_hint=0;s.dirty=true}
     let point:[i32;2]=[signed_word(l),signed_word(l>>16)]
     if screen {let _=Win.to_client(s.hwnd,mut point)}
@@ -27,18 +27,18 @@ fn pointer_position(mut s:Screen,l:u64,screen:bool) needs {Win} {
         let _=Win.cursor_shape(Win.cursor(0,32649))
     }
 }
-fn clear_pointer(mut s:Screen) needs {Win} {
+priv fn clear_pointer(mut s:Screen) needs {Win} {
     if Win.get_capture()==s.hwnd {let _=Win.uncapture()}
     s.down=0
     s.dirty=true
 }
-fn cancel_drag(mut app:App) needs {Win} {
+priv fn cancel_drag(mut app:App) needs {Win} {
     clear_pointer(mut app.s)
     app.m.dragging=0
     app.m.poster=""
     app.m.candidate=false
 }
-fn dismiss_transient_input(mut app:App) needs {Win} {
+priv fn dismiss_transient_input(mut app:App) needs {Win} {
     cancel_drag(mut app)
     app.s.hot=0
     app.s.key_hint=0
@@ -47,14 +47,14 @@ fn dismiss_transient_input(mut app:App) needs {Win} {
     // armed when Windows transfers focus back from another window.
     if app.m.modal!=0 {app.s.focus=CANCEL}
 }
-fn folder_button(id:u64) -> bool {id>=FOLDER_ROW_ID && id<FOLDER_ROW_ID+ROW_ID}
-fn row_target(id:u64) -> bool {id>=ROW_ID && id<LIST_ID}
-fn divider_target(id:u64) -> bool {id>=DIVIDER_ID && id<DIVIDER_ID+5}
-fn adjacent_column(mask:u64,left:u64) -> u64 {
+priv fn folder_button(id:u64) -> bool {id>=FOLDER_ROW_ID && id<FOLDER_ROW_ID+ROW_ID}
+priv fn row_target(id:u64) -> bool {id>=ROW_ID && id<LIST_ID}
+priv fn divider_target(id:u64) -> bool {id>=DIVIDER_ID && id<DIVIDER_ID+5}
+priv fn adjacent_column(mask:u64,left:u64) -> u64 {
     for i in left+1..5u64 {if column_on(mask,i) {return i}}
     5
 }
-fn start_drag(mut app:App,id:u64) {
+priv fn start_drag(mut app:App,id:u64) {
     if id==SEEK || id==VOLUME || id==SCROLL || id==SPLIT {
         app.m.dragging=id
         app.m.divider=area_for(app.s,id)
@@ -70,7 +70,7 @@ fn start_drag(mut app:App,id:u64) {
     app.m.divider=rect(cells[left].x,140.0,cells[left].w+cells[next].w,28.0)
     app.m.dragging=id
 }
-fn track_drag(mut app:App) needs {Win,Com,std.Unsafe} {
+priv fn track_drag(mut app:App) needs {Win,Com,std.Unsafe} {
     let id=app.m.dragging
     if id==0 || id==NG_DROP {return}
     let r=app.m.divider
@@ -95,12 +95,12 @@ fn track_drag(mut app:App) needs {Win,Com,std.Unsafe} {
     }
     mark_dirty(mut app)
 }
-fn select_at(mut app:App,position:u64,shift:bool,ctrl:bool,cursor_only:bool) needs {Win} {
+priv fn select_at(mut app:App,position:u64,shift:bool,ctrl:bool,cursor_only:bool) needs {Win} {
     select_row(mut app.m.lib,position,shift,ctrl,cursor_only)
     focus_player(mut app,LIBRARY)
     mark_dirty(mut app)
 }
-fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let id=app.s.hot
     let shift=(mods & 4)!=0
     let ctrl=(mods & 8)!=0
@@ -133,7 +133,7 @@ fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,std.U
     track_drag(mut app)
     app.s.dirty=true
 }
-fn pointer_up(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn pointer_up(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     let id=app.s.down
     let drag=app.m.dragging
     if id==0 {return}
@@ -157,7 +157,7 @@ fn pointer_up(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
         } else {run_command(mut app,id)}
     }
 }
-fn context_command(mut app:App,id:u64,x:f32,y:f32) needs {Win} {
+priv fn context_command(mut app:App,id:u64,x:f32,y:f32) needs {Win} {
     if app.m.modal!=0 || app.s.down!=0 || app.m.dragging!=0 {return}
     if app.m.popup.kind!=0 {app.m.popup=Popup {};app.s.dirty=true;return}
     if id==COLUMNS || divider_target(id) {focus_player(mut app,0);menu_at(mut app,COLUMNS,x,y);return}
@@ -171,14 +171,14 @@ fn context_command(mut app:App,id:u64,x:f32,y:f32) needs {Win} {
     if app.s.focus==SEARCH {focus_player(mut app,0)}
     menu_at(mut app,MENU,x,y)
 }
-fn popup_wheel(mut m:Model,cap:u64,up:bool) {
+priv fn popup_wheel(mut m:Model,cap:u64,up:bool) {
     let idx=m.popup.index
     let n=m.popup.items.len()
     if n==0 {return}
     m.popup.top=move_by(m.popup.top,3,last_top(n,cap),!up)
     m.popup.index=std.num.clamp(idx,m.popup.top,std.num.min(m.popup.top+cap,n)-1)
 }
-fn mouse(mut app:App,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn mouse(mut app:App,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if msg==0x2a3 {app.s.hot=0;app.s.dirty=true;return}
     pointer_position(mut app.s,l,msg==0x20a)
     app.m.last_move=Win.ticks()

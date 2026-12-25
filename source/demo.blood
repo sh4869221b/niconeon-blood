@@ -2,7 +2,7 @@ namespace player
 
 /// The media is the original synthetic sync fixture from the source app.
 /// Demo mode bypasses all network and file comment readers.
-fn demo_rows() -> Vec<Comment> {
+priv fn demo_rows() -> Vec<Comment> {
     let rows:Vec<Comment>=[]
     for sec in [0u64,8u64] {
         let ms=sec*1000
@@ -18,7 +18,7 @@ fn demo_rows() -> Vec<Comment> {
     sort_rows(mut rows)
     move rows
 }
-fn show_demo(mut app:App) needs {Win} {
+priv fn show_demo(mut app:App) needs {Win} {
     end_lookup(mut app.flow)
     clear_rows(mut app.m)
     app.m.source="同期デモ · 通信なし"

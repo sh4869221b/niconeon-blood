@@ -2,7 +2,7 @@ namespace player
 
 /// Feed the production callback a real HDROP allocated in this process.
 /// The receiver owns it from WM_DROPFILES through DragFinish.
-fn probe_drop(h:u64,path:str,multiple:bool) -> bool needs {Win,std.Unsafe} {
+priv fn probe_drop(h:u64,path:str,multiple:bool) -> bool needs {Win,std.Unsafe} {
     let name=wide(path)
     let bytes=name.len()*2
     let drop=Win.global_alloc(0x42,22+bytes*2)
@@ -18,7 +18,7 @@ fn probe_drop(h:u64,path:str,multiple:bool) -> bool needs {Win,std.Unsafe} {
     let _=Win.send_msg(h,0x233,drop,0)
     (Win.user_get(h,-21)==0)==multiple
 }
-fn advance_test(mut app:App,minimum:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn advance_test(mut app:App,minimum:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     loop {
         if player_step(mut app,now)!=0 {return false}
@@ -26,16 +26,16 @@ fn advance_test(mut app:App,minimum:u64) -> bool needs {Win,Callbacks,Com,std.Un
     }
     false
 }
-fn test_showpoint(mut app:App,name:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn test_showpoint(mut app:App,name:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=$name")
     let hold=std.text.parse_u64(env("PROBE_HOLD_MS")) ?? 0u64
     if hold==0 {return true}
     advance_test(mut app,std.num.min(hold,10000u64))
 }
-fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     settled_with_retiring(mut app,true)
 }
-fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     while Win.ticks()-now<20000 {
         if player_step(mut app,now)!=0 {return false}
@@ -44,22 +44,22 @@ fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks
     }
     false
 }
-fn in_window(s:Screen,id:u64) -> bool {
+priv fn in_window(s:Screen,id:u64) -> bool {
     let r=area_for(s,id)
     r.w>=8.0 && r.h>=8.0 && r.x>=0.0 && r.y>=0.0 && right(r)<=s.width+0.25 && bottom(r)<=s.height+0.25 &&
         locate(s,cx(r),cy(r))==id
 }
-fn test_controls(s:Screen) -> bool needs {Win} {
+priv fn test_controls(s:Screen) -> bool needs {Win} {
     for id in [START,BACK,PAUSE,FORWARD,SEEK,RATE,MUTE,VOLUME,FULLSCREEN,TOGGLE_COMMENTS,MENU,OPEN] {
         if !in_window(s,id) {log("probe=misplaced-$id");return false}
     }
     true
 }
-fn test_key(mut app:App,h:u64,key:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn test_key(mut app:App,h:u64,key:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if Win.post(h,0x100,key,1)==0 || Win.post(h,0x101,key,0xc0000001)==0 {return false}
     advance_test(mut app,70)
 }
-fn post_click(s:Screen,id:u64,double:bool) -> bool needs {Win} {
+priv fn post_click(s:Screen,id:u64,double:bool) -> bool needs {Win} {
     if !in_window(s,id) {return false}
     let r=area_for(s,id)
     let x=((cx(r)*s.scale)+0.5).to_u64()
@@ -70,11 +70,11 @@ fn post_click(s:Screen,id:u64,double:bool) -> bool needs {Win} {
     if double {return Win.post(h,0x203,1,lp)!=0 && Win.post(h,0x202,0,lp)!=0}
     true
 }
-fn test_click(mut app:App,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn test_click(mut app:App,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !post_click(app.s,id,false) {log("probe=missing-control-$id");return false}
     advance_test(mut app,95)
 }
-fn size_player(mut app:App,w:i32,h:i32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn size_player(mut app:App,w:i32,h:i32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let dpi=Win.dpi_for(app.s.hwnd).to_i32()
     if Win.place(app.s.hwnd,0,24,24,w*dpi/96,h*dpi/96,0x04)==0 {return false}
     app.s.dirty=true
@@ -82,7 +82,7 @@ fn size_player(mut app:App,w:i32,h:i32) -> bool needs {Win,Callbacks,Com,std.Uns
     log("probe=dpi-$dpi-${app.s.width.to_u64()}x${app.s.height.to_u64()}")
     true
 }
-fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let initial=app.m.lib.prefs.width
     let h=app.s.hwnd
     if !size_player(mut app,422,370) || !test_controls(app.s) {return false}
@@ -130,7 +130,7 @@ fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=fullscreen-focus-ok")
     true
 }
-fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
+priv fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
     let reader=app.p.v.reader
     let next=app.p.v.pending
     let picture=app.g.picture
@@ -152,7 +152,7 @@ fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
     log("probe=refused-seek-preserves-frame")
     true
 }
-fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if app.m.media!=first || app.m.rows.len()!=2 || app.m.heat.max==0 {log("probe=missing-sidecar");return false}
     if !test_click(mut app,PAUSE) || !app.p.t.paused {log("probe=pause");return false}
@@ -186,14 +186,14 @@ fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win
     log("probe=repeated-drops-ok")
     true
 }
-fn test_icons(s:Screen) -> bool needs {Win} {
+priv fn test_icons(s:Screen) -> bool needs {Win} {
     if s.icons_dpi==0 || s.icons_dpi!=Win.dpi_for(s.hwnd) {return false}
     for i in 0..2u64 {
         if s.app_icons[i]==0 || Win.send_msg(s.hwnd,0x7f,i,0)!=s.app_icons[i] {return false}
     }
     true
 }
-fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+priv fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
     let video=read_bytes(q.media,MAX_SIDECAR,false)
     if !video.valid {return false}
     let dir=join_path(q.profile,"samples")
@@ -236,7 +236,7 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe}
     true
 }
 
-fn probe_text_scale(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_text_scale(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     let base=app.s.scale
     let time=app.p.t.media

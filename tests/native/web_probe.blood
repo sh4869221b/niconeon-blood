@@ -1,6 +1,6 @@
 namespace player
 
-fn probe_handlers() -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_handlers() -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let handler=web_handler(WEB_EXECUTE)
     if handler==0 {return false}
     defer {release(handler)}
@@ -19,7 +19,7 @@ fn probe_handlers() -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     defer {release(done)}
     Com.wv_address(slot(done,3),done,0)==0 && web_read(done,3)==1
 }
-fn await_browser(handler:u64,timeout:u64) -> bool needs {Win,std.Unsafe} {
+priv fn await_browser(handler:u64,timeout:u64) -> bool needs {Win,std.Unsafe} {
     let now=Win.ticks()
     let msg:[u64;6]=[0;6]
     while handler!=0 && Win.ticks()-now<timeout {
@@ -36,7 +36,7 @@ fn await_browser(handler:u64,timeout:u64) -> bool needs {Win,std.Unsafe} {
 // Exercise the exact wrappers and WebView2 UTF-16/JSON boundary without
 // changing the allowlist. The blank origin must stop both requests before
 // OFFICIAL_PAGE can allocate a controller or initiate any network I/O.
-fn blank_result(view:u64,code:str) -> str needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn blank_result(view:u64,code:str) -> str needs {Win,Callbacks,Com,std.Unsafe} {
     if view==0 || code=="" {return ""}
     let delegate=web_handler(WEB_EXECUTE)
     if delegate==0 {return ""}
@@ -44,7 +44,7 @@ fn blank_result(view:u64,code:str) -> str needs {Win,Callbacks,Com,std.Unsafe} {
     if Com.wv_script(slot(view,29),view,wide(code),delegate)<0 || !await_browser(delegate,15000) {return ""}
     web_script_result(delegate)
 }
-fn blank_wrappers(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn blank_wrappers(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let key=script_key()
     if key=="" || web.host!=0 || eval_on_page(mut web,"6*7") || web.delegate!=0 {return false}
     if blank_result(web.view,"location.href==='about:blank'")!="true" {return false}
@@ -61,7 +61,7 @@ fn blank_wrappers(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} 
     log("probe=webview2-synthetic-page-decoded")
     true
 }
-fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !browser_begin(mut web,entry,profile) || !await_browser(web.pending,30000) {log("probe=environment-unavailable");return false}
     web.env=web_take(web.pending)
     release(web.pending)
@@ -107,7 +107,7 @@ fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callb
     log("probe=webview2-blank-page-ok")
     blank_wrappers(mut web)
 }
-fn probe_web(profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_web(profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if external_web_config() {log("probe=webview2-skipped-external-policy");return true}
     if read_runtime(true)=="" && read_runtime(false)=="" {
         log("probe=webview2-skipped-runtime-not-registered")

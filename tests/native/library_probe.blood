@@ -1,9 +1,9 @@
 namespace player
 
-fn local_point(s:Screen,x:f32,y:f32) -> u64 {
+priv fn local_point(s:Screen,x:f32,y:f32) -> u64 {
     ((x*s.scale)+0.5).to_u64() | (((y*s.scale)+0.5).to_u64()<<16)
 }
-fn drag_to(mut app:App,id:u64,dx:f32,dy:f32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn drag_to(mut app:App,id:u64,dx:f32,dy:f32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !in_window(app.s,id) {log("probe=missing-drag-$id");return false}
     let r=area_for(app.s,id)
     let a=local_point(app.s,cx(r),cy(r))
@@ -13,7 +13,7 @@ fn drag_to(mut app:App,id:u64,dx:f32,dy:f32) -> bool needs {Win,Callbacks,Com,st
        Win.post(h,0x202,0,b)==0 {return false}
     advance_test(mut app,85) && app.m.dragging==0
 }
-fn click_option(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn click_option(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !test_click(mut app,kind) || app.m.popup.kind!=kind {log("probe=missing-popup-$kind");return false}
     for i in 0..app.m.popup.items.len() {
         if app.m.popup.items[i].id==id && !app.m.popup.items[i].disabled {return test_click(mut app,MENU_ID+i)}
@@ -21,7 +21,7 @@ fn click_option(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,st
     log("probe=missing-choice-$id")
     false
 }
-fn wait_picture(mut app:App,id:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn wait_picture(mut app:App,id:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let start=Win.ticks()
     while Win.ticks()-start<5000 {
         if !advance_test(mut app,35) {return false}
@@ -29,7 +29,7 @@ fn wait_picture(mut app:App,id:str) -> bool needs {Win,Callbacks,Com,std.Unsafe}
     }
     false
 }
-fn probe_columns(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_columns(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !size_player(mut app,1170,654) {return false}
     let before=app.m.lib.prefs.width
     if !drag_to(mut app,SPLIT,157.0,0.0) || app.m.lib.prefs.width<before+140 {return false}
@@ -46,13 +46,13 @@ fn probe_columns(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=columns-and-offline-thumbnail-ok")
     true
 }
-fn restored_panel(mut lib:Library) needs {Win} {
+priv fn restored_panel(mut lib:Library) needs {Win} {
     read_saved_library(mut lib,"")
     let q=DirectoryRequest {path:lib.prefs.folder.clone(),sort:lib.prefs.sort,down:lib.prefs.descending}
     let data=scan_directory(q,0)
     publish_directory(mut lib,mut data,sort_code(q.sort,q.down))
 }
-fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
+priv fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
     let d=open_doc(app.m.panel_store.path,131072)
     let prefs=load_panel(mut d)
     if !d.writable || !prefs.show || prefs.folder!=app.m.lib.prefs.folder || prefs.size!=1 || !prefs.thumbs ||
@@ -74,7 +74,7 @@ fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
     restored_panel(mut replaced)
     replaced.count==1 && replaced.top==0
 }
-fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     let child=join_path(folder,"子フォルダー")
     let media=app.m.media.clone()
@@ -94,7 +94,7 @@ fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std.Unsa
     log("probe=latest-folder-and-sort-ok")
     true
 }
-fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if !test_click(mut app,ROW_ID+1) {return false}
     key_main(mut app,65,true,false,false)
@@ -129,7 +129,7 @@ fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std
     log("probe=movie-filter-selection-and-restore-ok")
     true
 }
-fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let dir=join_path(app.m.profile,"ライブラリ")
     let thumb=join_path(app.m.profile,"thumbnails")
     if Win.mkdir(wide(dir),0)==0 || !normal_dir(thumb,true) || Win.mkdir(wide(join_path(dir,"子フォルダー")),0)==0 {return false}

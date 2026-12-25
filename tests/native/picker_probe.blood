@@ -2,7 +2,7 @@ namespace player
 
 /// Use the same Shell dialog and the real owner handle as the packaged
 /// player. Only target this process's visible modal window.
-fn wait_picker(mut app:App) -> u64 needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn wait_picker(mut app:App) -> u64 needs {Win,Callbacks,Com,std.Unsafe} {
     let start=Win.ticks()
     while Win.ticks()-start<15000 && app.picker.job.thread!=0 {
         if !advance_test(mut app,25) {return 0}
@@ -11,7 +11,7 @@ fn wait_picker(mut app:App) -> u64 needs {Win,Callbacks,Com,std.Unsafe} {
     }
     0
 }
-fn close_picker_test(mut app:App,closing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn close_picker_test(mut app:App,closing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     while Win.ticks()-now<10000 {
         let result=player_step(mut app,now)
@@ -20,7 +20,7 @@ fn close_picker_test(mut app:App,closing:bool) -> bool needs {Win,Callbacks,Com,
     }
     false
 }
-fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let owner=app.s.hwnd
     if !app.p.t.paused {return false}
     for kind in [OPEN,OPEN_COMMENTS,FOLDER] {
@@ -66,7 +66,7 @@ fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Uns
     log("probe=shell-cancel-and-playback-ok")
     true
 }
-fn probe_close_in_picker(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_close_in_picker(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     run_command(mut app,OPEN)
     if wait_picker(mut app)==0 || Win.post(app.s.hwnd,APP_CLOSE,0,0)==0 || !close_picker_test(mut app,true) {return false}
     log("probe=exit-during-shell-ok")

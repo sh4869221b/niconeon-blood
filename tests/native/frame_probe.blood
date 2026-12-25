@@ -2,11 +2,11 @@ namespace player
 
 // Probe binary only. Read just the synthetic application's BGRA back
 // buffer between EndDraw and Present. Never capture desktop or web data.
-extern service FrameRead {
+priv extern service FrameRead {
     @indirect fn map_texture(fp:u64,ctx:u64,resource:u64,sub:u32,kind:u32,flags:u32,@ptr mut mapped:[u64]) -> i32
     @indirect fn unmap_texture(fp:u64,ctx:u64,resource:u64,sub:u32)
 }
-fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
+priv fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     let width=g.px.to_u64()
     let height=g.py.to_u64()
     if width==0 || height==0 || width>4096 || height>2160 {return []}
@@ -32,7 +32,7 @@ fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     }
     move data
 }
-fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
+priv fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     if app.g.auxiliary || !app.m.config.offline || app.web.view!=0 || !app.p.t.paused {return []}
     // Skip only the final buffer flip. draw_main still uses the original
     // swap-chain texture, DirectWrite layouts and Direct2D target.
@@ -42,7 +42,7 @@ fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     if !ok {return []}
     read_frame(app.g)
 }
-fn frame_delta(before:[u8],after:[u8],g:Graphics,scale:f32,r:Rect) -> u64 {
+priv fn frame_delta(before:[u8],after:[u8],g:Graphics,scale:f32,r:Rect) -> u64 {
     let width=g.px.to_u64()
     if before.len()!=width*g.py.to_u64()*4 || after.len()!=before.len() {return 0}
     let x0=boundf(r.x*scale,0.0,g.px.to_f32()).to_u64()
@@ -60,7 +60,7 @@ fn frame_delta(before:[u8],after:[u8],g:Graphics,scale:f32,r:Rect) -> u64 {
 }
 // This fixture is purple through its last scanline. A padded row of
 // zero NV12 becomes a saturated green strip after conversion.
-fn bottom_clean(frame:[u8],g:Graphics,r:Rect,scale:f32) -> bool {
+priv fn bottom_clean(frame:[u8],g:Graphics,r:Rect,scale:f32) -> bool {
     let y0=boundf(bottom(r)*scale-5.0,0.0,g.py.to_f32()).to_u64()
     let y1=boundf(bottom(r)*scale+2.0,0.0,g.py.to_f32()).to_u64()
     for f in [0.13f32,0.52f32,0.87f32] {
@@ -79,7 +79,7 @@ fn bottom_clean(frame:[u8],g:Graphics,r:Rect,scale:f32) -> bool {
 }
 // Test with the same DirectWrite font and scaling used in the real header.
 // Width 141 is the available title area on the 150% Windows CI frame.
-fn probe_header_count(mut s:Screen) -> bool needs {Com,std.Unsafe} {
+priv fn probe_header_count(mut s:Screen) -> bool needs {Com,std.Unsafe} {
     for width in [90.0f32,115.0f32,141.0f32,210.0f32,450.0f32] {
         for n in [0u64,2u64,15000u64] {
             let full="同名ファイル · ID一致  $n 件   ·   オフライン"
@@ -93,7 +93,7 @@ fn probe_header_count(mut s:Screen) -> bool needs {Com,std.Unsafe} {
     }
     true
 }
-fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
+priv fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
     let scale=factor.to_f32()/100.0
     app.s.palette=theme
     app.s.scale=scale
@@ -145,7 +145,7 @@ fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,Frame
     log("probe=backbuffer-$factor-caption-$ink-heatmap-ok")
     true
 }
-fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
     if !app.p.t.paused || !app.m.config.offline || !app.m.config.comments || !app.m.config.density {return false}
     let time=app.p.t.media
     user_seek(mut app,5*SECOND)
@@ -183,7 +183,7 @@ fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsa
 
 // A 1-pixel stripe pattern loses detail if an intermediate 720p surface
 // is introduced. Keep the coded rows and the visible rectangle distinct.
-fn probe_full_hd(device:Graphics) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
+priv fn probe_full_hd(device:Graphics) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
     let g=Graphics {dev:device.dev,ctx:device.ctx,rt:device.rt}
     defer {release_picture(mut g)}
     let visible=VideoArea {w:1920,h:1080}

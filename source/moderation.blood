@@ -1,19 +1,19 @@
 namespace player
 
-const MAX_BLOCKED:u64=2048
-const MAX_FILTERS:u64=32
-const BAD_POSTERS:str="NGデータを確認できません。投稿者を識別できるコメントを停止しました"
-const BAD_FILTERS:str="本文フィルターを読み込めません。元の設定を保持しました"
-const BAD_PATTERN:str="正規表現の構文または長さを確認してください"
-const SAVE_POSTERS:str="NGを保存できないため、変更を取り消しました"
-const SAVE_FILTERS:str="本文フィルターを保存できないため、変更を取り消しました"
+priv const MAX_BLOCKED:u64=2048
+priv const MAX_FILTERS:u64=32
+priv const BAD_POSTERS:str="NGデータを確認できません。投稿者を識別できるコメントを停止しました"
+priv const BAD_FILTERS:str="本文フィルターを読み込めません。元の設定を保持しました"
+priv const BAD_PATTERN:str="正規表現の構文または長さを確認してください"
+priv const SAVE_POSTERS:str="NGを保存できないため、変更を取り消しました"
+priv const SAVE_FILTERS:str="本文フィルターを保存できないため、変更を取り消しました"
 @derive(std.Json)
 @std.Json(deny_unknown_fields:true)
-struct PosterDoc {version:u64,entries:Vec<str>,tag:str}
+priv struct PosterDoc {version:u64,entries:Vec<str>,tag:str}
 @derive(std.Json)
 @std.Json(deny_unknown_fields:true)
-struct RuleDoc {version:u64,patterns:Vec<str>}
-struct Moderation {
+priv struct RuleDoc {version:u64,patterns:Vec<str>}
+priv struct Moderation {
     posters:Document=Document {}
     rules:Document=Document {}
     entries:Vec<str>=[]
@@ -26,7 +26,7 @@ struct Moderation {
     invalid_posters:bool=false
     invalid_rules:bool=false
 }
-fn pattern_problem(text:str) -> str {
+priv fn pattern_problem(text:str) -> str {
     if blank_text(text) {return "正規表現を入力してください"}
     let count=0u64
     for c in text.chars() {
@@ -36,7 +36,7 @@ fn pattern_problem(text:str) -> str {
     }
     ""
 }
-fn compile_one(mut dest:Vec<regex.Matcher>,text:str) -> str fails {regex.Refused} {
+priv fn compile_one(mut dest:Vec<regex.Matcher>,text:str) -> str fails {regex.Refused} {
     let valid=pattern_problem(text)
     if valid!="" {return valid}
     let pat=filter_pattern(text)
@@ -47,7 +47,7 @@ fn compile_one(mut dest:Vec<regex.Matcher>,text:str) -> str fails {regex.Refused
     dest.push(move re)
     ""
 }
-fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
+priv fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
     try {compile_one(mut dest,text)?} catch {
         regex.Refused {from,why,..}=> {
             if why.contains("class") || why.contains("bracket") {return "角括弧 [ ] と文字の範囲を確認してください"}
@@ -59,7 +59,7 @@ fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
         }
     }
 }
-fn valid_posters(values:[str]) -> bool {
+priv fn valid_posters(values:[str]) -> bool {
     if values.len()>MAX_BLOCKED {return false}
     let seen:Map<str,bool>=Map.new()
     for token in values {
@@ -68,16 +68,16 @@ fn valid_posters(values:[str]) -> bool {
     }
     true
 }
-fn token_label(token:str) -> str {
+priv fn token_label(token:str) -> str {
     if !token_valid(token) {return "識別なし"}
     let kind=if token.starts_with("v") {"動画限定"} else {"全動画"}
     "$kind  ${token[1..9]}"
 }
-fn reindex(mut m:Moderation) {
+priv fn reindex(mut m:Moderation) {
     m.blocked=Map.new()
     for t in m.entries {m.blocked.insert(t.clone(),true)}
 }
-fn read_posters(mut m:Moderation,profile:str) -> bool needs {Win} {
+priv fn read_posters(mut m:Moderation,profile:str) -> bool needs {Win} {
     m.posters=open_doc(join_path(profile,"posters.json"),196608)
     if !m.posters.writable {return false}
     if m.posters.raw=="" {return true}
@@ -91,7 +91,7 @@ fn read_posters(mut m:Moderation,profile:str) -> bool needs {Win} {
     reindex(mut m)
     true
 }
-fn read_rules(mut m:Moderation,profile:str) -> bool needs {Win} {
+priv fn read_rules(mut m:Moderation,profile:str) -> bool needs {Win} {
     m.rules=open_doc(join_path(profile,"comment-filters.json"),32768)
     if !m.rules.writable {return false}
     if m.rules.raw=="" {return true}
@@ -108,7 +108,7 @@ fn read_rules(mut m:Moderation,profile:str) -> bool needs {Win} {
     m.patterns=doc.patterns.clone()
     true
 }
-fn load_moderation(mut app:App) needs {Win} {
+priv fn load_moderation(mut app:App) needs {Win} {
     if !read_posters(mut app.rules,app.m.profile) {
         app.rules.invalid_posters=true
         app.rules.posters.writable=false
@@ -120,12 +120,12 @@ fn load_moderation(mut app:App) needs {Win} {
         tell(mut app.m,BAD_FILTERS,true)
     }
 }
-fn exclusion(m:Moderation,r:Comment) -> u64 {
+priv fn exclusion(m:Moderation,r:Comment) -> u64 {
     for re in m.compiled {if regex.is_match(re,r.body) {return 1}}
     if r.poster!="" && (m.invalid_posters || m.blocked.contains(r.poster)) {return 2}
     0
 }
-fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
+priv fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
     if !token_valid(token) {return "投稿者を識別できないコメントです"}
     if app.rules.invalid_posters {return BAD_POSTERS}
     if block==app.rules.blocked.contains(token) {return "すでに変更されています"}
@@ -146,13 +146,13 @@ fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
     refresh_badge(mut app)
     ""
 }
-fn poster_action(mut app:App,token:str,block:bool) needs {Win} {
+priv fn poster_action(mut app:App,token:str,block:bool) needs {Win} {
     let message=change_poster(mut app,token,block)
     if message!="" {tell(mut app.m,message,true)}
     else {tell(mut app.m,if block {"NGに登録しました   Ctrl+Z で取り消す"} else {"NGを解除しました"},false)}
     app.s.dirty=true
 }
-fn change_rule(mut app:App,number:u64,text:str,remove:bool) -> str needs {Win} {
+priv fn change_rule(mut app:App,number:u64,text:str,remove:bool) -> str needs {Win} {
     if app.rules.invalid_rules {return BAD_FILTERS}
     if number>app.rules.patterns.len() || (remove && number==0) {return "式を選択してください"}
     if number==0 && app.rules.patterns.len()>=MAX_FILTERS {return "正規表現は 32 件までです"}

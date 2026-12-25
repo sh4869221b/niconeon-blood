@@ -1,6 +1,6 @@
 namespace player
 
-fn readable_rows(o:Overlay) -> bool {
+priv fn readable_rows(o:Overlay) -> bool {
     for i in 0..o.active.len() {
         let a=o.active[i].area
         for j in 0..i {
@@ -10,7 +10,7 @@ fn readable_rows(o:Overlay) -> bool {
     }
     true
 }
-fn probe_readability(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn probe_readability(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let original=std.mem.replace(mut app.m.all,[])
     let at=app.p.t.media
     if app.m.config.avoid_overlap || !app.p.t.paused || at<SECOND {return false}

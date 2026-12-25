@@ -1,20 +1,20 @@
 namespace player
 
-fn clock_area(width:f32,hidden:bool) -> Rect {
+priv fn clock_area(width:f32,hidden:bool) -> Rect {
     rect(width-if hidden {196.0f32} else {339.0f32},11.0,180.0,32.0)
 }
-fn header_title(r:Rect,x:f32,full:bool,drag:bool) -> Rect {
+priv fn header_title(r:Rect,x:f32,full:bool,drag:bool) -> Rect {
     let end=if full {clock_area(right(r),false).x-10.0}
         else {right(r)-if drag {170.0f32} else {146.0f32}}
     rect(x,3.0,maxf(0.0,end-x),48.0)
 }
 // Keep the lasting source and count off the picture. Leave the full
 // filename width intact and reserve the lower line as a link to the list.
-fn header_source(title:Rect,measured:f32) -> Rect {
+priv fn header_source(title:Rect,measured:f32) -> Rect {
     if title.w<90.0 || measured<=0.0 {return Rect {}}
     rect(title.x-3.0,title.y+25.0,minf(title.w+3.0,measured+32.0),21.0)
 }
-fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
+priv fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
     let name=match source {
         SIDECAR=>"同名ファイル",MANUAL_FILE=>"ファイル",PUBLIC=>"公開",CACHE=>"保存分",DEMO=>"同期デモ",
         HISTORY_ADD | HISTORY_REFRESH | SAVE_HISTORY | HISTORY_SHOW=>"履歴",_=>""
@@ -26,7 +26,7 @@ fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
 // A centred ellipsis can hide the count even after shortening the
 // provenance. Measure each complete alternative before drawing the link.
 // Keep alerts intact and retain the full text in the keyboard/mouse hint.
-fn source_caption(mut s:Screen,status:str,id:u64,n:u64,offline:bool,hidden:bool,warning:bool,width:f32) -> str needs {Com,std.Unsafe} {
+priv fn source_caption(mut s:Screen,status:str,id:u64,n:u64,offline:bool,hidden:bool,warning:bool,width:f32) -> str needs {Com,std.Unsafe} {
     let room=width-29.0
     if warning || id==0 || text_glyph(mut s,status,11.5,false).w<=room {return status.clone()}
     let brief=brief_source(id,n,offline,hidden)
@@ -36,7 +36,7 @@ fn source_caption(mut s:Screen,status:str,id:u64,n:u64,offline:bool,hidden:bool,
     if text_glyph(mut s,plain,11.5,false).w<=room {return plain}
     "$n 件"
 }
-fn source_link(mut s:Screen,r:Rect,text:str,full_text:str,warning:bool) needs {Com,std.Unsafe} {
+priv fn source_link(mut s:Screen,r:Rect,text:str,full_text:str,warning:bool) needs {Com,std.Unsafe} {
     let t=s.palette
     let hot=s.hot==COMMENT_LIST || s.down==COMMENT_LIST
     let fg=control(mut s,COMMENT_LIST,r,"$full_text   ·   コメント一覧を開く   Ctrl+L",false)
@@ -46,14 +46,14 @@ fn source_link(mut s:Screen,r:Rect,text:str,full_text:str,warning:bool) needs {C
     fit_label(mut s,rect(r.x+14.0,r.y,r.w-31.0,r.h),text,11.5,color,false)
     chevron(s.paint,right(r)-8.0,cy(r),3.0,0.0,color)
 }
-fn identity_link(mut s:Screen,r:Rect,text:str) needs {Com,std.Unsafe} {
+priv fn identity_link(mut s:Screen,r:Rect,text:str) needs {Com,std.Unsafe} {
     let hint="$text   ·   過去・ログイン設定を開く"
     let fg=control(mut s,LOGIN_PREFS,r,hint,false)
     let ink=if s.palette.contrast || s.hot==LOGIN_PREFS || s.down==LOGIN_PREFS {fg} else {s.palette.muted}
     draw_text(mut s,rect(r.x+6.0,r.y,r.w-23.0,r.h),text,11.5,ink,0,false)
     chevron(s.paint,right(r)-8.0,cy(r),3.0,0.0,ink)
 }
-fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64,web:Browser) needs { Com,std.Unsafe } {
+priv fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64,web:Browser) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let r=f.header
@@ -106,14 +106,14 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u
     icon_button(mut s,MENU,rect(last,10.0,36.0,34.0),"メニュー   Shift+F10",false)
     box(p,rect(r.x,53.0,r.w,1.0),t.line)
 }
-fn draw_clock(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
+priv fn draw_clock(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     if !m.full { return }
     let r=clock_area(s.width,f.hidden)
     let t=s.palette
     shade(s.paint,r,7.0,if t.contrast {t.bg} else {0x060b10u32},if t.opaque {1.0f32} else {0.92f32})
     draw_text(mut s,r,m.date,14.0,if t.contrast {t.text} else {0xf9fbfdu32},1,true)
 }
-fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
+priv fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let x=cx(r)
@@ -140,7 +140,7 @@ fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
     }
 }
 
-fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:bool) needs { Com,std.Unsafe } {
+priv fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:bool) needs { Com,std.Unsafe } {
     let p=s.paint
     let theme=s.palette
     let track=rect(r.x+18.0,r.y+1.0,r.w-36.0,34.0)
@@ -177,7 +177,7 @@ fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:bool) 
     }
 }
 
-fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playback) needs { Com,std.Unsafe } {
+priv fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playback) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let r=f.footer
@@ -228,7 +228,7 @@ fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playback) ne
     focus_ring(s,VOLUME,vol)
     icon_button(mut s,FULLSCREEN,rect(last,yy,36.0,36.0),if m.full {"全画面を終了   F11"} else {"全画面   F11"},m.full)
 }
-fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
+priv fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     let t=s.palette
     // The preview occupies the status strip, including in the compact layout.
     if s.hot==SEEK || m.dragging==SEEK {return}
