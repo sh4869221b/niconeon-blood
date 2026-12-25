@@ -22,6 +22,7 @@ struct Playback {
     stats: Stats = Stats {}
     audio_ok: bool = false
     dirty: bool = true
+    seek_to_end: bool = false
     hw: u64 = 0
     pin: u64 = 0
 }
@@ -202,9 +203,22 @@ fn mark_dirty(mut app:App) needs { Win } {
     refresh_dialogs(mut app)
 }
 
+fn start_visibility(mut app:App) needs {Win} {
+    if app.m.automatic && !app.m.config.auto_full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
+    if app.m.full || app.m.modal!=0 {return}
+    if app.m.config.auto_full {full_mode(app.s.hwnd,mut app.m,mut app.s,true,true)}
+    else if app.m.config.close_start && panel_open(app.m,app.s.width) {
+        toggle_panel(mut app,false)
+        focus_player(mut app,0)
+    }
+}
+fn show_after_end(app:App,ended:bool) -> bool {
+    ended && app.m.config.open_end && !app.p.seek_to_end && app.m.pending=="" &&
+        !app.m.full && !panel_open(app.m,app.s.width) && app.m.modal==0
+}
 fn after_play(mut app:App,ended:bool) needs { Win } {
     if app.m.automatic { full_mode(app.s.hwnd,mut app.m,mut app.s,false,false) }
-    if ended && app.m.config.open_end {
+    if show_after_end(app,ended) {
         if app.s.width<NARROW_WINDOW {app.m.drawer=true} else {app.m.lib.prefs.show=true}
         read_saved_library(mut app.m.lib,app.m.media)
         app.s.focus=LIBRARY
@@ -219,7 +233,8 @@ fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     save_state(mut app)
     end_lookup(mut app.flow)
     release_session(mut app.p)
-    release_processor(mut app.g)
+    release_picture(mut app.g)
+    app.start_pending=false
     mark_open(mut app.m,OPEN_STOP)
     app.m.media=""
     app.m.video_id=""
@@ -250,8 +265,8 @@ fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.m.modal=0
     app.m.popup=Popup {}
     app.m.drawer=false
-    if app.m.config.close_start { app.m.lib.prefs.show=false }
-    if app.m.config.auto_full && !app.m.full { full_mode(app.s.hwnd,mut app.m,mut app.s,true,true) }
+    start_visibility(mut app)
+    app.s.focus=0
     app.m.demo=app.m.pending_demo
     app.m.pending_demo=false
     if app.m.demo {show_demo(mut app)} else {begin_comments(mut app)}
@@ -284,6 +299,7 @@ fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
     tick(mut app.p)
     if !frame(mut app.p.v,mut app.g,app.p.t.media) {
         pause(mut app.p,true)
+        after_play(mut app,false)
         tell(mut app.m,"映像を読み取れませんでした",true)
         return
     }

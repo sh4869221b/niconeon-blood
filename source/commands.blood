@@ -7,12 +7,17 @@ fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
 }
 fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
     if app.m.media=="" || app.p.t.length==0 {return}
+    let ended=app.p.t.ended
     let end=app.p.t.length
     let target=std.num.min(requested,end-std.num.min(end,SECOND/10))
     if !seek(mut app.p,mut app.g,target) {
         app.p.t.paused=true
         app.p.t.by_audio=false
+        after_play(mut app,false)
         tell(mut app.m,"指定した位置を読み込めませんでした",true)
+    } else {
+        app.p.seek_to_end=requested>=end
+        if ended && !app.p.t.paused && !app.p.seek_to_end {start_visibility(mut app)}
     }
     app.m.overlay_revision+=1
     mark_dirty(mut app)
@@ -203,7 +208,8 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         }
         return
     } else if id==START || id==BACK || id==FORWARD {
-        let target=if id==START {0u64} else {seek_target(app.p.t.media,app.p.t.length,id==FORWARD)}
+        let target=if id==START {0u64} else if id==FORWARD {app.p.t.media+5*SECOND}
+            else {seek_target(app.p.t.media,app.p.t.length,false)}
         user_seek(mut app,target)
         return
     } else if id==MUTE {set_gain(mut app,app.m.config.volume,!app.m.config.muted);return}

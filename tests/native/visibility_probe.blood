@@ -1,0 +1,54 @@
+namespace player
+
+fn play_in_test(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    probe_drop(app.s.hwnd,path,false) && settled(mut app) && app.m.media==path && !app.p.t.paused &&
+        !app.p.t.ended && app.m.rows.len()==2 && app.m.pending==""
+}
+fn finish_in_test(mut app:App,at_end:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.p.t.paused || app.p.t.length<SECOND {return false}
+    let h=app.s.hwnd
+    focus_player(mut app,SEEK)
+    if at_end {
+        if !test_key(mut app,h,35) {return false}
+    } else {user_seek(mut app,app.p.t.length-SECOND/2)}
+    let start=Win.ticks()
+    while Win.ticks()-start<5000 {
+        if !advance_test(mut app,75) {return false}
+        if app.p.t.ended {return app.p.seek_to_end==at_end && advance_test(mut app,100)}
+    }
+    false
+}
+fn probe_visibility(mut app:App,first:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    if !panel_open(app.m,app.s.width) || !app.p.t.paused {return false}
+    let width=app.m.lib.prefs.width
+    app.m.config.close_start=true
+    app.m.config.open_end=true
+    if !play_in_test(mut app,first) || app.m.lib.prefs.show || !test_key(mut app,h,32) || !app.p.t.paused {return false}
+    if !test_click(mut app,PANEL) || !app.m.lib.prefs.show || !test_click(mut app,PAUSE) || app.p.t.paused || !app.m.lib.prefs.show {return false}
+    if !play_in_test(mut app,first) || app.m.lib.prefs.show || !finish_in_test(mut app,true) || app.m.lib.prefs.show {
+        log("probe=seek-triggered-panel");return false
+    }
+    if !test_click(mut app,PAUSE) || app.p.t.ended || !finish_in_test(mut app,false) || !app.m.lib.prefs.show || app.s.focus!=LIBRARY {return false}
+    if !test_click(mut app,PAUSE) || app.m.lib.prefs.show || app.p.t.ended {log("probe=replay-panel");return false}
+    if !click_option(mut app,MENU,STOP) || app.m.media!="" || app.p.pin!=0 || app.g.picture!=0 || app.m.lib.prefs.show {return false}
+    if !test_showpoint(mut app,"main-idle") {return false}
+    if !play_in_test(mut app,first) || !test_key(mut app,h,122) || !finish_in_test(mut app,false) ||
+       !app.m.full || app.m.lib.prefs.show || !click_option(mut app,MENU,STOP) || !app.m.full || !test_key(mut app,h,27) {return false}
+    log("probe=stop-manual-full-and-natural-end-ok")
+    app.m.config.close_start=false
+    app.m.config.open_end=false
+    app.m.config.auto_full=true
+    if !test_click(mut app,PANEL) || !play_in_test(mut app,first) || !app.m.full || !app.m.automatic {return false}
+    if !test_key(mut app,h,32) || !app.p.t.paused || !app.m.automatic || !app.m.full || app.m.date=="" {return false}
+    if !test_key(mut app,h,27) || !test_key(mut app,h,32) || app.p.t.paused || app.m.full || app.m.automatic {return false}
+    if !play_in_test(mut app,first) || !app.m.full || !app.m.automatic {return false}
+    if !probe_drop(h,broken,false) || !settled(mut app) || !app.m.automatic || app.m.media!=first || app.p.t.paused {return false}
+    if !play_in_test(mut app,first) || !app.m.automatic || app.m.full==false {return false}
+    if !finish_in_test(mut app,false) || app.m.full || app.m.automatic || !app.m.lib.prefs.show || app.m.lib.prefs.width!=width {return false}
+    if !test_click(mut app,PAUSE) || !app.m.automatic || !click_option(mut app,MENU,STOP) || app.m.full ||
+       app.m.media!="" || app.m.rows.len()!=0 || app.m.heat.max!=0 || !panel_open(app.m,app.s.width) {return false}
+    app.m.config.auto_full=false
+    log("probe=automatic-full-ownership-ok")
+    play_in_test(mut app,first) && test_key(mut app,h,32) && app.p.t.paused
+}
