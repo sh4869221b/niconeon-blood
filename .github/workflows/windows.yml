@@ -135,6 +135,10 @@ jobs:
       contents: read
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [powershell, pwsh]
     steps:
       - name: Check out the same Scoop v0.6.0 as the bucket tests
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -145,6 +149,8 @@ jobs:
           persist-credentials: false
       - name: Test the published ZIP using the verified manifest on a disposable host
         shell: pwsh
+        env:
+          TEST_HOST: ${{ matrix.host }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Requires a disposable GitHub-hosted Windows runner' }
@@ -157,8 +163,10 @@ jobs:
           $null = New-Item -ItemType Directory -Force -Path $core,"$env:SCOOP/shims","$env:SCOOP/buckets","$env:XDG_CONFIG_HOME/scoop"
           Copy-Item ./scoop-core/* -Destination $core -Recurse
           '{"aria2-enabled":false,"use_external_7zip":false,"use_isolated_path":true}' | Set-Content "$env:XDG_CONFIG_HOME/scoop/config.json"
+          if ($env:TEST_HOST -notin @('powershell', 'pwsh')) { throw 'Unknown PowerShell edition' }
+          & $env:TEST_HOST -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
           function Invoke-TestScoop {
-              & pwsh -NoProfile -NonInteractive -File "$core/bin/scoop.ps1" @args
+              & $env:TEST_HOST -NoProfile -NonInteractive -File "$core/bin/scoop.ps1" @args
               if ($LASTEXITCODE -ne 0) { throw "Scoop failed with exit code $LASTEXITCODE" }
           }
           Invoke-TestScoop bucket add sh4869221b https://github.com/sh4869221b/scoop-bucket
@@ -229,9 +237,25 @@ jobs:
               $settings = Get-Content "$profileDir/NiconeonBlood/settings.json" -Raw | ConvertFrom-Json
               if (!$settings.offline -or $settings.speed -ne 100) { throw 'Dedicated profile was not saved by the launched player' }
               Write-Host 'verified=installed-release-x64-shim-demo-shortcut-saved-profile'
+              $default = Join-Path $env:LOCALAPPDATA 'NiconeonBlood'
+              if (Test-Path $default) { throw 'Default profile must be empty on a new runner' }
+              $null = New-Item -ItemType Directory -Path $default
+              '{"version":1,"offline":true,"resume":false}' | Set-Content "$default/settings.json" -Encoding utf8NoBOM
+              $env:BLOOD_POC_SPEED='1.25'
+              $null = Start-Process -FilePath $shortcut -ArgumentList '--demo' -PassThru
+              $seen = $false
+              for ($j=0; $j -lt 240; $j++) {
+                  $running = @(Get-Process -Name BloodNiconeon -ErrorAction SilentlyContinue)
+                  if ($running.Count -gt 0) { $seen=$true } elseif ($seen) { break }
+                  Start-Sleep -Milliseconds 150
+              }
+              $settings = Get-Content "$default/settings.json" -Raw | ConvertFrom-Json
+              if (!$seen -or $running.Count -gt 0 -or !$settings.offline -or $settings.speed -ne 125) { throw 'Shortcut launch with default profile failed' }
+              if ((Get-Content "$profileDir/NiconeonBlood/settings.json" -Raw | ConvertFrom-Json).speed -ne 100) { throw 'Profiles were not isolated' }
+              Write-Host 'verified=start-menu-lnk-default-profile-independent'
           } finally {
               if (Test-Path "$env:SCOOP/apps/niconeon-blood") { Invoke-TestScoop uninstall niconeon-blood }
           }
           if ((Test-Path $shim) -or (Test-Path $shortcut) -or (Test-Path "$env:SCOOP/apps/niconeon-blood")) { throw 'Uninstall incomplete' }
-          if (!(Test-Path "$profileDir/NiconeonBlood/settings.json")) { throw 'External settings disappeared' }
+          if (!(Test-Path "$default/settings.json") -or !(Test-Path "$profileDir/NiconeonBlood/settings.json")) { throw 'External settings disappeared' }
           Write-Host 'verified=uninstall-kept-dedicated-profile'
