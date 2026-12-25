@@ -33,10 +33,14 @@ fn test_showpoint(mut app:App,name:str) -> bool needs {Win,Callbacks,Com,std.Uns
     advance_test(mut app,std.num.min(hold,10000u64))
 }
 fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    settled_with_retiring(mut app,true)
+}
+fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     while Win.ticks()-now<20000 {
         if player_step(mut app,now)!=0 {return false}
-        if !app.m.lib.loading && app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending && !lookup_busy(app.flow) {return true}
+        if !app.m.lib.loading && app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending &&
+           (!wait_old || app.retiring.task.thread==0) && !lookup_busy(app.flow) {return true}
     }
     false
 }
@@ -152,7 +156,7 @@ fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win
         if !probe_drop(h,second,false) || !advance_test(mut app,0) || !probe_drop(h,broken,false) || !settled(mut app) {return false}
         if app.m.media!=first || app.m.pending!="" || !app.p.t.paused {log("probe=stale-open");return false}
     }
-    if !probe_drop(h,broken,false) || !probe_drop(h,first,false) || !probe_drop(h,second,false) || !settled(mut app) {return false}
+    if !probe_late_open(mut app,first,second,broken) {log("probe=late-open-failed");return false}
     if app.m.media!=second || app.m.rows.len()!=0 || !app.flow.blocked || app.flow.warning=="" {return false}
     if !test_showpoint(mut app,"latest-drop-wins") {return false}
     if !probe_drop(h,first,false) || !settled(mut app) || app.m.media!=first || app.m.rows.len()!=2 {return false}

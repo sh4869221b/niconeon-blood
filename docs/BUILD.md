@@ -59,6 +59,7 @@ $probeSha = '検査専用EXEの64桁のSHA-256'
 
 - `windows-smoke.ps1` は ZIP を検証して展開し、製品のエントリーポイントを毎回新しいプロファイルで起動します。日本語パス・BOM 付き同名コメント・破損ファイル・音声付き・同期デモ・`Measure.ps1` を通します。
 - `native-probe.ps1` はテスト用のエントリーポイントに切り替えた別ビルドを実行します。本体と同じウィンドウ、描画、メッセージ処理を使います。`WM_DROPFILES`、キー、クリック、ダブルクリック、最小化、全画面、履歴、ファイルの保護を確認します。ZIP 内の本体も別プロセスとして起動し、保存状態を再検証します。
+- `tests/native/open_probe.blood` はデコード済みの古い候補を一時的に保留し、最新のドロップが再生を始めてから古い候補を返します。表示が戻らないことを確かめます。シーク拒否時の映像と音声キューの維持も別の試験で確認します。
 - `tests/native/frame_probe.blood` はプレーヤーを 5 秒で一時停止し、Direct2D の `EndDraw` 後、画面への転送前に試験用の D3D11 テクスチャへ読み戻します。ダークの 100% とライトの 150% を同じクライアント領域で描きます。弾幕を隠した差分、密度 16 区間のうち 4 秒台・5 秒台だけの差分、背景色を検査します。倍率は描画時の値で、Windows 自体の DPI 設定は変えません。
 - 480 × 270 の試験映像では下端の余白が緑にならないことも検査します。Media Foundation の [表示範囲の選び方](https://learn.microsoft.com/en-us/windows/win32/medfound/picture-aspect-ratio) に従い、パン・スキャン指定時の範囲、[有効範囲](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-mt-minimum-display-aperture-attribute)、[幾何学的な範囲](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-mt-geometric-aperture-attribute) を確認します。未指定時には元の寸法と 16 画素境界への丸めも照合します。出力時には[画素の縦横比](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-mt-pixel-aspect-ratio-attribute)を反映します。
 - `native-probe.ps1` の任意引数 `-SaveFrames` で静止画を `dist/frames` に保存できます。CI は合成素材の 2 ファイルだけを `windows-frames-…` として 3 日間保持します。デスクトップ、認証ウィンドウ、個人のプロファイルは収録しません。配布版にはこの読み戻し経路を含めません。

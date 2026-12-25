@@ -71,7 +71,7 @@ try {
     if ($trace -notmatch 'probe=edit-theme-minimize-restore-ok' -or $trace -notmatch 'probe=diagnostics-and-licenses-ok') {
         throw 'The secondary window checks did not finish.'
     }
-    foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok','refused-seek-preserves-frame',
+    foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok','refused-seek-preserves-frame','late-first-frame-discarded',
                           'main-loading','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok','readable-toggle-heatmap-and-seek-ok',
                           'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
                           'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok',

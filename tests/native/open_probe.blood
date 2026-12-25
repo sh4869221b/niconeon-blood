@@ -1,0 +1,38 @@
+namespace player
+
+// Hold a real, decoded first frame behind a manual event. This models a
+// late SourceReader return without sleeping in or modifying the decoder.
+fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.retiring.task.thread!=0 || app.opening.task.thread!=0 {return false}
+    let ready=prepare_open(first,0,0)
+    if ready.task.thread==0 {return false}
+    if Win.wait(ready.task.thread,20000)!=0 {drop_packet(finish_open(mut ready));return false}
+    let q=finish_open(mut ready)
+    if q.first==0 {drop_packet(q);return false}
+    let hold=Win.create_event(0,1,0,0)
+    let stop=Win.create_event(0,1,0,0)
+    let block=Win.alloc(64,std.mem.size_of<OpenPacket>())
+    if hold==0 || stop==0 || block==0 {
+        if hold!=0 {let _=Win.shut(hold)}
+        if stop!=0 {let _=Win.shut(stop)}
+        if block!=0 {let _=Win.free(block)}
+        drop_packet(q)
+        return false
+    }
+    q.path=0
+    q.stop=stop
+    std.ffi.MutPtr.from_raw<OpenPacket>(block).write(q)
+    request_media(mut app,first,ROUTE_DROP)
+    app.opening=Opening {generation:app.m.generation,task:Job {block,cancel:stop,thread:hold}}
+    let h=app.s.hwnd
+    let ok=probe_drop(h,broken,false) && probe_drop(h,first,false) && probe_drop(h,second,false) &&
+        advance_test(mut app,0) && app.retiring.task.thread==hold && Win.wait(stop,0)==0 &&
+        app.opening.task.thread!=0 && app.m.pending==second && settled_with_retiring(mut app,false) &&
+        app.m.media==second && app.retiring.task.thread==hold
+    let frame=app.g.picture
+    let _=Win.signal(hold)
+    service_open(mut app)
+    if !ok || app.retiring.task.thread!=0 || app.m.media!=second || app.g.picture!=frame {return false}
+    log("probe=late-first-frame-discarded")
+    true
+}

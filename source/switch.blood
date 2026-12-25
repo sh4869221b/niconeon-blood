@@ -17,7 +17,7 @@ struct OpenPacket {
     length:u64=0
     id:Identity=Identity {}
 }
-struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false, since:u64=0 }
+struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false }
 fn drop_packet(q:OpenPacket) needs { Win,Com,std.Unsafe } {
     release(q.first)
     release(q.reader)
@@ -78,7 +78,7 @@ fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win,Call
     Win.copy_wide(packet.path,name,name.len()*2)
     let thread=Win.thread(0,0,Callbacks.open_fn().raw(),block,0,0)
     if thread==0 { let _=Win.free(block); let _=Win.shut(cancel); return Opening {} }
-    Opening {task:Job {thread,cancel,block},generation,gpu:manager!=0,since:Win.ticks()}
+    Opening {task:Job {thread,cancel,block},generation,gpu:manager!=0}
 }
 fn finish_open(mut pending:Opening) -> OpenPacket needs { Win,std.Unsafe } {
     let job=pending.task
@@ -205,17 +205,31 @@ fn request_media(mut app:App,raw:str,route:u64) needs { Win } {
 fn current_generation(active:u64,candidate:u64,pending:str) -> bool {
     active==candidate && pending!=""
 }
+fn open_expired(m:Model,now:u64) -> bool {
+    m.pending!="" && m.diagnostics.stage==OPEN_WAIT && now>=m.diagnostics.since &&
+        now-m.diagnostics.since>=30000
+}
 fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
+    // An MF source reader can still be inside a blocking operation when
+    // its cancellation event is set. Allow one retiring reader and one
+    // current request. Never start an unbounded worker per item dropped.
+    if app.retiring.task.thread!=0 && Win.wait(app.retiring.task.thread,0)==0 {
+        drop_packet(finish_open(mut app.retiring))
+    }
+    // Count the whole request, including time spent waiting for a slot
+    // and a possible second attempt with software conversion.
+    if open_expired(app.m,Win.ticks()) {
+        cancel_open(mut app)
+        mark_open(mut app.m,OPEN_TIMEOUT)
+        tell(mut app.m,"動画の準備がタイムアウトしました",true)
+        app.s.dirty=true
+    }
+    if app.opening.task.thread!=0 && app.m.pending!="" && app.retiring.task.thread==0 &&
+       app.m.generation!=app.opening.generation && Win.wait(app.opening.task.thread,0)==258 {
+        app.retiring=std.mem.replace(mut app.opening,Opening {})
+    }
     if app.opening.task.thread!=0 {
-        if Win.wait(app.opening.task.thread,0)!=0 {
-            if Win.ticks()-app.opening.since>30000 && app.m.generation==app.opening.generation {
-                cancel_open(mut app)
-                mark_open(mut app.m,OPEN_TIMEOUT)
-                tell(mut app.m,"動画の準備がタイムアウトしました",true)
-                app.s.dirty=true
-            }
-            return
-        }
+        if Win.wait(app.opening.task.thread,0)!=0 {return}
         let current=current_generation(app.m.generation,app.opening.generation,app.m.pending)
         let hardware=app.opening.gpu
         let packet=finish_open(mut app.opening)
@@ -243,4 +257,14 @@ test "only the newest still-pending generation is eligible for commit" {
     assert current_generation(9,9,"latest")
     assert !current_generation(9,8,"latest")
     assert !current_generation(9,9,"")
+}
+test "latest open owns a single timeout across earlier readers and codec fallback" {
+    let m=Model {}
+    m.pending="local.mp4"
+    m.diagnostics=Diagnosis {stage:OPEN_WAIT,since:2500}
+    assert !open_expired(m,2499) && !open_expired(m,32499)
+    m.prepared=1
+    assert open_expired(m,32500)
+    m.pending=""
+    assert !open_expired(m,32501)
 }
