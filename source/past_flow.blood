@@ -98,8 +98,7 @@ priv fn next_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
 priv fn take_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let phase=app.flow.past.phase
     if !ready_job(app.flow.past.job) {return}
-    let data=collect(app.flow.past.job,false)
-    app.flow.past.job=Job {}
+    let data=collect(mut app.flow.past.job, .Receive)
     let answer=std.json.decode_bytes<PastResponse>(data) ?? PastResponse {error:PAST_BAD,block:phase==PAST_PAGE}
     if answer.error!="" {stop_past(mut app,answer.error,answer.block);return}
     if phase==PAST_PUBLISH {

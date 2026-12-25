@@ -4,8 +4,8 @@ namespace player
 /// Drive the production worker and UI, injecting a fixture only at the
 /// boundary where WebView2 would hand off its final page result.
 priv fn finish_past_worker(mut app:App,phase:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    let job=app.flow.past.job
-    if app.flow.past.phase!=phase || job.thread==0 || Win.wait(job.thread,15000)!=0 {return false}
+    let thread = app.flow.past.job.thread
+    if app.flow.past.phase!=phase || thread==0 || Win.wait(thread,15000)!=0 {return false}
     service_past(mut app)
     true
 }

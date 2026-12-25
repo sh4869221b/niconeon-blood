@@ -29,12 +29,12 @@ priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,st
             pause(mut app.p,false)
             key_main(mut app, KeyStroke { key: 79, ctrl: true })
         } else {run_command(mut app,kind)}
-        let job=app.picker.job
-        if job.thread==0 || app.picker.mode!=kind {log("probe=picker-missing-$kind");return false}
+        let thread = app.picker.job.thread
+        if thread==0 || app.picker.mode!=kind {log("probe=picker-missing-$kind");return false}
         run_command(mut app,OPEN)
-        if job.thread!=app.picker.job.thread || kind!=app.picker.mode {return false}
+        if thread!=app.picker.job.thread || kind!=app.picker.mode {return false}
         let h=wait_picker(mut app)
-        if h==0 || Win.window_tid(h,0)!=Win.job_tid(job.thread) || Win.get_window(h,4)!=owner {
+        if h==0 || Win.window_tid(h,0)!=Win.job_tid(thread) || Win.get_window(h,4)!=owner {
             log("probe=picker-hwnd-$kind");return false
         }
         let at=app.p.t.media

@@ -6,11 +6,7 @@ priv const PUBLIC:u64=3
 priv const CACHE:u64=4
 priv const STORE:u64=5
 priv const SAVE_HISTORY:u64=6
-priv const JOB_LIMIT:u64=67108864
-// Waitable stop event, outgoing length and pointer, and a zeroed SRW
-// lock for the final publish/cancel decision. The input follows the header.
-priv const COMMIT_LOCK:u64=24
-priv const JOB_HEADER:u64=32
+
 priv const OP_CANCELLED:str="更新をキャンセルしました"
 @derive(std.Json)
 priv struct CommentQuery {
@@ -20,80 +16,7 @@ priv struct CommentQuery {
     file:str=""
     rows:Vec<Comment>=[]
 }
-@derive(Copy)
-priv struct Job {thread:u64=0,cancel:u64=0,block:u64=0,gate:u64=0}
 
-/// Work blocks contain handles plus a bounded, serialized copy. Ownership
-/// of the result passes back exclusively when WaitForSingleObject succeeds.
-priv fn submit(worker:u64,payload:[u8]) -> Job needs {Win,std.Unsafe} {
-    if payload.len()==0 || payload.len()>JOB_LIMIT {return Job {}}
-    let block=Win.alloc(64,JOB_HEADER+payload.len())
-    if block==0 {return Job {}}
-    let cancel=Win.create_event(0,1,0,0)
-    if cancel==0 {let _=Win.free(block);return Job {}}
-    let header=std.ffi.MutPtr.from_raw<u64>(block)
-    header.write(cancel)
-    header.write_at(1,payload.len())
-    Win.copy_in(block+JOB_HEADER,payload,payload.len())
-    let thread=Win.thread(0,0,worker,block,0,0)
-    if thread==0 {let _=Win.shut(cancel);let _=Win.free(block);return Job {}}
-    Job {thread,cancel,block,gate:block+COMMIT_LOCK}
-}
-priv fn cancel_worker(job:Job) needs {Win} {
-    if job.thread==0 {return}
-    if job.gate!=0 {Win.srw_lock(job.gate)}
-    let _=Win.signal(job.cancel)
-    if job.gate!=0 {Win.srw_unlock(job.gate)}
-}
-priv fn input_copy(block:u64) -> Vec<u8> needs {Win,std.Unsafe} {
-    let n=std.ffi.Ptr.from_raw<u64>(block).read_at(1)
-    if n==0 || n>JOB_LIMIT {return []}
-    let bytes=Vec.filled<u8>(n,0)
-    Win.copy_out(mut bytes,block+JOB_HEADER,n)
-    move bytes
-}
-priv fn publish_result(block:u64,data:[u8]) needs {Win,std.Unsafe} {
-    let header=std.ffi.MutPtr.from_raw<u64>(block)
-    if cancelled(header.read()) || data.len()==0 || data.len()>JOB_LIMIT {return}
-    let ptr=Win.alloc(0,data.len())
-    if ptr==0 {return}
-    Win.copy_in(ptr,data,data.len())
-    header.write_at(1,data.len())
-    header.write_at(2,ptr)
-}
-priv fn ready_job(job:Job) -> bool needs {Win} {job.thread!=0 && Win.wait(job.thread,0)==0}
-priv fn collect(job:Job,discard:bool) -> Vec<u8> needs {Win,std.Unsafe} {
-    if job.thread==0 {return []}
-    if discard {cancel_worker(job)}
-    if Win.wait(job.thread,0xffffffff)!=0 {return []}
-    let _=Win.shut(job.thread)
-    let _=Win.shut(job.cancel)
-    let header=std.ffi.Ptr.from_raw<u64>(job.block)
-    let n=header.read_at(1)
-    let ptr=header.read_at(2)
-    let _=Win.free(job.block)
-    if ptr==0 {return []}
-    defer {let _=Win.free(ptr)}
-    if discard || n>JOB_LIMIT {return []}
-    let bytes=Vec.filled<u8>(n,0)
-    Win.copy_out(mut bytes,ptr,n)
-    move bytes
-}
-priv fn retire(mut old:Vec<Job>,mut job:Job) needs {Win} {
-    if job.thread==0 {return}
-    cancel_worker(job)
-    old.push(job)
-    job=Job {}
-}
-priv fn reap(mut old:Vec<Job>,all:bool) needs {Win,std.Unsafe} {
-    if old.len()==0 {return}
-    let live:Vec<Job>=[]
-    for job in old {
-        if all || ready_job(job) {let _=collect(job,true)}
-        else {live.push(job)}
-    }
-    old=move live
-}
 priv fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {Win} {
     if !std.text.ascii_lower_str(q.file).ends_with(".json") {return CommentData {error:"ローカルの JSON ファイルを選んでください"}}
     let data=read_bytes(q.file,MAX_SIDECAR,false)
@@ -153,6 +76,6 @@ pub fn worker(p:u64) -> u32 {
 priv fn send_query(q:CommentQuery) -> Job needs {Win,Callbacks,std.Unsafe} {
     submit(Callbacks.worker_fn().raw(),std.json.encode(q))
 }
-priv fn receive_comments(job:Job) -> CommentData needs {Win,std.Unsafe} {
-    std.json.decode_bytes<CommentData>(collect(job,false)) ?? CommentData {error:"コメントを処理できませんでした"}
+priv fn receive_comments(mut job: Job) -> CommentData needs {Win,std.Unsafe} {
+    std.json.decode_bytes<CommentData>(collect(mut job, .Receive)) ?? CommentData {error:"コメントを処理できませんでした"}
 }

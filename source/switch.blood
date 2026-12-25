@@ -78,31 +78,24 @@ pub fn open_worker(block:u64) -> u32 {
         0u32
     }}
 }
-priv fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win,Callbacks,std.Unsafe } {
-    let name=wide(path)
-    let offset=std.mem.size_of<OpenPacket>()
-    let block=Win.alloc(64,offset+name.len()*2)
-    if block==0 { return Opening {} }
-    let cancel=Win.create_event(0,1,0,0)
-    if cancel==0 { let _=Win.free(block); return Opening {} }
-    let packet=OpenPacket {manager,path:block+offset,stop:cancel}
-    let ptr=std.ffi.MutPtr.from_raw<OpenPacket>(block)
-    ptr.write(packet)
-    Win.copy_wide(packet.path,name,name.len()*2)
-    let thread=Win.thread(0,0,Callbacks.open_fn().raw(),block,0,0)
-    if thread==0 { let _=Win.free(block); let _=Win.shut(cancel); return Opening {} }
+priv fn prepare_open(path: str, manager: u64, generation: u64) -> Opening
+    needs { Win, Callbacks, std.Unsafe }
+{
+    let name = wide(path)
+    let offset = std.mem.size_of<OpenPacket>()
+    let work = work_block(offset + name.len() * 2) ?? return Opening {}
+    let packet = OpenPacket { manager, path: work.block + offset, stop: work.cancel }
+    std.ffi.MutPtr.from_raw<OpenPacket>(work.block).write(packet)
+    Win.copy_wide(packet.path, name, name.len() * 2)
+    let task = start_worker(move work, Callbacks.open_fn().raw(), 0) ?? return Opening {}
     let method: DecodePath = if manager != 0 { .Hardware } else { .Software }
-    Opening { task: Job { thread, cancel, block }, generation, method }
+    Opening { task, generation, method }
 }
+
 priv fn finish_open(mut pending: Opening) -> OpenCandidate needs { Win, std.Unsafe } {
-    let job = pending.task
-    if job.thread == 0 { return OpenCandidate { data: OpenPacket {} } }
-    let _ = Win.signal(job.cancel)
-    if Win.wait(job.thread, 0xffffffff) != 0 { return OpenCandidate { data: OpenPacket {} } }
-    let _ = Win.shut(job.thread)
-    let _ = Win.shut(job.cancel)
-    let data = std.ffi.Ptr.from_raw<OpenPacket>(job.block).read()
-    let _ = Win.free(job.block)
+    let block = join_worker(mut pending.task, .Discard) ?? return OpenCandidate { data: OpenPacket {} }
+    defer { let _ = Win.free(block) }
+    let data = std.ffi.Ptr.from_raw<OpenPacket>(block).read()
     pending = Opening {}
     data.path = 0
     data.stop = 0

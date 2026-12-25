@@ -9,7 +9,7 @@ priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     defer {
         stop_lookup(mut app.flow)
         cancel_saves(mut app)
-        reap(mut app.flow.stale,true)
+        reap(mut app.flow.stale, .All)
     }
     let key=signer(profile)
     defer {close_signer(mut key)}
@@ -64,7 +64,7 @@ priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     app.m.config.offline=true
     online_changed(mut app)
     if app.saves.active.thread!=0 || app.saves.waiting.len()!=0 || app.flow.snapshot!=0 {return false}
-    reap(mut app.flow.stale,true)
+    reap(mut app.flow.stale, .All)
     service_saves(mut app,true)
     if cache_read(profile,"sm1337",false,key).doc.raw!=saved.doc.raw {return false}
     // Exercise cancellation precisely at the final rename too.

@@ -33,7 +33,7 @@ priv fn stop_lookup(mut flow:CommentFlow) needs {Win} {
 }
 priv fn end_lookup(mut flow:CommentFlow) needs {Win} {
     stop_lookup(mut flow)
-    let old=flow.stale.clone()
+    let old = std.mem.take(mut flow.stale)
     let rev=flow.revision+1
     flow=CommentFlow {stale:old,revision:rev}
 }
@@ -240,15 +240,14 @@ priv fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Ca
     refresh_badge(mut app)
 }
 priv fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
-    reap(mut app.flow.stale,false)
+    reap(mut app.flow.stale, .Ready)
     service_saves(mut app,false)
     if app.flow.op==CACHE && app.flow.job.thread==0 && !saving_id(app.saves,app.m.video_id) {
         start_lookup(mut app,CACHE,"")
     }
     if ready_job(app.flow.job) {
         let op=app.flow.op
-        let result=receive_comments(app.flow.job)
-        app.flow.job=Job {}
+        let result=receive_comments(mut app.flow.job)
         app.flow.op=0
         resolved_lookup(mut app,op,mut result)
     }

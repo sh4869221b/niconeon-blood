@@ -1,0 +1,123 @@
+namespace player
+
+priv const JOB_LIMIT: u64 = 67108864
+// A stop event, length, output pointer and zero-initialized SRW lock
+// precede the serialized input. The decoder uses its own OpenPacket layout.
+priv const COMMIT_LOCK: u64 = 24
+priv const JOB_HEADER: u64 = 32
+
+/// Borrow jobs for polling and signaling. The owning slot is emptied
+/// only when its resources transfer to a stale queue or the join succeeds.
+priv struct Job { thread: u64 = 0, cancel: u64 = 0, block: u64 = 0, gate: u64 = 0 }
+priv linear struct WorkBlock { block: u64, cancel: u64 }
+
+@derive(Copy)
+priv enum WorkerFailure { Allocation, Event, Thread, Inactive, Wait }
+
+@derive(Copy)
+priv enum Completion { Receive, Discard }
+
+@derive(Copy)
+priv enum Drain { Ready, All }
+
+priv fn work_block(size: u64) -> WorkBlock needs { Win } fails { WorkerFailure } {
+    let block = Win.alloc(64, size)
+    if block == 0 { fail .Allocation }
+    errdefer { let _ = Win.free(block) }
+    let cancel = Win.create_event(0, 1, 0, 0)
+    if cancel == 0 { fail .Event }
+    WorkBlock { block, cancel }
+}
+
+priv fn start_worker(move work: WorkBlock, worker: u64, gate: u64) -> Job
+    needs { Win } fails { WorkerFailure }
+{
+    let WorkBlock { block, cancel } = move work
+    errdefer {
+        let _ = Win.shut(cancel)
+        let _ = Win.free(block)
+    }
+    let thread = Win.thread(0, 0, worker, block, 0, 0)
+    if thread == 0 { fail .Thread }
+    Job { thread, cancel, block, gate }
+}
+
+priv fn submit(worker: u64, payload: [u8]) -> Job needs { Win, std.Unsafe } {
+    if payload.len() == 0 || payload.len() > JOB_LIMIT { return Job {} }
+    let work = work_block(JOB_HEADER + payload.len()) ?? return Job {}
+    let header = std.ffi.MutPtr.from_raw<u64>(work.block)
+    header.write(work.cancel)
+    header.write_at(1, payload.len())
+    Win.copy_in(work.block + JOB_HEADER, payload, payload.len())
+    let gate = work.block + COMMIT_LOCK
+    start_worker(move work, worker, gate) ?? Job {}
+}
+
+priv fn cancel_worker(job: Job) needs { Win } {
+    if job.thread == 0 { return }
+    if job.gate != 0 { Win.srw_lock(job.gate) }
+    let _ = Win.signal(job.cancel)
+    if job.gate != 0 { Win.srw_unlock(job.gate) }
+}
+
+priv fn input_copy(block: u64) -> Vec<u8> needs { Win, std.Unsafe } {
+    let n = std.ffi.Ptr.from_raw<u64>(block).read_at(1)
+    if n == 0 || n > JOB_LIMIT { return [] }
+    let bytes = Vec.filled<u8>(n, 0)
+    Win.copy_out(mut bytes, block + JOB_HEADER, n)
+    move bytes
+}
+
+priv fn publish_result(block: u64, data: [u8]) needs { Win, std.Unsafe } {
+    let header = std.ffi.MutPtr.from_raw<u64>(block)
+    if cancelled(header.read()) || data.len() == 0 || data.len() > JOB_LIMIT { return }
+    let ptr = Win.alloc(0, data.len())
+    if ptr == 0 { return }
+    Win.copy_in(ptr, data, data.len())
+    header.write_at(1, data.len())
+    header.write_at(2, ptr)
+}
+
+priv fn ready_job(job: Job) -> bool needs { Win } {
+    job.thread != 0 && Win.wait(job.thread, 0) == 0
+}
+
+/// Wait before transferring the result block. A failed wait does not
+/// grant permission to free memory still visible to a worker.
+priv fn join_worker(mut job: Job, mode: Completion) -> u64 needs { Win } fails { WorkerFailure } {
+    if job.thread == 0 { fail .Inactive }
+    if mode is .Discard { cancel_worker(job) }
+    if Win.wait(job.thread, 0xffffffff) != 0 { fail .Wait }
+    let _ = Win.shut(job.thread)
+    let _ = Win.shut(job.cancel)
+    let block = job.block
+    job = Job {}
+    block
+}
+
+priv fn collect(mut job: Job, mode: Completion) -> Vec<u8> needs { Win, std.Unsafe } {
+    let block = join_worker(mut job, mode) ?? return []
+    defer { let _ = Win.free(block) }
+    let header = std.ffi.Ptr.from_raw<u64>(block)
+    let n = header.read_at(1)
+    let ptr = header.read_at(2)
+    if ptr == 0 { return [] }
+    defer { let _ = Win.free(ptr) }
+    if mode is .Discard || n > JOB_LIMIT { return [] }
+    let bytes = Vec.filled<u8>(n, 0)
+    Win.copy_out(mut bytes, ptr, n)
+    move bytes
+}
+
+priv fn retire(mut old: Vec<Job>, mut job: Job) needs { Win } {
+    if job.thread == 0 { return }
+    cancel_worker(job)
+    old.push(std.mem.replace(mut job, Job {}))
+}
+
+priv fn reap(mut old: Vec<Job>, mode: Drain) needs { Win, std.Unsafe } {
+    for job in mut old {
+        if mode is .All || ready_job(job) { let _ = collect(mut job, .Discard) }
+    }
+    old.retain { job => job.thread != 0 }
+}

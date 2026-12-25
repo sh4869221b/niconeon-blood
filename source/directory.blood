@@ -222,18 +222,17 @@ priv fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         if app.directory.task.thread!=0 {
             let _=Win.signal(app.directory.task.cancel)
             if !ready_job(app.directory.task) {return}
-            let _=collect(app.directory.task,true)
+            let _=collect(mut app.directory.task, .Discard)
         }
         let q=DirectoryRequest {path:app.m.lib.prefs.folder.clone(),sort:app.m.lib.prefs.sort,down:app.m.lib.prefs.descending}
         let task=submit(Callbacks.directory_fn().raw(),std.json.encode(q))
         app.directory=DirectoryJob {task,generation:app.m.lib.generation,sort:q.sort,down:q.down,since:Win.ticks()}
-        if task.thread!=0 {return}
+        if app.directory.task.thread != 0 { return }
         app.directory.partial.error="フォルダーの読み込みを開始できませんでした"
     }
     if app.directory.task.thread!=0 {
         if !ready_job(app.directory.task) {return}
-        app.directory.packet=collect(app.directory.task,false)
-        app.directory.task=Job {}
+        app.directory.packet=collect(mut app.directory.task, .Receive)
         if !begin_unpack(mut app.directory) && app.directory.partial.error=="" {app.directory.partial.error=FOLDER_UNREADABLE}
     }
     if app.directory.partial.error=="" {

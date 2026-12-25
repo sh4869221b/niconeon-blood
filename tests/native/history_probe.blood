@@ -10,7 +10,7 @@ priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe}
     let rows:Vec<Comment>=[Comment {body:"現行コメント",ms:1200,origin:mac(signing,"history/identity","seed"),posted:1640995200,main:true}]
     let store=CommentQuery {profile:profile.clone(),video:"sm9",op:STORE,rows:rows.clone()}
     let job=send_query(store)
-    if job.thread==0 || Win.wait(job.thread,10000)!=0 || !receive_comments(job).saved {return false}
+    if job.thread==0 || Win.wait(job.thread,10000)!=0 || !receive_comments(mut job).saved {return false}
     let cached=cache_read(profile,"sm9",false,signing)
     if !cached.data.ok || cached.data.rows.len()!=1 || cached.data.rows[0].body!="現行コメント" {return false}
     log("probe=stored-guest-valid")

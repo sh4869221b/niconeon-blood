@@ -128,7 +128,7 @@ priv fn service_picker(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         return
     }
     let p=std.mem.replace(mut app.picker,Picker {})
-    let bytes=collect(p.job,!current)
+    let bytes=collect(mut p.job, if current { .Receive } else { .Discard })
     if p.closing {app.m.done=true;return}
     if !current {return}
     let result=std.json.decode_bytes<PickerResult>(bytes) ?? PickerResult {failed:true}
@@ -158,7 +158,7 @@ priv fn finish_picker(mut p:Picker,owner:u64) needs {Win,std.Unsafe} {
         let _=Win.peek(mut msg,0,0,0,0)
         Win.sleep(5)
     }
-    if ready_job(p.job) {let _=collect(p.job,true);p=Picker {}}
+    if ready_job(p.job) {let _=collect(mut p.job, .Discard);p=Picker {}}
 }
 test "picker results belong to the media, folder and video ID that opened them" {
     let m=Model {media:"one.mp4",video_id:"sm9",generation:4}

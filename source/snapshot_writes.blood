@@ -36,9 +36,8 @@ priv fn service_saves(mut app:App,drain:bool) needs {Win,Callbacks,std.Unsafe} {
     loop {
         if app.saves.active.thread!=0 {
             if !drain && !ready_job(app.saves.active) {return}
-            let result=receive_comments(app.saves.active)
+            let result=receive_comments(mut app.saves.active)
             let ticket=app.saves.current
-            app.saves.active=Job {}
             app.saves.video=""
             app.saves.current=0
             if !result.ok || !result.saved {save_failure(mut app,ticket,result.error)}
@@ -46,7 +45,7 @@ priv fn service_saves(mut app:App,drain:bool) needs {Win,Callbacks,std.Unsafe} {
         let next=match app.saves.waiting.try_remove(0) {.Some(item)=>item,.None=>return}
         let job=submit(Callbacks.worker_fn().raw(),next.payload)
         if job.thread==0 {save_failure(mut app,next.ticket,CACHE_FAILED);continue}
-        app.saves.video=next.video.clone()
+        app.saves.video = move next.video
         app.saves.current=next.ticket
         app.saves.active=job
         if !drain {return}

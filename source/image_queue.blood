@@ -17,7 +17,7 @@ priv fn pause_thumbnails(mut images:Images) needs {Win} {
 }
 priv fn stop_thumbnails(mut images:Images) needs {Win,Com,std.Unsafe} {
     pause_thumbnails(mut images)
-    reap(mut images.stale,true)
+    reap(mut images.stale, .All)
     clear_images(mut images)
 }
 priv fn update_visible(mut images:Images,ids:Vec<str>,offline:bool) needs {Win,Com,std.Unsafe} {
@@ -44,16 +44,15 @@ priv fn image_pending(images:Images,id:str) -> bool {
 }
 priv fn poll_images(mut images:Images,rt:u64,profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=false
-    reap(mut images.stale,false)
+    reap(mut images.stale, .Ready)
     let i=0u64
     while i<images.active.len() {
-        let task=images.active[i]
-        if !ready_job(task.job) {i+=1;continue}
-        let data=collect(task.job,false)
-        let pic=as_bitmap(rt,data)
-        images.cache.insert(task.id.clone(),pic)
-        ready=true
-        let _=images.active.try_remove(i)
+        if !ready_job(images.active[i].job) { i += 1; continue }
+        let data = collect(mut images.active[i].job, .Receive)
+        let .Some(task) = images.active.try_remove(i) else { break }
+        let pic = as_bitmap(rt, data)
+        images.cache.insert(move task.id, pic)
+        ready = true
     }
     for id in images.wanted {
         // A cancelled network job occupies a slot until it actually exits.

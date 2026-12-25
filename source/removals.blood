@@ -241,13 +241,11 @@ priv fn finish_removal(mut app:App) needs {Win} {
 }
 priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
     if app.m.modal == 0 || !(app.m.removal.phase is .Working | .Stopping) { return }
-    let job = app.m.removal.job
     let n = app.m.removal.items.len()
-    if job.thread != 0 {
-        if !ready_job(job) { service_release(mut app); return }
-        let result = collect(job, false)
+    if app.m.removal.job.thread != 0 {
+        if !ready_job(app.m.removal.job) { service_release(mut app); return }
+        let result = collect(mut app.m.removal.job, .Receive)
         close_gate(mut app.m.removal.gate)
-        app.m.removal.job = Job {}
         let i = app.m.removal.index
         if i < n {
             let reply = read_remove_reply(result, app.m.removal.items[i].target.action)
