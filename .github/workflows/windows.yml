@@ -3,7 +3,7 @@ name: Blood native player
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/check-scoop-v0.1.0]
     tags: ['v*']
 
 permissions:
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/codex/check-scoop-v0.1.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -126,3 +127,111 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$archive" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" \
             --title "Niconeon Blood $GITHUB_REF_NAME" --notes-file notes.md
+
+  scoop-check:
+    name: Scoop install, GUI launch and uninstall (v0.1.0)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/check-scoop-v0.1.0' && github.repository == 'sh4869221b/niconeon-blood'
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the same Scoop v0.6.0 as the bucket tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ScoopInstaller/Scoop
+          ref: e6aa3b366bdee8ed138c1e0f7b85192ebdd35d0f
+          path: scoop-core
+          persist-credentials: false
+      - name: Test the published ZIP using the verified manifest on a disposable host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Requires a disposable GitHub-hosted Windows runner' }
+          $root = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString("N"))
+          $env:SCOOP = Join-Path $root 'scoop'
+          $env:XDG_CONFIG_HOME = Join-Path $root 'config'
+          $env:SCOOP_CACHE = Join-Path $root 'cache'
+          $env:SCOOP_GLOBAL = Join-Path $root 'global'
+          $core = Join-Path $env:SCOOP 'apps/scoop/current'
+          $null = New-Item -ItemType Directory -Force -Path $core,"$env:SCOOP/shims","$env:SCOOP/buckets","$env:XDG_CONFIG_HOME/scoop"
+          Copy-Item ./scoop-core/* -Destination $core -Recurse
+          '{"aria2-enabled":false,"use_external_7zip":false,"use_isolated_path":true}' | Set-Content "$env:XDG_CONFIG_HOME/scoop/config.json"
+          function Invoke-TestScoop {
+              & pwsh -NoProfile -NonInteractive -File "$core/bin/scoop.ps1" @args
+              if ($LASTEXITCODE -ne 0) { throw "Scoop failed with exit code $LASTEXITCODE" }
+          }
+          Invoke-TestScoop bucket add sh4869221b https://github.com/sh4869221b/scoop-bucket
+          $bucket = "$env:SCOOP/buckets/sh4869221b"
+          if ('codex/add-niconeon-blood' -ne 'master') {
+              git -C $bucket checkout --detach 'origin/codex/add-niconeon-blood'
+              if ($LASTEXITCODE -ne 0) { throw 'Bucket checkout' }
+          }
+          $path = "$bucket/bucket/niconeon-blood.json"
+          if ((git -C $bucket hash-object --path=bucket/niconeon-blood.json $path) -cne '93a67e0c9165ea9457183d81596be2fec9c06890') { throw 'Manifest differs from the verified bucket blob' }
+          $m = Get-Content $path -Raw | ConvertFrom-Json
+          if ($m.version -cne '0.1.0' -or $m.architecture.'64bit'.hash -cne 'ca88584e541c945a8c435c9740c135b09cf22024cf58791db31fccf6b3c7d832' -or
+              $m.architecture.'64bit'.url -cne 'https://github.com/sh4869221b/niconeon-blood/releases/download/v0.1.0/Niconeon-Blood-win-x64.zip') { throw 'Unexpected release identity' }
+          $app = "$env:SCOOP/apps/niconeon-blood/current"
+          $shim = "$env:SCOOP/shims/niconeon-blood.exe"
+          $shortcut = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs/Scoop Apps/Niconeon Blood.lnk'
+          $profileDir = Join-Path $root 'isolated'
+          if ((Test-Path $shortcut) -or (Test-Path $shim)) { throw 'Expected an empty test machine' }
+          try {
+              Invoke-TestScoop install sh4869221b/niconeon-blood --no-update-scoop --independent
+              $record = Get-Content "$app/scoop-install.json" -Raw | ConvertFrom-Json
+              if ($record.architecture -ne '64bit' -or $record.bucket -ne 'sh4869221b') { throw 'Installation record' }
+              if ((Get-Content "$app/COMMIT.txt" -Raw).Trim() -cne '876e7d91e1ad2eb63bd385d8f4d7b10d658a8dbb') { throw 'Wrong release commit' }
+              $hash = (Get-FileHash "$app/BloodNiconeon.exe" -Algorithm SHA256).Hash
+              if ($hash -ne '241505032056ff151de05aa3246196375e69b8c0845b543587a8b438dacc6268') { throw 'Wrong executable' }
+              if (!(Test-Path $shortcut) -or !(Test-Path $shim)) { throw 'Shortcut or shim missing' }
+              $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+              if ($link.Arguments -or ((Get-FileHash $link.TargetPath).Hash -ne $hash)) { throw 'Wrong shortcut' }
+              if ((Test-Path "$env:SCOOP/shims/niconeon.exe") -or (Test-Path "$env:SCOOP/apps/niconeon")) { throw 'Go application collision' }
+              $env:BLOOD_POC_SECONDS='5'
+              $env:BLOOD_POC_SPEED='2'
+              $env:PATH = "$env:SCOOP\shims;$env:PATH"
+              if ((Get-Command niconeon-blood).Source -ne (Convert-Path $shim)) { throw 'Command not found on PATH' }
+              $null = New-Item -ItemType Directory -Force -Path "$profileDir/NiconeonBlood"
+              '{"version":1,"offline":true,"resume":false}' | Set-Content "$profileDir/NiconeonBlood/settings.json" -Encoding utf8NoBOM
+              $shimTarget = ((Get-Content "$env:SCOOP/shims/niconeon-blood.shim" -Raw).Trim() -replace '^path = "','') -replace '"$',''
+              if ((Get-FileHash $shimTarget).Hash -ne $hash) { throw 'Wrong shim target' }
+              $targets = @($shimTarget, $link.TargetPath) | Select-Object -Unique
+              foreach ($target in $targets) {
+                  $start = [Diagnostics.ProcessStartInfo]::new()
+                  $start.FileName = $target
+                  $start.UseShellExecute = $false
+                  $start.RedirectStandardOutput = $true
+                  $start.RedirectStandardError = $true
+                  $start.ArgumentList.Add("--profile-dir=$profileDir")
+                  $start.ArgumentList.Add('--demo')
+                  $start.Environment['BLOOD_TRACE']='1'
+                  $child = [Diagnostics.Process]::Start($start)
+                  $out = $child.StandardOutput.ReadToEndAsync()
+                  $err = $child.StandardError.ReadToEndAsync()
+                  if (!$child.WaitForExit(45000)) { throw 'Demo timeout' }
+                  $trace = $out.GetAwaiter().GetResult()
+                  $throughJunction = $target -like '*\current\*'
+                  $ok = $trace -match '(?m)^event=tick .*length_ms=16000 .*rate_pct=200 .*cues=12 .*visible_max=[1-9]' -and $trace -match '(?m)^event=close '
+                  $denied = $trace -match 'startup=stage route=5 stage=5'
+                  Write-Host "Junction=$throughJunction demoWith12Cues=$ok inputRejected=$denied"
+                  if ($child.ExitCode -ne 0 -or !$ok) { throw 'Installed entry point cannot play bundled media' }
+              }
+              $env:BLOOD_POC_SPEED='1'
+              $p = Start-Process -FilePath 'niconeon-blood.exe' -ArgumentList @("--profile-dir=$profileDir", '--demo') -PassThru
+              $seen = $false
+              for ($j=0; $j -lt 200; $j++) {
+                  $running = @(Get-Process -Name BloodNiconeon -ErrorAction SilentlyContinue)
+                  if ($running.Count -gt 0) { $seen=$true } elseif ($seen) { break }
+                  Start-Sleep -Milliseconds 150
+              }
+              if (!$seen -or $running.Count -gt 0 -or !$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Player via Scoop shim failed to start or exit' }
+              $settings = Get-Content "$profileDir/NiconeonBlood/settings.json" -Raw | ConvertFrom-Json
+              if (!$settings.offline -or $settings.speed -ne 100) { throw 'Dedicated profile was not saved by the launched player' }
+              Write-Host 'verified=installed-release-x64-shim-demo-shortcut-saved-profile'
+          } finally {
+              if (Test-Path "$env:SCOOP/apps/niconeon-blood") { Invoke-TestScoop uninstall niconeon-blood }
+          }
+          if ((Test-Path $shim) -or (Test-Path $shortcut) -or (Test-Path "$env:SCOOP/apps/niconeon-blood")) { throw 'Uninstall incomplete' }
+          if (!(Test-Path "$profileDir/NiconeonBlood/settings.json")) { throw 'External settings disappeared' }
+          Write-Host 'verified=uninstall-kept-dedicated-profile'
