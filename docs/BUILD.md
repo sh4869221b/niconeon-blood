@@ -1,0 +1,78 @@
+# ビルドと検証
+
+対象は Windows x64 です。開発ホストは Linux x86-64 です。Docker は使いません。正規の入手先から次の版を取得します。
+
+| 開発用ツール | 入手先・固定方法 |
+| --- | --- |
+| Blood 0.0.22 | [Linux x86-64 配布物](https://github.com/anomalyco/blood/releases/tag/v0.0.22) のアーカイブを SHA-256 で照合 |
+| Zig 0.14.1 | [ziglang.org](https://ziglang.org/download/) の Linux x86-64 版を SHA-256 で照合 |
+| pkg/regex | [Blood と同じタグの pkg/regex](https://github.com/anomalyco/blood/tree/0d07ddcf89721ce27cff19f8a346029fc0f28937/pkg/regex)。`source/package.lock` にコミットとハッシュを固定 |
+| 検査用 | Bash、Git、GNU コマンド、Python 3、Node.js 22 以降、PowerShell 7.2 以降。録音済み WAV の比較のみ NumPy が必要 |
+
+アプリ本体は Blood です。Windows API と COM は `source/win.blood`、`source/package.blood` を介して呼び出します。WebView2 上のページ内処理の出典は [NOTICES.md](../NOTICES.md) にあります。Zig は LLVM IR のコンパイルと、同梱の Windows 向けインポートライブラリを使うリンク工程に使います。独自の C・C++・Go ヘルパー、pkg/ui、外部の再生プロセスは使いません。
+
+## Linux で同じコミットから作る
+
+このリポジトリのクリーンなチェックアウトで実行します。公式ツールを既に持っている場合は `BLOOD` と `ZIG` にそれぞれ実行ファイルの絶対パスを設定し、最初のブロックを省略します。ダウンロードやコミットハッシュの照合ができない場合は中断します。
+
+```bash
+export RUNNER_TEMP="$(mktemp -d)"
+export GITHUB_ENV="$RUNNER_TEMP/tool-paths"
+tools/ci-toolchain.sh
+while IFS= read -r entry; do export "$entry"; done < "$GITHUB_ENV"
+```
+
+```bash
+set -euo pipefail
+git rev-parse HEAD
+git diff --exit-code HEAD
+node --test tests/official-page.test.mjs
+./build.sh
+python3 tools/package.py rebuild-*/BloodNiconeon.exe
+./build.sh --probe
+cp rebuild-*/NiconeonProbe.exe dist/
+sha256sum dist/NiconeonProbe.exe
+(cd dist && sha256sum -c SHA256SUMS.txt)
+```
+
+ビルドごとに `rebuild-XXXXXX` が作られます。以前の成果物が残っている場合は `*` の代わりに今回出力されたディレクトリを指定します。`./build.sh` はソースを作業ディレクトリにコピーし、`blood pkg fetch`、`blood check`、`blood test --engine vm`、リリース用 IR の生成、x64 向けリンクを順に実行します。x64 は rc2 と同じ Haswell 向け命令を使用します。VM テストだけを行う場合は以下でも実行できます。
+
+```bash
+(cd source && "$BLOOD" pkg fetch && "$BLOOD" check && "$BLOOD" test --engine vm)
+```
+
+`dist/Niconeon-Blood-win-x64.zip` には PE32+ GUI の x64 実行ファイル、合成の同期デモ、測定スクリプト、文書、出典と照合用ファイルを収録します。`tools/package.py` は対象を明示して列挙し、実行ファイルのアーキテクチャ・必要な DLL 名・埋め込まれた Git SHA と同期デモのハッシュを検査します。ZIP 内 `COMMIT.txt` の値と `git rev-parse HEAD` を比較してください。ハッシュの一致は署名の代わりにはなりません。
+
+## Windows で展開と操作を検査する
+
+Windows 側にも同じコミットをチェックアウトします。Linux で作成した ZIP と **検査専用** の `NiconeonProbe.exe` を `dist` に置き、Linux 側で控えたそれぞれの SHA-256 を使用します。
+
+```powershell
+$zipSha = 'ZIP の64桁のSHA-256'
+$probeSha = '検査専用EXEの64桁のSHA-256'
+./tests/windows-smoke.ps1 -Sha256 $zipSha
+./tests/native-probe.ps1 -Sha256 $probeSha -ZipSha256 $zipSha
+```
+
+- `windows-smoke.ps1` は ZIP を検証して展開し、製品のエントリーポイントを毎回新しいプロファイルで起動します。日本語パス・BOM 付き同名コメント・破損ファイル・音声付き・同期デモ・`Measure.ps1` を通します。
+- `native-probe.ps1` はテスト用のエントリーポイントに切り替えた別ビルドを実行します。本体と同じウィンドウ、描画、メッセージ処理を使います。`WM_DROPFILES`、キー、クリック、ダブルクリック、最小化、全画面、履歴、ファイルの保護を確認します。最後に ZIP 内の本体を別プロセスとして起動し、保存状態を再検証します。
+- プローブで削除する対象は毎回新規作成する試験用ファイルです。普段のプロファイルには向けないでください。ごみ箱が使えなければ元のファイルが残ることを検査します。
+- WebView2 は登録されたランタイムがある場合に `about:blank` で環境・イベント・配色・サイトデータ消去を検査します。公式ページのテストには Node の模擬応答を使い、CI に認証情報を渡しません。
+
+[Actions ワークフロー](https://github.com/sh4869221b/niconeon-blood/blob/codex/blood-player/.github/workflows/windows.yml) は PR の head SHA を両方のジョブでチェックアウトし、Linux でのビルドと Windows 試験をつなぎます。中間成果物の保持は 1 日です。検査用 EXE、コンパイラー、SDK、WebView2 ランタイムは配布 ZIP の対象外です。
+
+## 音声と同期
+
+実際に出力できる端末で [NUCBOX の手順](NUCBOX.md) を使います。実時間検査には 30 fps で音声と映像の長さが揃った、利用可能な素材を使用します。ログは 1 動画ずつ分けます。
+
+```bash
+python3 tests/check_trace.py --end normal.log fast.log
+python3 tests/check_trace.py --switch keys.log
+python3 tests/measure_pitch.py normal.wav fast.wav --speed 2
+```
+
+`--end` は終端、`--switch` は速度切り替えを要求します。音声再生フレーム数とメディア時刻、切り替え時のキュー、音切れ、弾幕の基準時刻と描画の間隔を比較します。`measure_pitch.py` は同じ話し声の繰り返しを出力端で録音した 48 kHz、モノラル、16 bit PCM WAV 専用です。発声区間の基本周波数の中央値、スペクトルピーク、繰り返し周期を比較します。許容差は順に 3%、5%、指定倍率の 3% で、自己相関 0.5 超も要求します。同期デモの短い音はこの解析に使えません。録音や非同梱の素材はコミットしません。
+
+## ARM64 の確認範囲
+
+`./build.sh --check-arm64` は ARM64 の IR、リンク、PE ヘッダーまでを確認します。Direct2D の点と WebView2 の矩形の引き渡しを分けています。[Microsoft の ARM64 ABI](https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions?view=msvc-170) と [x64 の呼び出し規約](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170) を参照してください。Windows on ARM の実機で COM、音声、GPU、WebView2 を試すまでは配布対象外です。

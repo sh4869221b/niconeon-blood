@@ -13,7 +13,7 @@ $trial = Join-Path ([IO.Path]::GetTempPath()) ('Niconeon-' + [guid]::NewGuid().T
 $dest = Join-Path $trial 'portable'
 Expand-Archive -LiteralPath $archive -DestinationPath $dest
 foreach ($line in Get-Content -LiteralPath (Join-Path $dest 'SHA256SUMS.txt')) {
-    if ($line -cnotmatch '^([0-9a-f]{64})  ((?:notices/)?[A-Za-z0-9_.-]+)$') { throw 'Invalid manifest entry' }
+    if ($line -cnotmatch '^([0-9a-f]{64})  ((?:notices/|docs/|docs/screenshots/)?[A-Za-z0-9_.-]+)$') { throw 'Invalid manifest entry' }
     $hash = $Matches[1]
     $name = $Matches[2]
     if ((Get-FileHash -LiteralPath (Join-Path $dest $name) -Algorithm SHA256).Hash -ne $hash) {
