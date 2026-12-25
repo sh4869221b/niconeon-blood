@@ -83,7 +83,7 @@ priv fn open_voice(mut a: Audio, time: u64, speed: SpeedPercent) -> bool needs {
     true
 }
 priv fn audio_init(mut a: Audio, path: str, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
-    if a.reader==0 { a.reader = reader_for(path,0,AUDIO) }
+    if a.reader==0 { a.reader = reader_for(path, 0, .Audio) ?? 0 }
     if a.reader == 0 { log("audio=no-readable-track"); return false }
     let p: [u64;1] = [0]
     if Com.out_index(slot(a.reader,6),a.reader,AUDIO,mut p) < 0 { return false }
@@ -199,7 +199,8 @@ priv fn adjust_packet(expected: u64, pts: u64, rate: u64, first: bool) -> Adjust
 
 priv fn decode_pcm(mut a: Audio, sample: Sample) -> bool needs { Win, Com, std.Unsafe } {
     let p: [u64;1] = [0]
-    if Com.out(slot(sample.ptr,41),sample.ptr,mut p) < 0 { return false }
+    let .Some(ptr) = sample.ptr else { return true }
+    if Com.out(slot(ptr,41),ptr,mut p) < 0 || p[0] == 0 { return false }
     let buf = p[0]
     defer { release(buf) }
     let len: [u32;1] = [0]
@@ -208,7 +209,7 @@ priv fn decode_pcm(mut a: Audio, sample: Sample) -> bool needs { Win, Com, std.U
     let bytes = len[0].to_u64()
     if bytes % a.align != 0 || bytes > 8388608 { return false }
     let pos = a.base + ticks_at(a.decoded,a.rate)
-    let adj = adjust_packet(pos,sample.pts,a.rate,a.decoded == 0)
+    let adj = adjust_packet(pos,sample.info.pts,a.rate,a.decoded == 0)
     if adj.skip >= bytes/a.align { return true }
     let skip = adj.skip*a.align
     let pad = adj.gap*a.align
@@ -313,6 +314,22 @@ test "PCM reserve covers a 500 ms cold render without exhausting the ring" {
     }
 }
 
+priv fn same_audio_format(a: Audio) -> bool needs { Win, Com, std.Unsafe } {
+    let current: [u64;1] = [0]
+    if Com.out_index(slot(a.reader,6), a.reader, AUDIO, mut current) < 0 || current[0] == 0 { return false }
+    let t = current[0]
+    defer { release(t) }
+    let size: [u32;1] = [0]
+    let wave: [u64;1] = [0]
+    if Win.wave(t, mut wave, mut size, 0) < 0 || wave[0] == 0 { return false }
+    let format = wave[0]
+    defer { Win.free_wave(format) }
+    size[0] >= 16 && std.ffi.Ptr.from_raw<u32>(format+4).read().to_u64() == a.rate &&
+        std.ffi.Ptr.from_raw<u16>(format+12).read().to_u64() == a.align &&
+        std.ffi.Ptr.from_raw<u16>(format+2).read().to_u64() == a.align / a.fmt.bytes &&
+        std.ffi.Ptr.from_raw<u16>(format+14).read().to_u64() == 8 * a.fmt.bytes
+}
+
 priv fn fill_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
     refresh_audio(mut a)
     if a.running && a.count > 0 && std.perf.now_ns()-a.progress_ns > 2000000000 { log("error=audio-stalled"); return false }
@@ -323,30 +340,11 @@ priv fn fill_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
             if !submit_hop(mut a,take) { return false }
             continue
         }
-        let sample = read_sample(a.reader,AUDIO)
-        if sample.error { return false }
-        if sample.changed {
-            let current: [u64;1] = [0]
-            if Com.out_index(slot(a.reader,6),a.reader,AUDIO,mut current) < 0 { release(sample.ptr); return false }
-            let t = current[0]
-            let size: [u32;1] = [0]
-            let hr = Win.wave(t,mut current,mut size,0)
-            release(t)
-            if hr < 0 { release(sample.ptr); return false }
-            let format = current[0]
-            let matches = size[0] >= 16 && std.ffi.Ptr.from_raw<u32>(format+4).read().to_u64() == a.rate &&
-                std.ffi.Ptr.from_raw<u16>(format+12).read().to_u64() == a.align &&
-                std.ffi.Ptr.from_raw<u16>(format+2).read().to_u64() == a.align/a.fmt.bytes &&
-                std.ffi.Ptr.from_raw<u16>(format+14).read().to_u64() == 8*a.fmt.bytes
-            Win.free_wave(format)
-            if !matches { release(sample.ptr); return false }
-        }
-        a.eof = sample.end
-        if sample.ptr != 0 {
-            let ok = decode_pcm(mut a,sample)
-            release(sample.ptr)
-            if !ok { return false }
-        }
+        let sample = read_sample(a.reader, .Audio) ?? return false
+        defer { release_sample(move sample) }
+        if sample.info.changed && !same_audio_format(a) { return false }
+        a.eof = sample.info.end
+        if !decode_pcm(mut a, sample) { return false }
     }
     true
 }

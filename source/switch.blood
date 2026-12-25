@@ -31,25 +31,24 @@ priv fn read_first(mut q:OpenPacket,path:str) -> bool needs { Win,Com,std.Unsafe
     let info:[u32;13]=[0;13]
     if Win.file_info(q.pin,mut info)==0 || (info[0] & (REPARSE|DIRECTORY))!=0 || pair(info[9],info[8])==0 { return false }
     q.id=identity(info)
-    q.reader=reader_for(path,q.manager,VIDEO)
-    if q.reader==0 { return false }
+    q.reader = reader_for(path, q.manager, .Video) ?? return false
     for i in 0..64u64 {
         if Win.wait(q.stop,0)!=258 { return false }
-        let sample=read_sample(q.reader,VIDEO)
-        if sample.error { return false }
-        if sample.ptr!=0 {
-            q.first=sample.ptr
-            q.pts=sample.pts
-            q.eof=sample.end
+        let sample = read_sample(q.reader, .Video) ?? return false
+        let info = sample.info
+        q.first = take_buffer(move sample)
+        if q.first != 0 {
+            q.pts = info.pts
+            q.eof = info.end
             break
         }
-        if sample.end { return false }
+        if info.end { return false }
     }
     if q.first==0 || Win.wait(q.stop,0)!=258 { return false }
     q.length=duration(q.reader)
     q.fallback_color=movie_color(q.pin,q.stop,pair(info[9],info[8]),path)
     if Win.wait(q.stop,0)!=258 {return false}
-    q.audio=reader_for(path,0,AUDIO)
+    q.audio = reader_for(path, 0, .Audio) ?? 0
     true
 }
 @c_fn("bn_open")

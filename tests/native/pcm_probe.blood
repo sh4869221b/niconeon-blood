@@ -23,16 +23,15 @@ priv struct FixturePCM {
 priv fn fixture_input(file:str,stride:u64,mut source:FixturePCM) -> bool needs {Win,Com,std.Unsafe} {
     if !normal_dir(parent_dir(file),false) {return false}
     if !((stride==2 && basename(file)=="sync.mp4") || (stride==4 && basename(file)=="front-left.mp4")) {return false}
-    let a=Audio {reader:reader_for(file,0,AUDIO),rate:48000,align:stride,fmt:shape(48000,stride,2)}
+    let a=Audio {reader: reader_for(file, 0, .Audio) ?? 0,rate:48000,align:stride,fmt:shape(48000,stride,2)}
     defer {close_audio(mut a)}
     if a.reader==0 || !fixture_format(a.reader,stride) {return false}
     for i in 0..4096u64 {
-        let v=read_sample(a.reader,AUDIO)
-        let ok= !v.error && !v.changed && (v.ptr==0 || decode_pcm(mut a,v))
-        release(v.ptr)
-        if !ok || a.decoded>24*48000 {return false}
+        let v = read_sample(a.reader, .Audio) ?? return false
+        defer { release_sample(move v) }
+        if v.info.changed || !decode_pcm(mut a, v) || a.decoded > 24*48000 { return false }
         source.stops.push(a.raw.len())
-        if v.end {
+        if v.info.end {
             if a.decoded<48000*10 {return false}
             source.data=move a.raw
             a.raw=[]
