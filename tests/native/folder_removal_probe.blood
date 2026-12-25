@@ -12,7 +12,7 @@ priv fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std
 }
 priv fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !test_key(mut app,app.s.hwnd,46) || app.m.modal!=0 {return false}
-    key_main(mut app,46,false,true,false)
+    key_main(mut app, KeyStroke { key: 46, shift: true })
     if app.m.modal!=0 || !right_click_row(mut app,pos) {return false}
     let menu=app.m.popup
     if menu.items.len()!=3 || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
@@ -69,7 +69,7 @@ priv fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool ne
     if !test_click(mut app,ROW_ID+pos) {return false}
     for index in [a,b] {
         if index>=app.m.lib.visible.len() {return false}
-        select_at(mut app,index,false,true,false)
+        select_at(mut app, index, .Toggle)
     }
     if !advance_test(mut app,80) || !review_directory(mut app,pos,3,1,false) ||
         !test_showpoint(mut app,"mixed-review") {return false}
@@ -204,7 +204,7 @@ priv fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,s
     log("probe=replaced-folder-rejected-neighbor-ok")
     let pos=pos_of(app.m.lib,"B")
     if !test_click(mut app,ROW_ID+pos) {return false}
-    key_main(mut app,40,false,true,false)
+    key_main(mut app, KeyStroke { key: 40, shift: true })
     if !advance_test(mut app,85) || app.m.lib.count!=2 || !review_directory(mut app,pos,2,2,false) ||
         app.m.removal.items[0].target.name!="B" || app.m.removal.items[1].target.name!="C" ||
         !allow_recycle(mut app) {return false}

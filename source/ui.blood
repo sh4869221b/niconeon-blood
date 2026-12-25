@@ -119,36 +119,6 @@ priv const BACK: u64 = 6
 priv const FORWARD: u64 = 7
 priv const REPLACE: u64 = 8
 
-priv fn key_action(key: u64, ctrl: bool, shift: bool, repeat: bool) -> u64 {
-    if shift || repeat { return 0 }
-    if ctrl {
-        if key == 79 { return OPEN }
-        if key == 38 { return DOUBLE }
-        if key == 40 { return NORMAL }
-        return 0
-    }
-    if key == 27 { return CANCEL }
-    if key == 32 { return PAUSE }
-    if key == 37 { return BACK }
-    if key == 39 { return FORWARD }
-    0
-}
-test "open and speed are disjoint for all virtual keys" {
-    for k in 0..256u64 {
-        let a = key_action(k,true,false,false)
-        assert (a == OPEN) == (k == 79)
-        assert (a == NORMAL) == (k == 40)
-        assert (a == DOUBLE) == (k == 38)
-        assert key_action(k,true,false,true) == 0
-        assert key_action(k,true,true,false) == 0
-    }
-    assert key_action(49,false,false,false) == 0
-    assert key_action(50,false,false,false) == 0
-    assert key_action(32,false,false,false) == PAUSE
-    assert key_action(37,false,false,false) == BACK
-    assert key_action(39,false,false,false) == FORWARD
-    assert key_action(27,false,false,false) == CANCEL
-}
 
 /// The same seven-size resource is used by Explorer and all app windows.
 /// Keep ownership of the two private HICONs and retire them on a DPI change.

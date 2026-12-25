@@ -62,9 +62,8 @@ priv fn step_scroll(mut d:Dialog,up:bool,page:bool) needs {Win} {
     }
     d.s.dirty=true
 }
-priv fn dialog_key(mut app:App,mut d:Dialog,key:u64,repeat:bool,edit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    let ctrl=Win.key(17)<0
-    let shift=Win.key(16)<0
+priv fn dialog_key(mut app: App, mut d: Dialog, stroke: KeyStroke, edit: bool) -> bool needs { Win, Callbacks, Com, std.Unsafe } {
+    let KeyStroke { key, ctrl, shift, repeat } = stroke
     let focus=d.s.focus
     if key==9 {
         if ctrl && (d.kind==SETTINGS || d.kind==COMMENT_LIST) {
@@ -187,7 +186,7 @@ priv fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win
         if (input || msg==0x201 || msg==0x203) && app.m.popup.kind!=0 {dismiss_transient_input(mut app)}
         let d=std.mem.replace(mut app.windows[i],Dialog {})
         let consumed=true
-        if input {consumed=dialog_key(mut app,mut d,key,(l&0x40000000)!=0,edit)}
+        if input {consumed=dialog_key(mut app, mut d, read_stroke(key, l), edit)}
         else {dialog_mouse(mut app,mut d,msg,key,l)}
         app.windows[i]=move d
         return consumed

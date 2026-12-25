@@ -95,8 +95,8 @@ priv fn track_drag(mut app:App) needs {Win,Com,std.Unsafe} {
     }
     mark_dirty(mut app)
 }
-priv fn select_at(mut app:App,position:u64,shift:bool,ctrl:bool,cursor_only:bool) needs {Win} {
-    select_row(mut app.m.lib,position,shift,ctrl,cursor_only)
+priv fn select_at(mut app: App, position: u64, mode: Selection) needs {Win} {
+    select_row(mut app.m.lib, position, mode)
     focus_player(mut app,LIBRARY)
     mark_dirty(mut app)
 }
@@ -110,7 +110,11 @@ priv fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,
             let position=id%ROW_ID
             if double && !ctrl && !shift && app.m.lib.count==1 && selected_pos(app.m.lib)==position {
                 play_entry(mut app,position)
-            } else {select_at(mut app,position,shift,ctrl,false)}
+            } else {
+                let mode = if shift { extend_selection(ctrl) }
+                    else if ctrl { Selection.Toggle } else { Selection.Only }
+                select_at(mut app, position, mode)
+            }
             return
         }
         if id==LIBRARY || id==SEARCH {focus_player(mut app,id);return}

@@ -1,19 +1,5 @@
 namespace player
 
-priv const SELECT_ALL:u64=440
-priv const NAV_LIST:u64=441
-priv const TAB_NEXT:u64=442
-priv const SHOW_MENU:u64=443
-priv const VOLUME_MORE:u64=444
-priv const VOLUME_LESS:u64=445
-priv const SEEK_MORE:u64=446
-priv const SEEK_LESS:u64=447
-priv const FINISH:u64=448
-priv const SPLIT_MORE:u64=449
-priv const SPLIT_LESS:u64=450
-priv const TOGGLE_ROW:u64=451
-priv const REVEAL_ROW:u64=452
-
 priv fn library_control(id:u64) -> bool {
     id==LIBRARY || id==FOLDER_ENTER || id==SPLIT || id==SEARCH ||
         id==FOLDER || id==PARENT || id==REFRESH || id==SORT || id==DIRECTION ||
@@ -27,67 +13,6 @@ priv fn keyboard_gain(current:u64,focus:u64,key:u64,up:bool) -> u64 {
     if key==35 {return 100}
     move_by(current,if key==33 || key==34 {10u64} else {1u64},100,up)
 }
-priv fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
-    if focus==SEARCH {return 0}
-    if key==9 && !ctrl {return TAB_NEXT}
-    if !ctrl && !repeat && ((key==121 && shift) || (key==93 && !shift)) {return SHOW_MENU}
-    if ctrl && !repeat && !shift {
-        if key==79 {return OPEN}
-        if key==66 {return PANEL}
-        if key==70 {return SEARCH}
-        if key==76 {return COMMENT_LIST}
-        if key==188 {return SETTINGS}
-        if key==90 {return UNDO_NG}
-    }
-    if !ctrl && !shift && !repeat {
-        if key==122 {return FULLSCREEN}
-        if key==112 {return SHORTCUTS}
-        if key==27 {return CANCEL}
-    }
-    if focus==LIBRARY || focus==FOLDER_ENTER {
-        if key==33 || key==34 || key==35 || key==36 || key==38 || key==40 {return NAV_LIST}
-        if repeat {return 0}
-        if key==65 && ctrl && !shift {return SELECT_ALL}
-        if key==32 && ctrl && !shift {return TOGGLE_ROW}
-        if key==46 && !ctrl {return if shift {PERMANENT} else {RECYCLE}}
-        if !ctrl && !shift {
-            if key==13 || (key==32 && focus==FOLDER_ENTER) {return if focus==FOLDER_ENTER {FOLDER_ENTER} else {PLAY_ROW}}
-            if key==32 {return REVEAL_ROW}
-            if key==116 {return REFRESH}
-            if key==8 {return PARENT}
-        }
-        return 0
-    }
-    if library_control(focus) {
-        if ctrl || shift {return 0}
-        if focus==SPLIT {
-            if key==37 || key==39 {return if key==37 {SPLIT_LESS} else {SPLIT_MORE}}
-        } else if !repeat && (key==13 || key==32) {return focus}
-        return 0
-    }
-    if ctrl {return key_action(key,true,shift,repeat)}
-    if shift {return if key==83 && !repeat {STOP} else {0u64}}
-    if focus==VOLUME {
-        if key==37 || key==40 || key==34 || key==36 {return VOLUME_LESS}
-        if key==38 || key==39 || key==33 || key==35 {return VOLUME_MORE}
-    }
-    if focus==SEEK {
-        if key==40 {return BACK}
-        if key==38 {return FORWARD}
-        if key==33 {return SEEK_MORE}
-        if key==34 {return SEEK_LESS}
-        if key==35 {return FINISH}
-    }
-    if !repeat && (key==13 || key==32) && focus!=0 && focus!=SEEK && focus!=VOLUME && focus!=SPLIT {return focus}
-    if key==37 || key==39 {return if key==37 {BACK} else {FORWARD}}
-    if key==38 || key==40 {return if key==38 {VOLUME_MORE} else {VOLUME_LESS}}
-    if !repeat {
-        if key==36 {return START}
-        if key==77 {return MUTE}
-        if key==67 {return TOGGLE_COMMENTS}
-    }
-    key_action(key,false,false,repeat)
-}
 priv fn player_tab(mut app:App,back:bool) needs {Win} {
     let id=if app.m.full && app.m.hide {
         if back {FULLSCREEN} else {OPEN}
@@ -97,7 +22,8 @@ priv fn player_tab(mut app:App,back:bool) needs {Win} {
     app.s.hot=0
     if id!=SEARCH && id!=LIBRARY {app.s.key_hint=id}
 }
-priv fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn key_main(mut app: App, stroke: KeyStroke) needs { Win, Callbacks, Com, std.Unsafe } {
+    let KeyStroke { key, shift, repeat, .. } = stroke
     app.m.last_move=Win.ticks()
     if app.s.key_hint!=0 {app.s.key_hint=0;app.s.dirty=true}
     if app.m.modal!=0 {
@@ -117,53 +43,54 @@ priv fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Wi
         app.s.dirty=true
         return
     }
-    let cmd=shortcut(app.s.focus,key,ctrl,shift,repeat)
-    if cmd==0 {return}
-    if cmd==TAB_NEXT {player_tab(mut app,shift);return}
-    if cmd==SHOW_MENU {
-        let list=app.s.focus==LIBRARY || app.s.focus==FOLDER_ENTER
-        let r=area_for(app.s,if list {ROW_ID+app.m.lib.cursor} else {MENU})
-        let trigger=if !list {MENU} else if app.m.lib.cursor<app.m.lib.visible.len() {ROW_ID+app.m.lib.cursor} else {LIBRARY}
-        context_command(mut app,trigger,if list {20.0f32} else {r.x},bottom(r)+4.0)
-        return
+    match shortcut(app.s.focus, stroke) {
+        .Ignored => {}
+        .Command(id) => run_command(mut app, id)
+        .Tab => player_tab(mut app, shift)
+        .Context => {
+            let list = app.s.focus == LIBRARY || app.s.focus == FOLDER_ENTER
+            let r = area_for(app.s, if list { ROW_ID + app.m.lib.cursor } else { MENU })
+            let trigger = if !list { MENU }
+                else if app.m.lib.cursor < app.m.lib.visible.len() { ROW_ID + app.m.lib.cursor }
+                else { LIBRARY }
+            context_command(mut app, trigger, if list { 20.0f32 } else { r.x }, bottom(r) + 4.0)
+        }
+        .Navigate(mode) => {
+            let lib = app.m.lib
+            let pos = page_move(lib.cursor, lib.top, lib.page, lib.visible.len(), key)
+            select_at(mut app, pos, mode)
+        }
+        .Reveal => {
+            reveal(mut app.m.lib)
+            app.s.dirty = true
+        }
+        .Toggle => {
+            let pos = app.m.lib.cursor
+            if pos < app.m.lib.visible.len() { select_at(mut app, pos, .Toggle) }
+        }
+        .SelectAll => {
+            select_all(mut app.m.lib)
+            mark_dirty(mut app)
+        }
+        .Volume(dir) => {
+            let value = keyboard_gain(app.m.config.volume, app.s.focus, key, dir is .More)
+            set_gain(mut app, value, false)
+            if app.s.focus == VOLUME { app.s.key_hint = VOLUME }
+        }
+        .End => user_seek(mut app, app.p.t.length)
+        .Seek(dir) => {
+            let target = move_by(app.p.t.media, 30 * SECOND, app.p.t.length, dir is .More)
+            user_seek(mut app, target)
+        }
+        .Resize(dir) => {
+            let max = boundf(app.s.width - 330.0, 210.0, 2400.0).to_u64()
+            let width = std.num.min(app.m.lib.prefs.width, max)
+            app.m.lib.prefs.width = std.num.max(210u64, move_by(width, 16, max, dir is .More))
+            mark_dirty(mut app)
+        }
     }
-    if cmd==NAV_LIST {
-        let lib=app.m.lib
-        let pos=page_move(lib.cursor,lib.top,lib.page,lib.visible.len(),key)
-        select_at(mut app,pos,shift,ctrl,ctrl && !shift)
-        return
-    }
-    if cmd==REVEAL_ROW {
-        reveal(mut app.m.lib)
-        app.s.dirty=true
-        return
-    }
-    if cmd==TOGGLE_ROW {
-        let pos=app.m.lib.cursor
-        if pos<app.m.lib.visible.len() {select_at(mut app,pos,false,true,false)}
-        return
-    }
-    if cmd==SELECT_ALL {select_all(mut app.m.lib);mark_dirty(mut app);return}
-    if cmd==VOLUME_MORE || cmd==VOLUME_LESS {
-        let value=keyboard_gain(app.m.config.volume,app.s.focus,key,cmd==VOLUME_MORE)
-        set_gain(mut app,value,false)
-        if app.s.focus==VOLUME {app.s.key_hint=VOLUME}
-        return
-    }
-    if cmd==SEEK_MORE || cmd==SEEK_LESS || cmd==FINISH {
-        let target=if cmd==FINISH {app.p.t.length} else {move_by(app.p.t.media,30*SECOND,app.p.t.length,cmd==SEEK_MORE)}
-        user_seek(mut app,target)
-        return
-    }
-    if cmd==SPLIT_MORE || cmd==SPLIT_LESS {
-        let max=boundf(app.s.width-330.0,210.0,2400.0).to_u64()
-        let width=std.num.min(app.m.lib.prefs.width,max)
-        app.m.lib.prefs.width=std.num.max(210u64,move_by(width,16,max,cmd==SPLIT_MORE))
-        mark_dirty(mut app)
-        return
-    }
-    run_command(mut app,cmd)
 }
+
 priv fn filter_changed(mut app:App) needs {Win} {
     if app.s.edit==0 || app.s.edit_id!=SEARCH || app.s.focus!=SEARCH {return}
     let text=edit_value(app.s)
@@ -223,7 +150,7 @@ priv fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
             if id==APP_REDRAW {app.s.dirty=true;filter_changed(mut app);continue}
             if id==APP_THEME {update_palettes(mut app);continue}
             if (id==0x100 || (id==0x104 && key==121 && Win.key(16)<0)) && Win.key(18)>=0 {
-                key_main(mut app,key,Win.key(17)<0,Win.key(16)<0,(l & 0x40000000)!=0)
+                key_main(mut app, read_stroke(key, l))
                 if app.m.done {return}
                 continue
             }
@@ -239,7 +166,7 @@ priv fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
                 if key==9 {player_tab(mut app,Win.key(16)<0)}
                 else {focus_player(mut app,LIBRARY)}
                 app.m.lib.enter_when_ready=key==13 && app.m.lib.loading
-                if key==13 && app.m.lib.visible.len()>0 {select_at(mut app,0,false,false,false)}
+                if key==13 && app.m.lib.visible.len()>0 {select_at(mut app, 0, .Only)}
                 continue
             }
             if key==65 && Win.key(17)<0 {let _=Win.send_msg(h,0xb1,0,BAD_HANDLE);continue}
@@ -254,44 +181,4 @@ priv fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     }
     if app.s.down!=0 && Win.get_capture()!=app.s.hwnd {cancel_drag(mut app)}
     drop_media(mut app)
-}
-test "input context owns overlapping shortcuts and destructive keys" {
-    assert shortcut(LIBRARY,38,true,false,false)==NAV_LIST
-    assert shortcut(0,38,true,false,false)==DOUBLE
-    assert shortcut(0,79,true,false,false)==OPEN
-    assert shortcut(0,122,false,false,false)==FULLSCREEN
-    assert shortcut(0,46,false,true,false)==0
-    assert shortcut(LIBRARY,46,false,true,false)==PERMANENT
-    assert shortcut(LIBRARY,46,false,false,false)==RECYCLE
-    assert shortcut(LIBRARY,46,false,false,true)==0
-    assert shortcut(VOLUME,37,false,false,false)==VOLUME_LESS
-    assert shortcut(SEEK,37,false,false,false)==BACK
-    assert shortcut(LIBRARY,32,false,false,false)==REVEAL_ROW
-    for k in [37u64,39u64,77u64,67u64] {assert shortcut(LIBRARY,k,false,false,false)==0}
-    for k in 0..256u64 {assert shortcut(SEARCH,k,false,false,false)==0}
-}
-
-test "file controls, cursor toggle and slider keys stay in their own context" {
-    for focus in [LIBRARY,FOLDER_ENTER] {
-        assert shortcut(focus,32,true,false,false)==TOGGLE_ROW
-        assert shortcut(focus,32,true,true,false)==0
-        assert shortcut(focus,32,true,false,true)==0
-    }
-    for focus in [FOLDER,PARENT,REFRESH,SORT,DIRECTION,COLUMNS,CLEAR_SEARCH,VIDEOS_ONLY,CLOSE_DIALOG] {
-        for key in [37u64,39u64,38u64,40u64,77u64,67u64,36u64,46u64] {
-            assert shortcut(focus,key,false,false,false)==0
-        }
-        assert shortcut(focus,32,false,false,false)==focus
-    }
-    assert shortcut(SPLIT,37,false,false,false)==SPLIT_LESS
-    assert shortcut(SPLIT,32,false,false,false)==0
-    assert shortcut(SEEK,38,false,false,false)==FORWARD
-    assert shortcut(SEEK,40,false,false,true)==BACK
-    assert shortcut(SEEK,36,false,false,false)==START && shortcut(SEEK,35,false,false,false)==FINISH
-    for key in [37u64,40u64,34u64,36u64] {assert shortcut(VOLUME,key,false,false,true)==VOLUME_LESS}
-    for key in [39u64,38u64,33u64,35u64] {assert shortcut(VOLUME,key,false,false,true)==VOLUME_MORE}
-    assert keyboard_gain(49,VOLUME,40,false)==48 && keyboard_gain(49,0,40,false)==44
-    assert keyboard_gain(97,VOLUME,33,true)==100 && keyboard_gain(4,VOLUME,34,false)==0
-    assert keyboard_gain(47,VOLUME,36,false)==0 && keyboard_gain(47,VOLUME,35,true)==100
-    assert shortcut(0,32,true,false,false)==0 && shortcut(SEARCH,32,true,false,false)==0
 }

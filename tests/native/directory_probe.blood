@@ -15,7 +15,7 @@ priv fn probe_virtual_folder() -> bool needs {Win} {
     materialize_view(mut lib)
     if lib.visible.len()!=n || at(lib,0).video!="sm980000000" ||
         !(at(lib,0).title is .Columns(_)) || !(at(lib,12).title is .Unread) {return false}
-    select_row(mut lib,n-1,false,false,false)
+    select_row(mut lib, n-1, .Only)
     materialize_view(mut lib)
     let touched=0u64
     for row in lib.rows {if !(row.title is .Unread) {touched+=1}}

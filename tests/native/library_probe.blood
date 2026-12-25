@@ -97,7 +97,7 @@ priv fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std
 priv fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if !test_click(mut app,ROW_ID+1) {return false}
-    key_main(mut app,65,true,false,false)
+    key_main(mut app, KeyStroke { key: 65, ctrl: true })
     // Review only. These navigation keys must not arm, start or change
     // the batch, the underlying selection or the playing movie.
     if app.m.lib.count!=46 || !review_directory(mut app,0,46,1,false) {return false}
@@ -171,22 +171,22 @@ priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,s
     let muted=app.m.config.muted
     if !test_click(mut app,ROW_ID+pos) || !test_key(mut app,h,32) || !test_key(mut app,h,77) ||
        !test_key(mut app,h,39) || !app.p.t.paused || app.p.t.media!=5*SECOND || app.m.config.muted!=muted {return false}
-    key_main(mut app,40,true,false,false)
+    key_main(mut app, KeyStroke { key: 40, ctrl: true })
     if app.m.lib.cursor!=pos+1 || selected_pos(app.m.lib)!=pos {return false}
-    key_main(mut app,32,true,false,false)
-    key_main(mut app,32,true,false,true)
+    key_main(mut app, KeyStroke { key: 32, ctrl: true })
+    key_main(mut app, KeyStroke { key: 32, ctrl: true, repeat: true })
     if app.m.lib.count!=2 || !at(app.m.lib,pos).selected || !at(app.m.lib,pos+1).selected {return false}
-    key_main(mut app,32,true,false,false)
+    key_main(mut app, KeyStroke { key: 32, ctrl: true })
     if selected_pos(app.m.lib)!=pos || !app.p.t.paused || app.p.t.media!=5*SECOND {return false}
-    key_main(mut app,38,true,false,false)
+    key_main(mut app, KeyStroke { key: 38, ctrl: true })
     if app.m.lib.cursor!=pos {return false}
     log("probe=cursor-toggle-without-playback-ok")
-    key_main(mut app,40,false,true,false)
+    key_main(mut app, KeyStroke { key: 40, shift: true })
     if !advance_test(mut app,75) || app.m.lib.count!=2 {return false}
     if !test_click(mut app,DIRECTION) || app.m.lib.count!=2 || !app.m.lib.prefs.descending {return false}
     if !test_click(mut app,DIRECTION) || !test_click(mut app,REFRESH) || !settled(mut app) || app.m.lib.count!=0 {return false}
     log("probe=library-key-routing-and-double-click-ok")
-    key_main(mut app,70,true,false,false)
+    key_main(mut app, KeyStroke { key: 70, ctrl: true })
     if !advance_test(mut app,120) || Win.focus()!=app.s.edit || app.s.edit==0 {return false}
     let _=Win.title(app.s.edit,wide("とても長い"))
     if !advance_test(mut app,120) || app.m.lib.visible.len()!=2 || !test_key(mut app,app.s.edit,13) ||

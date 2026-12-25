@@ -288,22 +288,38 @@ priv fn read_saved_library(mut lib: Library, media: str) needs { Win } {
     read_folder(mut lib,folder,true)
 }
 
-priv fn select_row(mut lib: Library, pos: u64, shift: bool, ctrl: bool, cursor_only: bool) {
-    if pos>=lib.visible.len() { return }
-    lib.cursor=pos
-    if !shift { lib.anchor=pos }
-    let lo=std.num.min(pos,lib.anchor)
-    let hi=std.num.max(pos,lib.anchor)
-    if !cursor_only {
-        lib.count=0
-        for j in 0..lib.visible.len() {
-            let i=lib.visible[j]
-            let prior=lib.rows[i].selected
-            let selected = if shift { (lo<=j && j<=hi) || (ctrl && prior) }
-                else if ctrl { prior!=(j==pos) } else { j==pos }
-            lib.rows[i].selected=selected
-            if selected { lib.count+=1 }
+/// A Ctrl-click toggles a row. Ctrl+arrows move the anchor without
+/// changing the selection. Shift extends from that anchor in both paths.
+@derive(Copy, Eq)
+priv enum Selection { Only, Toggle, Range, AddRange, Cursor }
+
+priv fn extend_selection(add: bool) -> Selection {
+    if add { .AddRange } else { .Range }
+}
+
+priv fn select_row(mut lib: Library, pos: u64, mode: Selection) {
+    if pos >= lib.visible.len() { return }
+    lib.cursor = pos
+    if !(mode is .Range) && !(mode is .AddRange) { lib.anchor = pos }
+    if mode is .Cursor {
+        reveal(mut lib)
+        return
+    }
+    let lo = std.num.min(pos, lib.anchor)
+    let hi = std.num.max(pos, lib.anchor)
+    lib.count = 0
+    for j in 0..lib.visible.len() {
+        let i = lib.visible[j]
+        let prior = lib.rows[i].selected
+        let selected = match mode {
+            .Only => j == pos
+            .Toggle => prior != (j == pos)
+            .Range => lo <= j && j <= hi
+            .AddRange => prior || (lo <= j && j <= hi)
+            .Cursor => prior
         }
+        lib.rows[i].selected = selected
+        if selected { lib.count += 1 }
     }
     reveal(mut lib)
 }
@@ -377,14 +393,14 @@ test "selection follows entries across sort, shift shrinks, ctrl moves, filterin
     }
     rebuild_library(mut lib,"","")
     assert at(lib,0).dir && at(lib,1).name=="a"
-    select_row(mut lib,1,false,false,false)
-    select_row(mut lib,3,true,false,false)
+    select_row(mut lib, 1, .Only)
+    select_row(mut lib, 3, .Range)
     assert lib.count==3 && lib.top==2
-    select_row(mut lib,2,true,false,false)
+    select_row(mut lib, 2, .Range)
     assert lib.count==2
-    select_row(mut lib,3,false,true,true)
+    select_row(mut lib, 3, .Cursor)
     assert lib.count==2 && !at(lib,3).selected
-    select_row(mut lib,1,false,true,false)
+    select_row(mut lib, 1, .Toggle)
     assert lib.count==1 && at(lib,selected_pos(lib)).name=="b" && files_only(lib)
     sort_library(mut lib,0,true)
     assert at(lib,0).dir && at(lib,lib.cursor).name=="a" && at(lib,selected_pos(lib)).name=="b"
@@ -401,7 +417,7 @@ test "resizing and reversing keep visible selections in view and never pull back
     let lib=Library {page:10}
     for i in 100..140u64 {lib.rows.push(Entry {name:"$i",folded:"$i"})}
     rebuild_library(mut lib,"","")
-    select_row(mut lib,9,false,false,false)
+    select_row(mut lib, 9, .Only)
     resize_page(mut lib,5)
     assert lib.top==5 && lib.cursor==9
     sort_library(mut lib,0,true)
@@ -474,7 +490,7 @@ test "restore exact surviving rows, prefer the next tie and never select a repla
     restore_after_removal(mut lib)
     assert lib.count==1 && at(lib,lib.cursor).name=="4" && !at(lib,2).selected
 
-    select_row(mut lib,0,false,true,false)
+    select_row(mut lib, 0, .Toggle)
     lib.retained_dir=parent
     lib.retained_cursor=0
     lib.retained=remember_rows(lib)
@@ -490,4 +506,35 @@ test "restore exact surviving rows, prefer the next tie and never select a repla
     rebuild_library(mut lib,"","")
     restore_after_removal(mut lib)
     assert lib.count==0
+}
+
+test "cursor, range and toggle keep selection count and anchor consistent" (seed: u64, mut t: std.Tape) {
+    let n = t.uint_span(2, 8)
+    let lib = Library { page: 2 }
+    for i in 0..n {
+        lib.rows.push(Entry { name: "row$i", folded: "row$i", id: Identity { index: i+1 } })
+    }
+    rebuild_library(mut lib, "", "")
+    let first = seed % n
+    let anchor = t.pick(n)
+    let end = t.pick(n)
+    select_row(mut lib, first, .Only)
+    select_row(mut lib, anchor, .Cursor)
+    assert lib.cursor == anchor && lib.anchor == anchor
+    assert lib.count == 1 && at(lib, first).selected
+    select_row(mut lib, end, .AddRange)
+    let lo = std.num.min(anchor, end)
+    let hi = std.num.max(anchor, end)
+    let expected = hi - lo + 1
+    if first < lo || first > hi { expected += 1 }
+    assert lib.count == expected && lib.anchor == anchor
+    for pos in 0..n {
+        assert at(lib, pos).selected == (pos == first || (lo <= pos && pos <= hi))
+    }
+    select_row(mut lib, anchor, .Range)
+    assert lib.count == 1 && at(lib, anchor).selected
+    select_row(mut lib, anchor, .Toggle)
+    assert lib.count == 0 && lib.cursor == anchor
+    select_row(mut lib, n, .Only)
+    assert lib.count == 0 && lib.cursor == anchor
 }

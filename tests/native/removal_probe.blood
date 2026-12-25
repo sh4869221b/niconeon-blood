@@ -23,10 +23,10 @@ priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Uns
         if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!="b.txt" ||
             app.s.focus!=CANCEL || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 {return false}
     }
-    key_main(mut app,40,false,true,false)
+    key_main(mut app, KeyStroke { key: 40, shift: true })
     if !advance_test(mut app,65) || app.m.lib.count!=2 || !right_click_row(mut app,3) ||
         !app.m.popup.items[2].disabled || !app.m.popup.items[3].disabled || !test_key(mut app,h,27) {return false}
-    key_main(mut app,121,false,true,false)
+    key_main(mut app, KeyStroke { key: 121, shift: true })
     if !advance_test(mut app,75) || app.m.popup.kind!=LIBRARY || app.m.popup.row!=2 || !app.m.popup.detail.contains("2 件") ||
         !test_click(mut app,MENU_ID+2) || app.m.removal.items.len()!=2 || !test_key(mut app,h,27) {return false}
     if !right_click_row(mut app,1) {return false}
@@ -42,7 +42,7 @@ priv fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbac
     let pos=pos_of(app.m.lib,name)
     if pos>=app.m.lib.visible.len() || !test_click(mut app,ROW_ID+pos) {return false}
     if app.m.lib.count!=1 || app.s.focus!=LIBRARY {log("probe=selection-missing");return false}
-    key_main(mut app,46,false,method==PERMANENT,false)
+    key_main(mut app, KeyStroke { key: 46, shift: method==PERMANENT })
     if !advance_test(mut app,75) || app.s.focus!=CANCEL || app.m.modal!=method {return false}
     if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=name {return false}
     in_window(app.s,ACCEPT) && in_window(app.s,CANCEL)
@@ -69,8 +69,8 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
     if !probe_menu_targets(mut app) {log("probe=context-target-failed");return false}
     if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
-    key_main(mut app,46,false,true,false)
-    key_main(mut app,65,true,false,false)
+    key_main(mut app, KeyStroke { key: 46, shift: true })
+    key_main(mut app, KeyStroke { key: 65, ctrl: true })
     if app.m.lib.count!=4 || app.m.modal!=0 || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
     if !review_probe(mut app,"a.txt",RECYCLE) || !test_showpoint(mut app,"delete-review") {return false}
     if !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}

@@ -127,7 +127,7 @@ priv fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
             return
         }
         if command==PLAY_ROW && app.m.lib.count<=1 {
-            select_at(mut app,pos,false,false,false)
+            select_at(mut app, pos, .Only)
             play_entry(mut app,pos)
         } else if command==RECYCLE || command==PERMANENT {
             let batch=context_remove(app.m.lib,pos,command,app.m.active_id)

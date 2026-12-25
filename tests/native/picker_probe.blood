@@ -27,7 +27,7 @@ priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,st
         if kind==OPEN {
             user_seek(mut app,0)
             pause(mut app.p,false)
-            key_main(mut app,79,true,false,false)
+            key_main(mut app, KeyStroke { key: 79, ctrl: true })
         } else {run_command(mut app,kind)}
         let job=app.picker.job
         if job.thread==0 || app.picker.mode!=kind {log("probe=picker-missing-$kind");return false}

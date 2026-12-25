@@ -37,14 +37,14 @@ priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsaf
     let mid=local_point(app.s,cx(area)+10.0,cy(area)+8.0)
     if Win.post(h,0x200,0,from)==0 || Win.post(h,0x201,1,from)==0 || Win.post(h,0x200,1,mid)==0 {return false}
     if !advance_test(mut app,80) || app.m.dragging!=NG_DROP || !in_window(app.s,NG_DROP) {return false}
-    key_main(mut app,121,false,true,false)
+    key_main(mut app, KeyStroke { key: 121, shift: true })
     if app.m.popup.kind!=0 || app.m.dragging!=NG_DROP || Win.get_capture()!=h {return false}
     log("probe=drag-owns-context-shortcut-ok")
     let target=area_for(app.s,NG_DROP)
     let to=local_point(app.s,cx(target),cy(target))
     if Win.post(h,0x200,1,to)==0 || Win.post(h,0x202,0,to)==0 || !advance_test(mut app,80) {return false}
     if !app.p.t.paused || app.rules.entries.len()!=1 || app.m.undo=="" || app.m.rows.len()!=1 || app.m.heat.max!=1 {return false}
-    key_main(mut app,90,true,false,false)
+    key_main(mut app, KeyStroke { key: 90, ctrl: true })
     if !advance_test(mut app,85) || app.m.undo!="" || app.rules.entries.len()!=0 || app.m.rows.len()!=3 || app.m.heat.max!=2 {return false}
     log("probe=overlay-drag-block-undo-ok")
     true

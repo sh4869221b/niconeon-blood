@@ -261,14 +261,14 @@ test "a row context is independent of the selection until the user acts" {
     for name in ["a.mp4","b.mp4","c.mp4"] {m.lib.rows.push(Entry {name:name.clone()})}
     m.lib.rows.push(Entry {name:"sub",dir:true})
     rebuild_library(mut m.lib,"","")
-    select_row(mut m.lib,1,false,false,false)
+    select_row(mut m.lib, 1, .Only)
     let p=file_popup(m,2,0.0,0.0)
     assert p.detail.contains("b.mp4") && !p.items[0].disabled && !p.items[2].disabled
     let target=context_remove(m.lib,p.row,RECYCLE,Identity {})
     assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
     assert selected_pos(m.lib)==1 && m.lib.cursor==1
     assert !file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[2].disabled
-    select_row(mut m.lib,2,true,false,false)
+    select_row(mut m.lib, 2, .Range)
     let outside=file_popup(m,3,0.0,0.0)
     assert outside.items[0].disabled && outside.items[2].disabled && outside.items[3].disabled
     assert context_remove(m.lib,3,PERMANENT,Identity {}).items.len()==0
