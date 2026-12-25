@@ -170,6 +170,31 @@ fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     app.windows.len()==0 && app.m.config.offline && app.p.t.paused && app.p.t.media==5*SECOND
 }
 
+// Start at the bottom with the first controls completely clipped, then
+// move back to the last row. The native edit must be usable in one Tab
+// even after Home scrolls it out of view while another control has focus.
+fn probe_short_settings(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.windows[i].s.hwnd
+    let dpi=Win.dpi_for(h).to_i32()
+    if Win.place(h,0,36,36,502*dpi/96,446*dpi/96,0x04)==0 || !advance_test(mut app,110) {return false}
+    if !child_click(mut app,SETTINGS,TAB_ID) || !test_key(mut app,h,35) ||
+        app.windows[i].scroll_max<100 || in_window(app.windows[i].s,THEME_ID) {log("probe=scroll-end-failed");return false}
+    for j in 0..4u64 {if !test_key(mut app,h,9) {return false}}
+    if app.windows[i].s.focus!=THEME_ID || !in_window(app.windows[i].s,THEME_ID) ||
+        area_for(app.windows[i].s,THEME_ID).h<29.0 {log("probe=upward-tab-failed");return false}
+    for j in 0..9u64 {
+        if app.windows[i].s.focus==RESUME {break}
+        if !test_key(mut app,h,9) {return false}
+    }
+    if app.windows[i].s.focus!=RESUME || !test_key(mut app,h,36) || in_window(app.windows[i].s,EDIT_FIELD) ||
+        !test_key(mut app,h,9) {log("probe=home-above-edit-failed");return false}
+    let s=app.windows[i].s
+    if s.focus!=EDIT_FIELD || !in_window(s,EDIT_FIELD) || !s.edit_used || Win.visible(s.edit)==0 ||
+        area_for(s,EDIT_FIELD).h<35.0 || edit_value(s)!="${app.m.start_volume}" {log("probe=downward-tab-failed");return false}
+    if !test_key(mut app,s.edit,9) || app.windows[i].s.focus!=APPLY || !in_window(app.windows[i].s,APPLY) {return false}
+    log("probe=clipped-tab-and-native-edit-ok")
+    true
+}
 fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let time=app.p.t.media
     if !app.m.config.offline || !app.p.t.paused || app.web.phase!=0 {return false}
@@ -177,7 +202,7 @@ fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe}
         right(area_for(app.s,COMMENT_LIST))>area_for(app.s,LOGIN_PREFS).x || !test_click(mut app,LOGIN_PREFS) {return false}
     let index=child_index(app,SETTINGS)
     if index>=app.windows.len() || app.windows[index].tab!=3 || app.web.phase!=0 ||
-        in_window(app.windows[index].s,LOGIN) || !close_child(mut app,SETTINGS) {return false}
+        in_window(app.windows[index].s,LOGIN) || !probe_short_settings(mut app,index) || !close_child(mut app,SETTINGS) {return false}
     if !click_option(mut app,MENU,RATE_EDIT) {return false}
     let rates=child_index(app,SETTINGS)
     if rates>=app.windows.len() || app.windows[rates].tab!=1 || app.windows[rates].s.focus!=EDIT_FIELD ||

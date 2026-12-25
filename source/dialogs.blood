@@ -257,7 +257,7 @@ fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     for i in first..d.s.hits.len() {
         let r=d.s.hits[i].area
         let y=maxf(r.y,body.y)
-        let h=minf(bottom(r),bottom(body))-y
+        let h=maxf(0.0,minf(bottom(r),bottom(body))-y)
         d.s.hits[i].area=rect(r.x,y,r.w,h)
     }
     unclip(d.s.paint)

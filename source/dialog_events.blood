@@ -30,18 +30,26 @@ fn list_activate(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} 
         dialog_action(mut app,mut d,action)
     } else if d.kind==SETTINGS && d.tab==1 {dialog_action(mut app,mut d,RATE_PICK)}
 }
+fn reveal_control(d:Dialog,id:u64) -> u64 {
+    let offset=d.s.scroll
+    if d.scroll_max==0 || id==CLOSE_DIALOG || (id>=TAB_ID && id<TAB_ID+4) {return offset}
+    let top=if d.kind==SETTINGS {94.0f32} else {52.0f32}
+    for target in d.s.hits {
+        if target.id!=id {continue}
+        let r=target.bounds
+        if r.y<top+2.0 {return move_by(offset,(top+8.0-r.y).to_u64(),d.scroll_max,false)}
+        if bottom(r)>d.s.height-60.0 {
+            return move_by(offset,(bottom(r)-d.s.height+66.0).to_u64(),d.scroll_max,true)
+        }
+        break
+    }
+    offset
+}
 fn dialog_focus(mut d:Dialog,id:u64) needs {Win} {
     current_text(mut d)
     d.s.focus=id
     if id!=EDIT_FIELD && Win.focus()!=d.s.hwnd {let _=Win.set_focus(d.s.hwnd)}
-    if d.scroll_max!=0 && id!=CLOSE_DIALOG && (id<TAB_ID || id>=TAB_ID+4) {
-        let r=area_for(d.s,id)
-        let top=if d.kind==SETTINGS {94.0f32} else {52.0f32}
-        if r.y<top+2.0 {d.s.scroll=move_by(d.s.scroll,(top-r.y+8.0).to_u64(),d.scroll_max,false)}
-        else if bottom(r)>d.s.height-60.0 || r.y>=d.s.height-60.0 {
-            d.s.scroll=move_by(d.s.scroll,maxf(8.0,bottom(r)-d.s.height+68.0).to_u64(),d.scroll_max,true)
-        }
-    }
+    d.s.scroll=reveal_control(d,id)
     d.s.dirty=true
 }
 fn step_scroll(mut d:Dialog,up:bool,page:bool) needs {Win} {
@@ -177,4 +185,19 @@ fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Call
         return consumed
     }
     false
+}
+
+test "a clipped tab target scrolls fully into view without exposing hidden controls to the mouse" {
+    let d=Dialog {kind:SETTINGS,scroll_max:190}
+    d.s.height=398.0
+    hit(mut d.s,EDIT_FIELD,rect(20.0,470.0,142.0,36.0),"volume",true)
+    d.s.hits[0].area.h=0.0
+    assert locate(d.s,22.0,471.0)==0 && next_tab(d.s,false)==EDIT_FIELD
+    assert reveal_control(d,EDIT_FIELD)==174
+    d.s.scroll=174
+    hit(mut d.s,THEME_ID,rect(20.0,-37.0,124.0,33.0),"theme",true)
+    d.s.hits[1].area=rect(20.0,94.0,124.0,0.0)
+    assert locate(d.s,26.0,95.0)==0 && reveal_control(d,THEME_ID)==35
+    assert reveal_control(d,CLOSE_DIALOG)==174 && reveal_control(d,TAB_ID+1)==174
+    assert reveal_control(d,OFFLINE)==174
 }

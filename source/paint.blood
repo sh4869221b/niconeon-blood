@@ -20,7 +20,9 @@ fn rgba(rgb:u32,a:f32) -> [f32;4] {
 struct Paint { rt:u64=0, ink:u64=0, font:u64=0, dw:u64=0 }
 @derive(Copy)
 struct Glyph { layout:u64=0,w:f32=0.0,h:f32=0.0 }
-struct Hit { id:u64, area:Rect, hint:str="", tab:bool=true }
+// area excludes pixels outside the scrolling viewport. Keep the entire
+// control bounds so Tab can scroll to targets beyond either edge.
+struct Hit { id:u64, area:Rect, bounds:Rect, hint:str="", tab:bool=true }
 struct Screen {
     app_icons:[u64;2]=[0,0]
     icons_dpi:u32=0
@@ -200,7 +202,7 @@ fn finish_screen(mut s:Screen,g:Graphics) -> bool needs { Win,Com,std.Unsafe } {
 }
 
 fn hit(mut s:Screen,id:u64,r:Rect,hint:str,tab:bool) {
-    if r.w>0.0 && r.h>0.0 { s.hits.push(Hit { id,area:r,hint:hint.clone(),tab }) }
+    if r.w>0.0 && r.h>0.0 { s.hits.push(Hit { id,area:r,bounds:r,hint:hint.clone(),tab }) }
 }
 fn area_for(s:Screen,id:u64) -> Rect {
     for h in s.hits { if h.id==id { return h.area } }
