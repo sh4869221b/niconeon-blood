@@ -1,0 +1,103 @@
+namespace player
+
+// Diagnostics only, excluded from the shipped player. Use the packaged
+// sync clip or an opt-in local Front Left test recording. Render the
+// exact production hop sequence before XAudio2, without a sound device,
+// a microphone, loopback scheduling or the platform mixer.
+priv fn fixture_format(reader:u64,stride:u64) -> bool needs {Win,Com,std.Unsafe} {
+    let p:[u64;1]=[0]
+    if Com.out_index(slot(reader,6),reader,AUDIO,mut p)<0 {return false}
+    let t=p[0]
+    defer {release(t)}
+    let n:[u32;1]=[0]
+    if Win.wave(t,mut p,mut n,0)<0 || p[0]==0 {return false}
+    defer {Win.free_wave(p[0])}
+    n[0]>=16 && std.ffi.Ptr.from_raw<u32>(p[0]+4).read()==48000 &&
+        std.ffi.Ptr.from_raw<u16>(p[0]+2).read().to_u64()==stride/2 && std.ffi.Ptr.from_raw<u16>(p[0]+12).read().to_u64()==stride &&
+        std.ffi.Ptr.from_raw<u16>(p[0]+14).read()==16
+}
+priv struct FixturePCM {
+    data:Vec<u8>=[]
+    stops:Vec<u64>=[]
+}
+priv fn fixture_input(file:str,stride:u64,mut source:FixturePCM) -> bool needs {Win,Com,std.Unsafe} {
+    if !normal_dir(parent_dir(file),false) {return false}
+    if !((stride==2 && basename(file)=="sync.mp4") || (stride==4 && basename(file)=="front-left.mp4")) {return false}
+    let a=Audio {reader: reader_for(file, 0, .Audio) ?? 0,rate:48000,align:stride,fmt:shape(48000,stride,2)}
+    defer {close_audio(mut a)}
+    if a.reader==0 || !fixture_format(a.reader,stride) {return false}
+    for i in 0..4096u64 {
+        let v = read_sample(a.reader, .Audio) ?? return false
+        defer { release_sample(move v) }
+        if v.info.changed || !decode_pcm(mut a, v) || a.decoded > 24*48000 { return false }
+        source.stops.push(a.raw.len())
+        if v.info.end {
+            if a.decoded<48000*10 {return false}
+            source.data=move a.raw
+            a.raw=[]
+            return true
+        }
+    }
+    false
+}
+priv fn render_fixture(source:FixturePCM,stride:u64,speed:u64,mut pcm:Vec<u8>) -> bool {
+    // Feed every rate from one decode. Preserve packet boundaries and
+    // timestamp correction, including a separate empty EOS read.
+    let .Some(rate) = SpeedPercent.check(speed) else { return false }
+    let a=Audio {rate:48000,align:stride,fmt:shape(48000,stride,2),speed:rate}
+    let packet=0u64
+    while !source_done(a) {
+        let take=next_take(a)
+        if take==0 {
+            if packet>=source.stops.len() {return false}
+            let end=source.stops[packet]
+            a.raw.push_bytes(source.data[a.raw.len()..end])
+            a.decoded=end/stride
+            packet+=1
+            a.eof=packet==source.stops.len()
+            continue
+        }
+        render_pcm(mut a,take)
+        if stride==2 {pcm.push_bytes(a.stretch.out);continue}
+        let start=pcm.len()
+        let count=a.stretch.out.len()/4
+        pcm.resize_u8(start+count*2,0)
+        for j in 0..count {
+            let l=unpack_pcm(a.stretch.out,j*4,2)
+            let r=unpack_pcm(a.stretch.out,j*4+2,2)
+            pack_pcm(mut pcm,start+j*2,2,(l+r)/2)
+        }
+    }
+    if !source_done(a) || a.decoded<48000*10 || a.submitted*2!=pcm.len() ||
+        a.submitted!=(a.decoded*100+speed-1)/speed {return false}
+    true
+}
+priv fn pcm_fixture(q:Launch,source:FixturePCM,speed:u64) -> bool needs {Win} {
+    let pcm:Vec<u8>=[]
+    if !render_fixture(source,4,speed,mut pcm) {return false}
+    let wav=std.bytes.Bytes.with_capacity(44+pcm.len())
+    wav.push_str("RIFF")
+    wav.push_u32_le(36+pcm.len().to_u32())
+    wav.push_str("WAVEfmt ")
+    wav.push_u32_le(16)
+    wav.push_u16_le(1)
+    wav.push_u16_le(1)
+    wav.push_u32_le(48000)
+    wav.push_u32_le(96000)
+    wav.push_u16_le(2)
+    wav.push_u16_le(16)
+    wav.push_str("data")
+    wav.push_u32_le(pcm.len().to_u32())
+    wav.push_bytes(pcm)
+    if !atomic_write(join_path(q.profile,"speech-$speed.wav"),wav, .Create) {return false}
+    log("probe=pcm-$speed-${source.data.len()/4}-${pcm.len()/2}")
+    true
+}
+priv fn probe_pcm(q:Launch) -> bool needs {Win,Com,std.Unsafe} {
+    let source=FixturePCM {}
+    if !fixture_input(absolute(q.media),4,mut source) {return false}
+    for rate in [100u64,200u64,50u64,75u64,125u64,175u64] {
+        if !pcm_fixture(q,source,rate) {return false}
+    }
+    true
+}

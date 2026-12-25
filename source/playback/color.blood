@@ -1,0 +1,107 @@
+namespace player
+
+priv const MF_MT_YUV_MATRIX:Guid=Guid {a:0x4d252c753e23d450,b:0x2723d17016b90ea0}
+priv const MF_MT_VIDEO_NOMINAL_RANGE:Guid=Guid {a:0x4071b956c21b8ee5,b:0x11ab5cdf5e32af8d}
+
+@derive(Copy)
+priv struct VideoColor {matrix:u32=0,range:u32=0}
+
+priv fn color_attributes(t:u64) -> VideoColor needs {Com,std.Unsafe} {
+    let matrix:[u32;1]=[0]
+    let range:[u32;1]=[0]
+    let _=Com.get_u32(slot(t,7),t,MF_MT_YUV_MATRIX,mut matrix)
+    let _=Com.get_u32(slot(t,7),t,MF_MT_VIDEO_NOMINAL_RANGE,mut range)
+    VideoColor {matrix:matrix[0],range:range[0]}
+}
+priv fn fill_color(decoded:VideoColor,native:VideoColor) -> VideoColor {
+    VideoColor {matrix:if decoded.matrix==0 {native.matrix} else {decoded.matrix},
+                range:if decoded.range==0 {native.range} else {decoded.range}}
+}
+priv fn video_color(reader:u64,t:u64) -> VideoColor needs {Win,Com,std.Unsafe} {
+    let color=color_attributes(t)
+    let native:[u64;1]=[0]
+    if (color.matrix==0 || color.range==0) && Com.native_type(slot(reader,5),reader,VIDEO,0,mut native)>=0 && native[0]!=0 {
+        defer {release(native[0])}
+        return fill_color(color,color_attributes(native[0]))
+    }
+    color
+}
+
+// NV12 input, SDR RGB output. Use the MF values for BT.601 / BT.709
+// and nominal range. Other transfer matrices fall back to BT.709.
+// This is not a high dynamic range or wide-gamut color management path.
+@derive(Copy)
+priv struct Coefficients {
+    bias:i32=16,scale:i32=298,red_v:i32=459,green_u:i32=55,green_v:i32=136,blue_u:i32=541
+}
+// Keep raw MF values in VideoColor for field-by-field fallback and logs.
+// Narrow them once for both backends, including unsupported MF constants.
+@derive(Copy, Eq)
+priv enum SdrConversion { Limited601, Full601, Limited709, Full709 }
+
+priv fn conversion(color: VideoColor) -> SdrConversion {
+    if color.matrix == 2 {
+        if color.range == 1 { .Full601 } else { .Limited601 }
+    } else {
+        if color.range == 1 { .Full709 } else { .Limited709 }
+    }
+}
+
+priv fn coefficients(color: VideoColor) -> Coefficients {
+    match conversion(color) {
+        .Limited601 => Coefficients { red_v: 409, green_u: 100, green_v: 208, blue_u: 516 },
+        .Full601 => Coefficients { bias: 0, scale: 256, red_v: 359, green_u: 88, green_v: 183, blue_u: 454 },
+        .Limited709 => Coefficients {},
+        .Full709 => Coefficients { bias: 0, scale: 256, red_v: 403, green_u: 48, green_v: 120, blue_u: 475 }
+    }
+}
+
+priv fn bgra_word(c:Coefficients,y:i32,u:i32,v:i32) -> u32 {
+    let luma=(y-c.bias)*c.scale+128
+    let red=byte_channel(luma+c.red_v*(v-128))
+    let green=byte_channel(luma-c.green_u*(u-128)-c.green_v*(v-128))
+    let blue=byte_channel(luma+c.blue_u*(u-128))
+    0xff000000u32 | (red<<16) | (green<<8) | blue
+}
+// The D3D11 and MF range constants use opposite values. RGB_Range bit
+// 1 stays zero (full). Matrix is bit 2, nominal range occupies bits 4..5.
+priv fn d3d_color(color: VideoColor) -> u32 {
+    match conversion(color) {
+        .Limited601 => 16,
+        .Full601 => 32,
+        .Limited709 => 20,
+        .Full709 => 36
+    }
+}
+priv fn set_video_color(g:Graphics,color:VideoColor) needs {Com,std.Unsafe} {
+    Com.stream_color(slot(g.vc,28),g.vc,g.surface.processor,0,[d3d_color(color)])
+    Com.output_color(slot(g.vc,15),g.vc,g.surface.processor,[32])
+}
+test "the same MF range and matrix drive BGRA conversion and the video processor" {
+    for matrix in [1u32,2u32] {
+        let limited=VideoColor {matrix,range:2}
+        let full=VideoColor {matrix,range:1}
+        let a=coefficients(limited)
+        let b=coefficients(full)
+        assert bgra_word(a,16,128,128)==0xff000000 && bgra_word(a,235,128,128)==0xffffffff
+        assert bgra_word(b,16,128,128)==0xff101010 && bgra_word(b,235,128,128)==0xffebebeb
+        assert bgra_word(b,0,128,128)==0xff000000 && bgra_word(b,255,128,128)==0xffffffff
+        assert d3d_color(limited)==(if matrix==2 {16u32} else {20u32})
+        assert d3d_color(full)==(if matrix==2 {32u32} else {36u32})
+    }
+    let red=coefficients(VideoColor {matrix:2,range:2})
+    assert bgra_word(red,81,90,240)==0xffff0000
+    assert bgra_word(coefficients(VideoColor {}),81,90,240)!=0xffff0000
+    assert bgra_word(coefficients(VideoColor {matrix:1,range:1}),0,255,255)==0xffc800ec
+}
+test "decoded color values override the native stream field by field" {
+    let native=VideoColor {matrix:2,range:1}
+    let a=fill_color(VideoColor {matrix:1},native)
+    let b=fill_color(VideoColor {range:2},native)
+    assert a.matrix==1 && a.range==1 && b.matrix==2 && b.range==2
+    assert d3d_color(VideoColor {})==20
+    let unsupported = fill_color(VideoColor { matrix: 5, range: 4 }, native)
+    assert unsupported.matrix == 5 && unsupported.range == 4
+    assert conversion(unsupported) == .Limited709
+    assert d3d_color(unsupported) == 20
+}

@@ -1,0 +1,130 @@
+namespace player
+
+// The worker owns the Shell interfaces. Only the player thread closes an
+// active Media Foundation session. It does so after path validation, using
+// the still-open video handle to identify the exact child of a folder.
+@derive(std.Json)
+priv struct ReleaseGate {
+    abort:u64=0
+    request:u64=0
+    released:u64=0
+    path:str=""
+    id:Identity=Identity {}
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct RemovalOrder { item: RemovalTarget, gate: ReleaseGate }
+
+/// A gate either has only its abort event, or the complete release
+/// handshake for this exact video. Reject partial or aliased handles.
+priv fn valid_release_gate(gate: ReleaseGate, item: RemovalTarget) -> bool {
+    if gate.abort == 0 { return false }
+    if gate.request == 0 {
+        return gate.released == 0 && gate.path == "" && gate.id.index == 0
+    }
+    if gate.released == 0 || gate.abort == gate.request || gate.abort == gate.released ||
+        gate.released == gate.request || gate.id.index == 0 || !bin_path(gate.path) { return false }
+    if !affects_movie(item, gate.path, gate.id) { return false }
+    item.action is .RecycleFolder || gate.path == join_path(item.dir, item.name)
+}
+
+priv fn close_gate(mut gate:ReleaseGate) needs {Win} {
+    for h in [gate.abort,gate.request,gate.released] {if h!=0 {let _=Win.shut(h)}}
+    gate=ReleaseGate {}
+}
+priv fn playback_path(app:App) -> str needs {Win} {
+    let h=app.p.pin
+    if h==0 || h==BAD_HANDLE {return ""}
+    let info:[u32;13]=[0;13]
+    if Win.file_info(h,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=0 ||
+        !same_id(identity(info),app.m.active_id) {return ""}
+    canonical_name(h)
+}
+priv fn affects_movie(item:RemovalTarget,path:str,id:Identity) -> bool {
+    if item.action is .RecycleFolder {return within_folder(path,join_path(item.dir,item.name))}
+    same_id(item.id,id)
+}
+priv fn prepare_gate(app: App, item: RemovalTarget, mut gate: ReleaseGate) needs { Win } fails { RemovalFailure } {
+    errdefer { close_gate(mut gate) }
+    gate.abort=Win.create_event(0,1,0,0)
+    if gate.abort==0 {fail .Changed}
+    if app.m.media=="" {return}
+    if !(item.action is .RecycleFolder) && !same_id(app.m.active_id,item.id) {return}
+    let current=playback_path(app)
+    if current=="" {fail .Release}
+    if !affects_movie(item,current,app.m.active_id) {return}
+    if !bin_path(current) || (!(item.action is .RecycleFolder) && current!=join_path(item.dir,item.name)) {fail .Release}
+    gate.id=app.m.active_id
+    gate.path=current.clone()
+    gate.request=Win.create_event(0,1,0,0)
+    gate.released=Win.create_event(0,1,0,0)
+    if gate.request==0 || gate.released==0 {fail .Release}
+}
+priv fn service_release(mut app:App) needs {Win,Com,std.Unsafe} {
+    let gate=app.m.removal.gate
+    if gate.request==0 || Win.wait(gate.request,0)!=0 || Win.wait(gate.released,0)!=258 || cancelled(gate.abort) {return}
+    if app.m.removal.phase is .Stopping || app.m.pending!="" || !same_id(app.m.active_id,gate.id) || playback_path(app)!=gate.path {
+        let _=Win.signal(gate.abort)
+        return
+    }
+    close_media(mut app)
+    focus_player(mut app,CANCEL)
+    let _=Win.signal(gate.released)
+}
+priv fn exclusive_video(path: str, id: Identity, abort: u64) needs { Win } fails { RemovalFailure } {
+    let started=Win.ticks()
+    loop {
+        if cancelled(abort) {fail .Cancelled}
+        let h=Win.create_file(wide(path),0x80000000,0,0,3,0x00200000,0)
+        if h!=BAD_HANDLE {
+            let info:[u32;13]=[0;13]
+            let same=Win.file_info(h,mut info)!=0 && (info[0] & (DIRECTORY|REPARSE))==0 &&
+                info[10]==1 && same_id(identity(info),id) && canonical_name(h)==path
+            if Win.shut(h)==0 || !same {fail .Release}
+            return
+        }
+        if Win.last_error()!=32 || Win.ticks()-started>=2000 {fail .Release}
+        Win.sleep(50)
+    }
+}
+priv fn release_video(gate: ReleaseGate) needs { Win } fails { RemovalFailure } {
+    if cancelled(gate.abort) {fail .Cancelled}
+    if gate.request == 0 {
+        if gate.path != "" || gate.released != 0 { fail .Release }
+        return
+    }
+    if gate.released==0 || gate.abort==0 || gate.id.index==0 || gate.path=="" ||
+        Win.signal(gate.request)==0 {fail .Release}
+    let start=Win.ticks()
+    loop {
+        if cancelled(gate.abort) {fail .Cancelled}
+        let state=Win.wait(gate.released,25)
+        if state==0 {break}
+        if state!=258 || Win.ticks()-start>30000 {fail .Release}
+    }
+    exclusive_video(gate.path, gate.id, gate.abort)?
+}
+test "only an exact playing file or one of its real ancestor folders requests release" {
+    let id=Identity {volume:1,index:47,created:9}
+    let clip=r"C:\work\art\series\1.mp4"
+    let folder = RemovalTarget { dir: r"C:\work", name: "art", folder: Identity {}, id,
+        bytes: 0, modified: 0, action: .RecycleFolder }
+    assert affects_movie(folder,clip,id)
+    assert !affects_movie(folder,r"C:\work\art2\1.mp4",id)
+    assert !affects_movie(folder,r"D:\work\art\1.mp4",id)
+    let item = RemovalTarget { dir: r"C:\work\art\series", name: "1.mp4", folder: Identity {}, id,
+        bytes: 0, modified: 0, action: .RecycleFile }
+    assert affects_movie(item, clip, id)
+    assert !affects_movie(item, clip, Identity { index: 47, volume: 2 })
+    let gate = ReleaseGate { abort: 1, request: 2, released: 3, path: clip.clone(), id }
+    assert valid_release_gate(gate, item) && valid_release_gate(gate, folder)
+    gate.path = r"C:\work\art2\series\1.mp4"
+    assert !valid_release_gate(gate, item) && !valid_release_gate(gate, folder)
+    gate.path = clip.clone()
+    gate.released = 2
+    assert !valid_release_gate(gate, item)
+    gate.released = 0
+    assert !valid_release_gate(gate, folder)
+    assert valid_release_gate(ReleaseGate { abort: 1 }, item)
+    assert !valid_release_gate(ReleaseGate {}, item)
+}

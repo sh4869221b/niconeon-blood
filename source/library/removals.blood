@@ -1,0 +1,367 @@
+namespace player
+
+priv const RESULT_ITEM: u64 = 6000000
+
+@derive(Copy)
+priv enum RemovalPhase { Review, Working, Stopping, Finished }
+
+/// The only actions the UI and worker can exchange. Never convert a
+/// failed recycle request into a permanent one.
+@derive(Copy, Eq, std.Json)
+priv enum RemovalAction { RecycleFile, RecycleFolder, DeleteFile }
+
+@derive(Copy, Eq, std.Json)
+priv enum RemovalFailure {
+    Changed, UnsafeTree, BinUnavailable, VerifyBin, VerifyFile, Access, InUse
+    Release, Cancelled, Start, Unknown
+}
+
+@derive(Copy, Eq, std.Json)
+priv enum RemoveReply { Completed(RemovalAction), Failed(RemovalFailure) }
+
+priv fn removal_message(reply: RemoveReply) -> str {
+    match reply {
+        .Completed(.DeleteFile) => "完全に削除しました"
+        .Completed(.RecycleFile) | .Completed(.RecycleFolder) => "ごみ箱へ移動しました"
+        .Failed(.Changed) => "項目が変更されたか、安全に確認できません"
+        .Failed(.UnsafeTree) => "内部のリンクや確認できない項目があるため、フォルダーを残しました"
+        .Failed(.BinUnavailable) => "ごみ箱を使えません。完全削除は行いません"
+        .Failed(.VerifyBin) => "移動を確認できません。元の場所とごみ箱を確認してください"
+        .Failed(.VerifyFile) => "完全削除を確認できません"
+        .Failed(.Access) => "アクセスできません。権限を確認してください"
+        .Failed(.InUse) => "使用中のため処理できません"
+        .Failed(.Release) => "再生ファイルの解放を確認できません。項目を残しました"
+        .Failed(.Cancelled) => "キャンセル"
+        .Failed(.Start) => "処理を開始できませんでした"
+        .Failed(.Unknown) => "結果を確認できません。元の場所を確認してください"
+    }
+}
+
+/// Snapshot visible identity at review time. This wire format lives only
+/// between two threads of the same executable. The action has no default.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct RemovalTarget {
+    dir: str
+    folder: Identity
+    name: str
+    id: Identity
+    bytes: u64
+    modified: u64
+    action: RemovalAction
+}
+
+priv struct RemovalCase {
+    target: RemovalTarget
+    reply: Option<RemoveReply> = .None
+}
+
+@derive(Copy, Eq)
+priv enum RemovalMethod { Recycle, DeleteFiles }
+
+priv struct Removal {
+    method: Option<RemovalMethod> = .None
+    top: u64 = 0
+    phase: RemovalPhase = .Review
+    items: Vec<RemovalCase> = []
+    index: u64 = 0
+    success: u64 = 0
+    failed: u64 = 0
+    cancelled: u64 = 0
+    player: bool = false
+    folders: u64 = 0
+    anchor: u64 = 0
+    gate: ReleaseGate = ReleaseGate {}
+    job: Job = Job {}
+}
+
+// Only decode numeric button IDs at the UI edge. In particular,
+// neither an unrecognized command nor a folder can produce DeleteFile.
+priv fn removal_method(id: u64) -> Option<RemovalMethod> {
+    match id {
+        RECYCLE => .Some(.Recycle)
+        PERMANENT => .Some(.DeleteFiles)
+        _ => .None
+    }
+}
+
+priv fn removal_action(method: RemovalMethod, folder: bool) -> Option<RemovalAction> {
+    match method {
+        .Recycle => if folder { .Some(.RecycleFolder) } else { .Some(.RecycleFile) }
+        .DeleteFiles => if folder { .None } else { .Some(.DeleteFile) }
+    }
+}
+
+priv fn matches_command(action: RemovalAction, method: RemovalMethod) -> bool {
+    match action {
+        .RecycleFile | .RecycleFolder => method is .Recycle
+        .DeleteFile => method is .DeleteFiles
+    }
+}
+
+priv fn collect_target(mut batch: Removal, lib: Library, item: Entry, command: RemovalMethod, playing: Identity) -> bool {
+    let .Some(action) = removal_action(command, item.dir) else { return false }
+    let target = RemovalTarget {
+        dir: lib.prefs.folder.clone(), folder: lib.dir_id, name: item.name.clone()
+        id: item.id, bytes: item.bytes, modified: item.modified, action
+    }
+    if item.dir { batch.folders += 1 }
+    if same_id(playing, item.id) { batch.player = true }
+    batch.items.push(RemovalCase { target: move target })
+    true
+}
+
+priv fn selected_targets(lib: Library, anchor: u64, command: RemovalMethod, playing: Identity) -> Removal {
+    let batch = Removal { anchor }
+    for index in lib.visible {
+        let item = lib.rows[index]
+        if item.selected && !collect_target(mut batch, lib, item, command, playing) { return Removal {} }
+    }
+    if batch.items.len() != lib.count { return Removal {} }
+    move batch
+}
+
+/// #91. Both keyboard commands require a files-only selection.
+priv fn materialize_remove(lib: Library, method: RemovalMethod, playing: Identity) -> Removal {
+    if !files_only(lib) { return Removal {} }
+    selected_targets(lib, lib.cursor, method, playing)
+}
+
+/// #42. The context command can recycle a folder. A multi-selection
+/// is eligible only if it contains the row under the pointer.
+priv fn context_remove(lib: Library, pos: u64, method: RemovalMethod, playing: Identity) -> Removal {
+    if pos >= lib.visible.len() { return Removal {} }
+    if lib.count > 1 {
+        if !at(lib, pos).selected { return Removal {} }
+        return selected_targets(lib, pos, method, playing)
+    }
+    let batch = Removal { anchor: pos }
+    if !collect_target(mut batch, lib, at(lib, pos), method, playing) { return Removal {} }
+    move batch
+}
+
+priv fn dispatch_remove(order: RemovalOrder) needs { Win, Com, std.Unsafe } fails { RemovalFailure } {
+    let item = order.item
+    if item.name == "" || item.folder.index == 0 || !valid_release_gate(order.gate, item) { fail .Changed }
+    let entry = Entry {
+        name: item.name.clone(), id: item.id, dir: item.action is .RecycleFolder
+        modified: item.modified, bytes: item.bytes
+    }
+    confirmed_remove(item.dir, item.folder, entry, item.action, order.gate)?
+}
+
+@c_fn("bn_remove")
+pub fn remove_worker(p: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win, Com } {
+        let stop = std.ffi.Ptr.from_raw<u64>(p).read()
+        let order = std.json.decode_bytes<RemovalOrder>(input_copy(p)) ?? return 1u32
+        if Win.co(0, 2) < 0 { return 1u32 }
+        defer { Win.unco() }
+        if cancelled(stop) { return 1u32 }
+        let reply: RemoveReply = try {
+            dispatch_remove(order)?
+            .Completed(order.item.action)
+        } catch { issue => .Failed(issue) }
+        publish_result(p, std.json.encode(reply))
+        0u32
+    }}
+}
+
+/// Only a matching completion may count as success. A truncated reply,
+/// a stale method or an undecodable worker result fails closed.
+priv fn read_remove_reply(bytes: [u8], action: RemovalAction) -> RemoveReply {
+    let reply = std.json.decode_bytes<RemoveReply>(bytes) ?? return .Failed(.Unknown)
+    if reply is .Completed(done) && done != action { return .Failed(.Unknown) }
+    reply
+}
+
+priv fn record_remove(mut batch: Removal, reply: RemoveReply) {
+    let i = batch.index
+    if i >= batch.items.len() || !(batch.phase is .Working | .Stopping) { return }
+    match reply {
+        .Completed(_) => batch.success += 1
+        .Failed(.Cancelled) => {
+            batch.cancelled += 1
+            batch.phase = .Stopping
+        }
+        .Failed(_) => batch.failed += 1
+    }
+    batch.items[i].reply = .Some(reply)
+    batch.index += 1
+}
+
+priv fn begin_remove(mut app: App, method: RemovalMethod) needs { Win } {
+    let batch = materialize_remove(app.m.lib, method, app.m.active_id)
+    review_removal(mut app, method, move batch)
+}
+
+priv fn review_removal(mut app: App, method: RemovalMethod, move batch: Removal) needs { Win } {
+    if app.s.focus != LIBRARY || app.m.pending != "" || app.m.removal.method is .Some(_) { return }
+    if batch.items.len() == 0 || (batch.folders != 0 && method is .DeleteFiles) { return }
+    let current = if app.m.media != "" { playback_path(app) } else { "" }
+    for row in batch.items {
+        if !matches_command(row.target.action, method) { return }
+        if affects_movie(row.target, current, app.m.active_id) { batch.player = true }
+    }
+    batch.method = .Some(method)
+    app.m.removal = move batch
+    focus_player(mut app, CANCEL)
+}
+
+priv fn confirm_remove(mut app: App, id: u64) needs { Win } {
+    if app.m.removal.method is .None { return }
+    match app.m.removal.phase {
+        .Working | .Stopping => {
+            if id == CANCEL {
+                app.m.removal.phase = .Stopping
+                let abort = app.m.removal.gate.abort
+                if abort != 0 { let _ = Win.signal(abort) }
+                app.s.dirty = true
+            }
+            return
+        }
+        .Review => {
+            if id == ACCEPT && app.m.removal.items.len() > 0 {
+                app.m.removal.phase = .Working
+                app.m.removal.top = 0
+                focus_player(mut app, CANCEL)
+                return
+            }
+        }
+        .Finished => {}
+    }
+    if id == CANCEL {
+        app.m.removal = Removal {}
+        focus_player(mut app, LIBRARY)
+    }
+}
+
+priv fn finish_removal(mut app:App) needs {Win} {
+    let top=app.m.lib.top
+    let pos=app.m.removal.anchor
+    let dir=app.m.lib.prefs.folder.clone()
+    let parent=app.m.lib.dir_id
+    let filter=app.m.lib.filter.clone()
+    let previous=remember_rows(app.m.lib)
+    read_folder(mut app.m.lib,dir,false)
+    app.m.lib.filter=filter
+    app.m.lib.after_remove=true
+    app.m.lib.retained=move previous
+    app.m.lib.retained_dir=parent
+    app.m.lib.retained_top=top
+    app.m.lib.retained_cursor=pos
+    app.m.removal.phase = .Finished
+    app.m.removal.top=0
+    focus_player(mut app,CANCEL)
+    mark_dirty(mut app)
+}
+priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
+    let .Some(method) = app.m.removal.method else { return }
+    if !(app.m.removal.phase is .Working | .Stopping) { return }
+    let n = app.m.removal.items.len()
+    if app.m.removal.job.thread != 0 {
+        if !ready_job(app.m.removal.job) { service_release(mut app); return }
+        let result = collect(mut app.m.removal.job, .Receive)
+        close_gate(mut app.m.removal.gate)
+        let i = app.m.removal.index
+        if i < n {
+            let reply = read_remove_reply(result, app.m.removal.items[i].target.action)
+            record_remove(mut app.m.removal, reply)
+        }
+        app.s.dirty = true
+    }
+    if app.m.removal.phase is .Stopping {
+        while app.m.removal.index < n { record_remove(mut app.m.removal, .Failed(.Cancelled)) }
+    }
+    if app.m.removal.index >= n { finish_removal(mut app); return }
+    let index = app.m.removal.index
+    let item = app.m.removal.items[index].target.clone()
+    if !matches_command(item.action, method) { app.m.removal.phase = .Stopping; return }
+    let gate = ReleaseGate {}
+    let ready = try prepare_gate(app, item, mut gate)
+    if ready is .Err(issue) {
+        record_remove(mut app.m.removal, .Failed(issue))
+        app.s.dirty = true
+        return
+    }
+    // The order borrows the event handles. The UI keeps their sole
+    // owning set until submit fails or the worker is joined.
+    let order = RemovalOrder { item: move item, gate: gate.clone() }
+    app.m.removal.gate = move gate
+    app.m.removal.job = submit(Callbacks.removal_fn().raw(), std.json.encode(order))
+    if app.m.removal.job.thread == 0 {
+        close_gate(mut app.m.removal.gate)
+        record_remove(mut app.m.removal, .Failed(.Start))
+    }
+    app.m.removal.top = std.num.min(index, last_top(n, confirmation_rows(app.s.height)))
+    app.s.dirty = true
+}
+
+test "batch review cannot drift with selection or repeat a completed action" {
+    assert join_path(r"C:\","$$RECYCLE.BIN\\")==r"C:\$RECYCLE.BIN\"
+    let lib=Library {prefs:PanelPrefs {folder:r"D:\動画"}}
+    let id=Identity {index:123}
+    lib.rows.push(Entry {name:"a.mp4",id,selected:true})
+    lib.rows.push(Entry {name:"b.txt",id:Identity {index:456},selected:true})
+    lib.rows.push(Entry {name:"folder",dir:true})
+    rebuild_library(mut lib,"","")
+    let batch=materialize_remove(lib,.Recycle,id)
+    assert batch.items.len()==2 && batch.player
+    select_all(mut lib)
+    assert materialize_remove(lib,.DeleteFiles,id).items.len()==0
+    lib.rows.clear()
+    assert batch.items[0].target.name=="a.mp4" && batch.items[0].target.action is .RecycleFile
+    record_remove(mut batch, .Completed(.RecycleFile))
+    assert batch.index == 0
+    batch.phase = .Working
+    record_remove(mut batch, .Failed(.Changed))
+    record_remove(mut batch, .Failed(.Cancelled))
+    record_remove(mut batch, .Completed(.RecycleFile))
+    assert batch.failed==1 && batch.cancelled==1 && batch.success==0
+}
+
+test "typed removal messages reject missing, truncated or mismatched operations" {
+    for action in [RemovalAction.RecycleFile, .RecycleFolder, .DeleteFile] {
+        let item = RemovalTarget {
+            dir: r"D:\動画", folder: Identity {index: 6}, name: "使い捨て"
+            id: Identity {index: 7}, bytes: 23, modified: 44, action
+        }
+        let order = RemovalOrder {item, gate: ReleaseGate {abort: 1}}
+        let raw = std.json.encode(order)
+        let decoded = std.json.decode<RemovalOrder>(raw)?
+        assert decoded.item.action == action && decoded.item.id.index == 7
+        assert (try std.json.decode<RemovalOrder>(raw.replace("\"action\"", "\"other\""))) is .Err(_)
+        let success = std.json.encode(RemoveReply.Completed(action))
+        assert read_remove_reply(success, action) == RemoveReply.Completed(action)
+        assert read_remove_reply(success[0..success.len() - 1], action) is .Failed(.Unknown)
+        assert read_remove_reply(b"", action) is .Failed(.Unknown)
+        assert read_remove_reply(r#"{"reason":""}"#, action) is .Failed(.Unknown)
+        let cancelled = std.json.encode(RemoveReply.Failed(.Cancelled))
+        assert read_remove_reply(cancelled, action) is .Failed(.Cancelled)
+    }
+    let wrong = std.json.encode(RemoveReply.Completed(.DeleteFile))
+    assert read_remove_reply(wrong, .RecycleFile) is .Failed(.Unknown)
+    assert read_remove_reply(wrong, .RecycleFolder) is .Failed(.Unknown)
+}
+
+test "folder selections are recyclable only through the context command" (seed: u64, mut t: std.Tape) {
+    let lib = Library {prefs: PanelPrefs {folder: r"D:\確認"}}
+    let count = t.uint_span(2, 6)
+    let folders = 0u64
+    for i in 0..count {
+        let dir = i == 0 && seed % 2 == 1 || i > 0 && t.pick(3) == 0
+        if dir { folders += 1 }
+        lib.rows.push(Entry {name: "選択$i", dir, id: Identity {index: i+1}, selected: true})
+    }
+    rebuild_library(mut lib, "", "")
+    let playing = Identity {}
+    let selection = context_remove(lib, 0, .Recycle, playing)
+    assert selection.items.len() == count && selection.folders == folders
+    for candidate in selection.items { assert !(candidate.target.action is .DeleteFile) }
+    for bad in [0u64, ACCEPT, CANCEL, MENU, QUIT] { assert removal_method(bad) is .None }
+    let allowed = if folders == 0 { count } else { 0u64 }
+    assert materialize_remove(lib, .DeleteFiles, playing).items.len() == allowed
+    assert materialize_remove(lib, .Recycle, playing).items.len() == allowed
+    assert context_remove(lib, 0, .DeleteFiles, playing).items.len() == allowed
+    assert removal_action(.DeleteFiles, true) is .None
+}

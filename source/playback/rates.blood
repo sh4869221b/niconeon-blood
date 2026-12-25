@@ -1,0 +1,46 @@
+namespace player
+
+/// Persist and display hundredths. Check the refinement explicitly at
+/// the settings and text boundaries, before constructing playback state.
+priv type SpeedPercent = u64 where self >= 50 && self <= 200
+
+priv fn two(n: u64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+priv fn speed_text(pct: u64) -> str {
+    if pct % 100 == 0 { return "${pct/100}" }
+    if pct % 10 == 0 { return "${pct/100}.${pct%100/10}" }
+    "${pct/100}.${two(pct%100)}"
+}
+
+priv fn rate_percent(text: str) -> Option<SpeedPercent> {
+    let parts = text.trim().split(".")
+    if parts.len() > 2 || parts[0].len() > 1 { return .None }
+    let whole = if parts[0] == "" { 0u64 } else { std.text.parse_u64(parts[0]) ?? return .None }
+    let fraction = if parts.len() == 1 {
+        0u64
+    } else {
+        if parts[1].len() > 2 || !digits(parts[1]) { return .None }
+        let value = std.text.parse_u64(parts[1]) ?? return .None
+        if parts[1].len() == 1 { value * 10 } else { value }
+    }
+    SpeedPercent.check(whole * 100 + fraction)
+}
+
+priv fn nearest_normal(values: [u64]) -> u64 requires values.len() > 0 {
+    let best = values[0]
+    for v in values {
+        if distance(v, 100) < distance(best, 100) { best = v }
+    }
+    best
+}
+
+test "percent presets avoid float rounding and select slower ties" {
+    for n in 50..201u64 { assert rate_percent(speed_text(n)).get()? == n }
+    for raw in ["0.49", "1.", "1.000", "2.01", "", "0.5.1", "-1", "1.+1", "１.０"] {
+        assert rate_percent(raw) is .None
+    }
+    assert rate_percent(".5") is .Some(50)
+    assert nearest_normal([75u64, 125u64, 200u64]) == 75
+}

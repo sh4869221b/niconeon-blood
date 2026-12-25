@@ -1,0 +1,208 @@
+namespace player
+
+test "list file sizes use binary units and one decimal without multiplication overflow" {
+    assert size_label(0)=="0 B" && size_label(1023)=="1023 B"
+    assert size_label(1024)=="1.0 KB" && size_label(1536)=="1.5 KB"
+    assert size_label(1280)=="1.2 KB" && size_label(1792)=="1.8 KB"
+    assert size_label(1048576)=="1.0 MB" && size_label(1099511627776)=="1.0 TB"
+    assert size_label(18446744073709551615u64)=="16.0 EB"
+}
+
+test "selection follows entries across sort, shift shrinks, ctrl moves, filtering narrows" {
+    let lib=Library { page:2 }
+    for s in ["a","c","d","b"] {
+        lib.rows.push(Entry {name:s.clone(),folded:s.clone(),dir:s=="d",id:Identity {index:2}})
+    }
+    rebuild_library(mut lib,"","")
+    assert at(lib,0).dir && at(lib,1).name=="a"
+    select_row(mut lib, 1, .Only)
+    select_row(mut lib, 3, .Range)
+    assert lib.count==3 && lib.top==2
+    select_row(mut lib, 2, .Range)
+    assert lib.count==2
+    select_row(mut lib, 3, .Cursor)
+    assert lib.count==2 && !at(lib,3).selected
+    select_row(mut lib, 1, .Toggle)
+    assert lib.count==1 && at(lib,selected_pos(lib)).name=="b" && files_only(lib)
+    sort_library(mut lib, SortOrder { column: .Name, descending: true })
+    assert at(lib,0).dir && at(lib,lib.cursor).name=="a" && at(lib,selected_pos(lib)).name=="b"
+    select_all(mut lib)
+    assert !files_only(lib)
+    lib.filter="B"
+    rebuild_library(mut lib,"","")
+    assert lib.visible.len()==1 && at(lib,0).name=="b" && lib.count==1
+    assert page_move(1,0,5,12,34)==4 && page_move(4,0,5,12,34)==9
+    assert page_move(5,5,5,12,33)==0
+}
+
+test "resizing and reversing keep visible selections in view and never pull back a scrolled list" {
+    let lib=Library {page:10}
+    for i in 100..140u64 {lib.rows.push(Entry {name:"$i",folded:"$i"})}
+    rebuild_library(mut lib,"","")
+    select_row(mut lib, 9, .Only)
+    resize_page(mut lib,5)
+    assert lib.top==5 && lib.cursor==9
+    sort_library(mut lib, SortOrder { column: .Name, descending: true })
+    assert at(lib,lib.cursor).name=="109" && lib.cursor>=lib.top && lib.cursor<lib.top+lib.page
+    lib.top=2
+    resize_page(mut lib,4)
+    assert lib.top==2 && at(lib,lib.cursor).name=="109"
+    let anchor=at(lib,lib.top).name.clone()
+    sort_library(mut lib, SortOrder { column: .Name, descending: false })
+    assert at(lib,lib.top).name==anchor || lib.top==last_top(lib.visible.len(),lib.page)
+}
+
+test "movie filter intersects search and hidden sidecars never enter removal or saved selections" {
+    let lib=Library {page:2,loaded:true}
+    for name in ["映画.MP4","映画.comments.json","映画2.WeBm","ノート","映像用フォルダー"] {
+        lib.rows.push(Entry {name:name.clone(),folded:std.text.ascii_lower_str(name),dir:name=="映像用フォルダー"})
+    }
+    rebuild_library(mut lib,"","")
+    select_all(mut lib)
+    toggle_movies(mut lib)
+    assert lib.count==3 && lib.visible.len()==3 && at(lib,0).dir && !files_only(lib)
+    lib.filter="映画."
+    rebuild_library(mut lib,"","")
+    assert lib.count==1 && lib.visible.len()==1 && at(lib,0).name=="映画.MP4" && files_only(lib)
+    for row in mut lib.rows {
+        if row.name=="映画.comments.json" {
+            assert !row.selected
+            row.selected=true
+        }
+    }
+    for action in [RemovalMethod.Recycle, .DeleteFiles] {
+        let batch=materialize_remove(lib,action,Identity {})
+        assert batch.items.len()==1 && batch.items[0].target.name=="映画.MP4"
+    }
+    snapshot_library(mut lib)
+    assert lib.prefs.selected=="映画.MP4"
+    lib.count=2
+    assert !files_only(lib) && materialize_remove(lib,.Recycle,Identity {}).items.len()==0
+    rebuild_library(mut lib,"","")
+    toggle_movies(mut lib)
+    assert lib.visible.len()==2 && lib.count==1 && !lib.prefs.videos_only
+    lib.filter="なし"
+    toggle_movies(mut lib)
+    assert lib.visible.len()==0 && lib.count==0 && lib.top==0
+}
+test "movie filter defaults to all files and round trips in an independent panel document" {
+    let older=Document {raw:r#"{"version":1,"width":402}"#,writable:true}
+    let prefs=load_panel(mut older)
+    assert older.writable && prefs.width==402 && !prefs.videos_only
+    prefs.videos_only=true
+    let saved=Document {raw:std.json.encode(prefs),writable:true}
+    let again=load_panel(mut saved)
+    assert saved.writable && again.videos_only && again.width==402
+}
+
+test "restore exact surviving rows, prefer the next tie and never select a replacement" {
+    let parent=Identity {index:60}
+    let lib=Library {dir_id:parent}
+    for n in 1..6u64 {
+        lib.rows.push(Entry {name:"$n",dir:n==1,id:Identity {index:n},selected:n==3})
+    }
+    rebuild_library(mut lib,"3","2")
+    lib.retained_dir=parent
+    lib.retained_cursor=2
+    lib.retained=remember_rows(lib)
+    lib.rows[2].id=Identity {index:93}
+    lib.dir_id.created=444
+    lib.rows[2].selected=false
+    rebuild_library(mut lib,"","")
+    restore_after_removal(mut lib)
+    assert lib.count==1 && at(lib,lib.cursor).name=="4" && !at(lib,2).selected
+
+    select_row(mut lib, 0, .Toggle)
+    lib.retained_dir=parent
+    lib.retained_cursor=0
+    lib.retained=remember_rows(lib)
+    for row in mut lib.rows {row.selected=false}
+    lib.prefs.descending=true
+    rebuild_library(mut lib,"","")
+    restore_after_removal(mut lib)
+    assert lib.count==2 && at(lib,lib.cursor).name=="1" && at(lib,lib.cursor).dir
+    lib.retained_dir=parent
+    lib.retained=remember_rows(lib)
+    for row in mut lib.rows {row.selected=false}
+    lib.dir_id=Identity {index:61}
+    rebuild_library(mut lib,"","")
+    restore_after_removal(mut lib)
+    assert lib.count==0
+}
+
+test "cursor, range and toggle keep selection count and anchor consistent" (seed: u64, mut t: std.Tape) {
+    let n = t.uint_span(2, 8)
+    let lib = Library { page: 2 }
+    for i in 0..n {
+        lib.rows.push(Entry { name: "row$i", folded: "row$i", id: Identity { index: i+1 } })
+    }
+    rebuild_library(mut lib, "", "")
+    let first = seed % n
+    let anchor = t.pick(n)
+    let end = t.pick(n)
+    select_row(mut lib, first, .Only)
+    select_row(mut lib, anchor, .Cursor)
+    assert lib.cursor == anchor && lib.anchor == anchor
+    assert lib.count == 1 && at(lib, first).selected
+    select_row(mut lib, end, .AddRange)
+    let lo = std.num.min(anchor, end)
+    let hi = std.num.max(anchor, end)
+    let expected = hi - lo + 1
+    if first < lo || first > hi { expected += 1 }
+    assert lib.count == expected && lib.anchor == anchor
+    for pos in 0..n {
+        assert at(lib, pos).selected == (pos == first || (lo <= pos && pos <= hi))
+    }
+    select_row(mut lib, anchor, .Range)
+    assert lib.count == 1 && at(lib, anchor).selected
+    select_row(mut lib, anchor, .Toggle)
+    assert lib.count == 0 && lib.cursor == anchor
+    select_row(mut lib, n, .Only)
+    assert lib.count == 0 && lib.cursor == anchor
+}
+
+test "a late directory result keeps folders first and uses the current sort choice" {
+    let lib = Library {}
+    let first = sort_order(lib.prefs)
+    let data = DirectoryData { rows: [
+        Entry { name: "d", folded: "d", dir: true }
+        Entry { name: "a", folded: "a", bytes: 1, modified: 3 }
+        Entry { name: "B", folded: "b", bytes: 2, modified: 2 }
+        Entry { name: "b", folded: "b", bytes: 2, modified: 1 }
+    ] }
+    let current = SortOrder { column: .Size, descending: true }
+    sort_library(mut lib, current)
+    publish_directory(mut lib, mut data, first)
+    assert lib.ordered == .Some(SortedRows { order: current, count: 4 })
+    assert at(lib, 0).dir
+    assert at(lib, 1).name == "b"
+    assert at(lib, 2).name == "B"
+    assert at(lib, 3).name == "a"
+    sort_library(mut lib, SortOrder { column: .Modified, descending: false })
+    assert at(lib, 0).dir && at(lib, 1).modified == 1 && at(lib, 3).modified == 3
+    read_folder(mut lib, "new", false)
+    assert lib.ordered is .None
+}
+
+test "folder sort choices round trip through all six v1 combinations" {
+    for code in 0..3u64 {
+        for descending in [false, true] {
+            let prefs = std.json.decode<PanelPrefs>(r#"{"version":1,"sort":0}"#)?
+            prefs.sort = code
+            prefs.descending = descending
+            assert panel_valid(prefs)
+            let order = sort_order(prefs)
+            assert column_number(order.column) == code
+            assert order.descending == descending
+            let q = DirectoryRequest { path: "x", order }
+            assert std.json.decode<DirectoryRequest>(std.json.encode(q))?.order == order
+            let lib = Library {}
+            sort_library(mut lib, order)
+            let raw = std.json.encode(lib.prefs)
+            assert raw.contains("\"sort\":$code")
+            assert std.json.decode<PanelPrefs>(raw)?.descending == descending
+        }
+    }
+    assert !panel_valid(PanelPrefs { sort: 3 })
+    assert (try std.json.decode<DirectoryRequest>(r#"{"path":"x","sort":55}"#)) is .Err(_)
+}

@@ -1,0 +1,185 @@
+namespace player
+
+priv type PcmBytes = u64 where self >= 1 && self <= 4
+
+/// Integer PCM, interleaved little endian. All lengths and positions in
+/// the WSOLA code count frames (one sample per channel), not scalar samples.
+@derive(Copy)
+priv struct PcmShape {
+    stride: u64 = 0
+    bytes: PcmBytes = 1
+    hop: u64 = 0
+    radius: u64 = 0
+    step: u64 = 0
+}
+
+priv fn shape(rate: u64, stride: u64, bytes: PcmBytes) -> PcmShape {
+    // 20 ms output hop, 40 ms nominal input hop, 12 ms overlap.
+    let step = rate/12000
+    PcmShape { stride, bytes, hop: rate/50, radius: rate*8/1000, step: if step > 0 { step } else { 1u64 } }
+}
+
+priv struct Stretch {
+    tail: Vec<u8> = []
+    out: Vec<u8> = []
+    reference: Vec<f64> = []
+    candidates: Vec<f64> = []
+}
+
+priv fn clear_stretch(mut w: Stretch) {
+    w.tail.clear()
+    w.out.clear()
+    w.reference.clear()
+    w.candidates.clear()
+}
+
+// PCM8 has an unsigned midpoint. Wider containers are signed, including
+// three-byte samples that must not read the first byte of the next channel.
+priv fn unpack_pcm(src: [u8], i: u64, width: PcmBytes) -> i64 {
+    match width {
+        1 => src[i].to_i64() - 128,
+        2 => std.bytes.load_i16_le(src, i).to_i64(),
+        3 => std.bytes.load_i24_le(src, i).to_i64(),
+        _ => std.bytes.load_i32_le(src, i).to_i64()
+    }
+}
+
+priv fn pack_pcm(mut dst: [u8], i: u64, width: PcmBytes, sample: i64) {
+    if width == 1 { dst[i] = (sample + 128).to_u8(); return }
+    for n in 0..width {
+        dst[i+n] = ((sample >> (8*n).to_i64()) & 255).to_u8()
+    }
+}
+
+/// Pick the loudest channel in the old overlap. This avoids cancellation
+/// on anti-phase stereo, and silence in e.g. the left channel of a pan.
+priv fn reference_channel(tail: [u8], fmt: PcmShape, overlap: u64) -> u64 {
+    if fmt.stride == fmt.bytes { return 0 }
+    let best: f64 = -1.0
+    let channel: u64 = 0
+    for ch in 0..(fmt.stride/fmt.bytes) {
+        let power: f64 = 0.0
+        let j: u64 = 0
+        while j < overlap {
+            let v = unpack_pcm(tail,j*fmt.stride+ch*fmt.bytes,fmt.bytes).to_f64()
+            power += v*v
+            j += fmt.step
+        }
+        if power > best { best = power; channel = ch }
+    }
+    channel*fmt.bytes
+}
+
+priv fn distance(a: u64, b: u64) -> u64 { if a > b { a-b } else { b-a } }
+
+/// Energy-normalized correlation. Prefer the nominal position for silence
+/// and near-ties. The offset is never accumulated into the next hop.
+priv fn match_score(old: [f64], input: [f64], at: u64, center: u64, radius: u64, step: u64) -> f64 {
+    let dot: f64 = 0.0
+    let norm: f64 = 1.0
+    let i: u64 = 0
+    while i < old.len() {
+        let a = old[i]
+        let b = input[at+i]
+        dot += a*b
+        norm += a*a + b*b
+        i += step
+    }
+    let d = distance(at,center).to_f64()/radius.to_f64()
+    2.0*dot/norm - 0.035*d*d
+}
+
+priv fn best_offset(old: [f64], input: [f64], center: u64, radius: u64, step: u64) -> u64 {
+    let last = input.len()-old.len()
+    let best = center
+    let score = match_score(old,input,best,center,radius,step)
+    let at: u64 = 0
+    while at <= last {
+        let v = match_score(old,input,at,center,radius,step)
+        if v > score { score = v; best = at }
+        at += step
+    }
+    if step > 1 {
+        let lo = if best >= step { best-step } else { 0u64 }
+        let hi = if best+step <= last { best+step } else { last }
+        score = match_score(old,input,best,center,radius,1)
+        for j in lo..(hi+1) {
+            let v = match_score(old,input,j,center,radius,1)
+            if v > score { score = v; best = j }
+        }
+    }
+    best
+}
+
+priv fn find_join(pcm: [u8], center: u64, frames: u64, fmt: PcmShape, mut w: Stretch) -> u64 {
+    let overlap = fmt.hop-fmt.radius
+    let left = if center >= fmt.radius { center-fmt.radius } else { 0u64 }
+    let right = if center+fmt.radius+frames <= pcm.len()/fmt.stride { center+fmt.radius } else { pcm.len()/fmt.stride-frames }
+    let span = if frames < overlap { frames } else { overlap }
+    if span < 4 || w.tail.len() < span*fmt.stride { return center }
+    let offset = reference_channel(w.tail,fmt,span)
+    w.reference.clear()
+    w.candidates.clear()
+    for i in 0..span {
+        w.reference.push(unpack_pcm(w.tail,i*fmt.stride+offset,fmt.bytes).to_f64())
+    }
+    for i in left..(right+span) {
+        w.candidates.push(unpack_pcm(pcm,i*fmt.stride+offset,fmt.bytes).to_f64())
+    }
+    left + best_offset(w.reference,w.candidates,center-left,fmt.radius,fmt.step)
+}
+
+/// Complementary smoothstep windows. Blend in signed 64-bit arithmetic
+/// with Q15 weights, including signed 24/32-bit MF output.
+priv fn crossfade(mut out: [u8], tail: [u8], fmt: PcmShape, frames: u64) {
+    let span = if frames < tail.len()/fmt.stride { frames } else { tail.len()/fmt.stride }
+    for i in 0..span {
+        let t = ((i+1)*32768/(span+1)).to_i64()
+        let weight = (t*t*(98304-2*t)) >> 30
+        for ch in 0..(fmt.stride/fmt.bytes) {
+            let at = i*fmt.stride+ch*fmt.bytes
+            let old = unpack_pcm(tail,at,fmt.bytes)
+            let fresh = unpack_pcm(out,at,fmt.bytes)
+            let mixed = (old*(32768-weight)+fresh*weight+16384) >> 15
+            pack_pcm(mut out,at,fmt.bytes,mixed)
+        }
+    }
+}
+
+/// One fixed-ratio step. A short terminal input, even a single frame,
+/// produces ceil(remaining/2) frames. History is local to a voice epoch.
+priv fn synthesize_hop(pcm: [u8], center: u64, take: u64, fmt: PcmShape, mut w: Stretch) {
+    let frames = (take+1)/2
+    let at = find_join(pcm,center,frames,fmt,mut w)
+    let begin = at*fmt.stride
+    let end = begin+frames*fmt.stride
+    w.out.clear()
+    w.out.push_bytes(pcm[begin..end])
+    if w.tail.len() > 0 { crossfade(mut w.out,w.tail,fmt,frames) }
+    w.tail.clear()
+    let next = end+(fmt.hop-fmt.radius)*fmt.stride
+    if take == fmt.hop*2 && next <= pcm.len() {
+        w.tail.push_bytes(pcm[end..next])
+    }
+}
+
+/// Keep rate error below one input sample across successive hops. Even
+/// when fewer than 20 ms remain at the end, produce the exact output
+/// length. At slow rates the last window may reuse the end of the input.
+priv fn variable_hop(pcm: [u8], center: u64, frames: u64, fmt: PcmShape, mut w: Stretch) {
+    let count = pcm.len()/fmt.stride
+    let length = std.num.min(count,frames)
+    let nominal = std.num.min(center,count-length)
+    let at = find_join(pcm,nominal,length,fmt,mut w)
+    let end = (at+length)*fmt.stride
+    w.out.clear()
+    w.out.push_bytes(pcm[at*fmt.stride..end])
+    while w.out.len() < frames*fmt.stride {
+        let bytes = std.num.min(length*fmt.stride,frames*fmt.stride-w.out.len())
+        w.out.push_bytes(pcm[end-bytes..end])
+    }
+    if w.tail.len() > 0 { crossfade(mut w.out,w.tail,fmt,frames) }
+    w.tail.clear()
+    let next = end+(fmt.hop-fmt.radius)*fmt.stride
+    if next <= pcm.len() { w.tail.push_bytes(pcm[end..next]) }
+}

@@ -1,0 +1,130 @@
+namespace player
+
+priv const IID_SHELL_ITEM: Guid = Guid { a:0x42eee71843826d1e,b:0xfe7bc361e2a155bc }
+priv const BHID_TRANSFER: Guid = Guid { a:0x4932f753d5e346a1,b:0x98240e80744503b4 }
+priv const IID_TRANSFER_SOURCE: Guid = Guid { a:0x45c6bde900adb003,b:0x08e153939fd0298e }
+priv const CLSID_FILE_OPEN: Guid = Guid { a:0x4ddee88adc1c5a9c,b:0xf7ae202af860a1a5 }
+priv const IID_FILE_OPEN: Guid = Guid { a:0x4768d4add57c7288,b:0x60d93295969d02be }
+
+priv fn shell_path(item: u64) -> str needs { Win,Com,std.Unsafe } {
+    let addr: [u64;1]=[0]
+    if Com.out_index(slot(item,5),item,0x80058000,mut addr)!=0 || addr[0]==0 { return "" }
+    defer { Win.free_wave(addr[0]) }
+    from_wide(addr[0])
+}
+
+priv fn ntfs_drive(path: str) -> bool needs { Win } {
+    if !local_absolute(path) { return false }
+    let root=wide(path[0..3])
+    let fs: [u16;64]=[0;64]
+    Win.drive(root)==3 && Win.volume_info(root,0,0,0,0,0,mut fs,64)!=0 && utf16z(fs)=="NTFS"
+}
+priv fn canonical_name(h: u64) -> str needs { Win } {
+    let buf=Vec.filled<u16>(32768,0)
+    let n=Win.final_path(h,mut buf,32768,0).to_u64()
+    if n<7 || n>=32768 { return "" }
+    let value=utf16z(buf)
+    if !value.starts_with("\\\\?\\") { return "" }
+    value[4..value.len()].clone()
+}
+priv fn matches_entry(h: u64,path: str,e: Entry) -> bool needs { Win } {
+    let info: [u32;13]=[0;13]
+    if Win.file_info(h,mut info)==0 || (info[0] & REPARSE)!=0 ||
+        ((info[0] & DIRECTORY)!=0)!=e.dir {return false}
+    if e.dir {
+        if !shell_directory(h) {return false}
+    } else if info[10]!=1 || pair(info[9],info[8])!=e.bytes {return false}
+    same_id(e.id,identity(info)) && pair(info[5],info[6])==e.modified && canonical_name(h)==path
+}
+priv fn open_item(path: str) -> u64 needs { Win } {
+    let p: [u64;1]=[0]
+    if Win.shell_item(wide(path),0,IID_SHELL_ITEM,mut p)!=0 { return 0 }
+    p[0]
+}
+
+
+/// RecycleItem is the sole Shell operation. A continuation, unavailable
+/// recycle bin, or failure returns an error without requesting deletion.
+priv fn recycle_entry(path: str, e: Entry, gate: ReleaseGate) needs { Win, Com, std.Unsafe } fails { RemovalFailure } {
+    if !bin_available(path) {fail .BinUnavailable}
+    let h=Win.create_file(wide(path),0x80,7,0,3,REMOVE_FLAGS,0)
+    if h==BAD_HANDLE {fail file_error(Win.last_error())}
+    defer { let _=Win.shut(h) }
+    if !matches_entry(h,path,e) { fail .Changed }
+    if e.dir {
+        inspect_tree(path, e.id, gate.abort)?
+    }
+    let bin=open_item("::{645FF040-5081-101B-9F08-00AA002F954E}")
+    if bin==0 { fail .BinUnavailable }
+    defer { release(bin) }
+    let item=open_item(path)
+    if item==0 { fail .Changed }
+    defer { release(item) }
+    let p: [u64;1]=[0]
+    if shell_path(item)!=path || Com.out(slot(item,4),item,mut p)!=0 || p[0]==0 { fail .Changed }
+    let folder=p[0]
+    defer { release(folder) }
+    if shell_path(folder)!=parent_dir(path) || Com.bind(slot(folder,3),folder,0,BHID_TRANSFER,IID_TRANSFER_SOURCE,mut p)!=0 || p[0]==0 { fail .BinUnavailable }
+    let transfer=p[0]
+    defer { release(transfer) }
+    if !matches_entry(h,path,e) {fail .Changed}
+    release_video(gate)?
+    // Re-examine children after decoder shutdown. A newly added junction
+    // must prevent the transfer even if the root timestamp was preserved.
+    if e.dir && gate.request!=0 {
+        inspect_tree(path, e.id, gate.abort)?
+    }
+    let check=Win.create_file(wide(path),0x10080,3,0,3,REMOVE_FLAGS,0)
+    if check==BAD_HANDLE {fail file_error(Win.last_error())}
+    let same=matches_entry(check,path,e) && matches_entry(h,path,e)
+    if Win.shut(check)==0 || !same { fail .Changed }
+    if cancelled(gate.abort) {fail .Cancelled}
+    p[0]=0
+    let hr=Com.recycle(slot(transfer,8),transfer,item,bin,0,mut p)
+    let moved=p[0]
+    defer { release(moved) }
+    if hr!=0 && hr!=0x00270008 {fail recycle_error(hr)}
+    if moved==0 { fail .VerifyBin }
+    let dst=shell_path(moved)
+    let expected=join_path(path[0..3],"$$RECYCLE.BIN\\")
+    if !std.text.ascii_lower_str(dst).starts_with(std.text.ascii_lower_str(expected)) ||
+       !same_id(get_id(dst,e.dir),e.id) || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { fail .VerifyBin }
+}
+/// Only reachable from the distinct, confirmed Shift+Delete action.
+priv fn permanent_file(path: str, e: Entry, gate: ReleaseGate) needs { Win } fails { RemovalFailure } {
+    if e.dir {fail .Changed}
+    if gate.request!=0 {
+        let before=Win.create_file(wide(path),0x80,7,0,3,0x00200000,0)
+        if before==BAD_HANDLE {fail file_error(Win.last_error())}
+        let valid=matches_entry(before,path,e)
+        if Win.shut(before)==0 || !valid {fail .Changed}
+        release_video(gate)?
+    }
+    let h=Win.create_file(wide(path),0x10080,0,0,3,0x00200000,0)
+    if h==BAD_HANDLE {fail file_error(Win.last_error())}
+    if !matches_entry(h,path,e) { let _=Win.shut(h); fail .Changed }
+    if cancelled(gate.abort) {let _=Win.shut(h);fail .Cancelled}
+    let done=Win.file_disposition(h,4,[1],1)!=0
+    let closed=Win.shut(h)!=0
+    if !done || !closed || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { fail .VerifyFile }
+}
+
+priv fn confirmed_remove(dir: str, parent: Identity, e: Entry, action: RemovalAction, gate: ReleaseGate)
+    needs { Win, Com, std.Unsafe } fails { RemovalFailure }
+{
+    if e.dir != (action is .RecycleFolder) || parent.index==0 || e.id.index==0 || !ntfs_drive(dir) || !normal_dir(dir,false) || !list_name(e.name) {fail .Changed}
+    let path=join_path(dir,e.name)
+    if !bin_path(path) {fail .Changed}
+    // Prevent renaming any ancestor while validating and acting on the item.
+    let pins: Vec<u64>=[]
+    defer { release_pins(pins) }
+    if !pin_directory(mut pins,dir,parent) {fail .Changed}
+    if cancelled(gate.abort) {fail .Cancelled}
+    match action {
+        .DeleteFile => permanent_file(path, e, gate)?
+        .RecycleFile | .RecycleFolder => {
+            if !shell_parents(pins, dir) { fail .Changed }
+            recycle_entry(path, e, gate)?
+        }
+    }
+}

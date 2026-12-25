@@ -1,0 +1,260 @@
+namespace player
+
+/// Feed the production callback a real HDROP allocated in this process.
+/// The receiver owns it from WM_DROPFILES through DragFinish.
+priv fn probe_drop(h:u64,path:str,multiple:bool) -> bool needs {Win,std.Unsafe} {
+    let name=wide(path)
+    let bytes=name.len()*2
+    let drop=Win.global_alloc(0x42,22+bytes*2)
+    if drop==0 {return false}
+    let p=Win.global_lock(drop)
+    if p==0 {let _=Win.global_free(drop);return false}
+    let info=std.ffi.MutPtr.from_raw<u32>(p)
+    info.write(20)
+    info.write_at(4,1)
+    Win.copy_wide(p+20,name,bytes)
+    if multiple {Win.copy_wide(p+20+bytes,name,bytes)}
+    let _=Win.global_unlock(drop)
+    let _=Win.send_msg(h,0x233,drop,0)
+    (Win.user_get(h,-21)==0)==multiple
+}
+priv fn advance_test(mut app:App,minimum:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let now=Win.ticks()
+    loop {
+        if (player_step(mut app, now) ?? return false) is .Exit { return false }
+        if Win.ticks()-now>=minimum {return true}
+    }
+    false
+}
+priv fn test_showpoint(mut app:App,name:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    log("probe=$name")
+    let hold=std.text.parse_u64(env("PROBE_HOLD_MS")) ?? 0u64
+    if hold==0 {return true}
+    advance_test(mut app,std.num.min(hold,10000u64))
+}
+priv fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    settled_with_retiring(mut app,true)
+}
+priv fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let now=Win.ticks()
+    while Win.ticks()-now<20000 {
+        if (player_step(mut app, now) ?? return false) is .Exit { return false }
+        if !app.m.lib.loading && app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending &&
+           (!wait_old || app.retiring.task.thread==0) && !lookup_busy(app.flow) {return true}
+    }
+    false
+}
+priv fn in_window(s:Screen,id:u64) -> bool {
+    let r=area_for(s,id)
+    r.w>=8.0 && r.h>=8.0 && r.x>=0.0 && r.y>=0.0 && right(r)<=s.width+0.25 && bottom(r)<=s.height+0.25 &&
+        locate(s,cx(r),cy(r))==id
+}
+priv fn test_controls(s:Screen) -> bool needs {Win} {
+    for id in [START,BACK,PAUSE,FORWARD,SEEK,RATE,MUTE,VOLUME,FULLSCREEN,TOGGLE_COMMENTS,MENU,OPEN] {
+        if !in_window(s,id) {log("probe=misplaced-$id");return false}
+    }
+    true
+}
+priv fn test_key(mut app:App,h:u64,key:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if Win.post(h,0x100,key,1)==0 || Win.post(h,0x101,key,0xc0000001)==0 {return false}
+    advance_test(mut app,70)
+}
+priv fn post_click(s:Screen,id:u64,double:bool) -> bool needs {Win} {
+    if !in_window(s,id) {return false}
+    let r=area_for(s,id)
+    let x=((cx(r)*s.scale)+0.5).to_u64()
+    let y=((cy(r)*s.scale)+0.5).to_u64()
+    let lp=x+(y<<16)
+    let h=s.hwnd
+    if Win.post(h,0x200,0,lp)==0 || Win.post(h,0x201,1,lp)==0 || Win.post(h,0x202,0,lp)==0 {return false}
+    if double {return Win.post(h,0x203,1,lp)!=0 && Win.post(h,0x202,0,lp)!=0}
+    true
+}
+priv fn test_click(mut app:App,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !post_click(app.s,id,false) {log("probe=missing-control-$id");return false}
+    advance_test(mut app,95)
+}
+priv fn size_player(mut app:App,w:i32,h:i32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let dpi=Win.dpi_for(app.s.hwnd).to_i32()
+    if Win.place(app.s.hwnd,0,24,24,w*dpi/96,h*dpi/96,0x04)==0 {return false}
+    app.s.dirty=true
+    if !advance_test(mut app,200) {return false}
+    log("probe=dpi-$dpi-${app.s.width.to_u64()}x${app.s.height.to_u64()}")
+    true
+}
+priv fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let initial=app.m.lib.prefs.width
+    let h=app.s.hwnd
+    if !size_player(mut app,422,370) || !test_controls(app.s) {return false}
+    let line=area_for(app.s,COMMENT_LIST)
+    if !in_window(app.s,COMMENT_LIST) || bottom(line)>54.0 || line.y<bottom(area_for(app.s,902)) ||
+       area_for(app.s,901).w!=0.0 || !test_showpoint(mut app,"narrow") {return false}
+    let position=app.p.t.media
+    if !test_click(mut app,COMMENT_LIST) || child_hwnd(app,COMMENT_LIST)==0 ||
+       !close_child(mut app,COMMENT_LIST) || app.p.t.media!=position || app.p.t.state != .Paused {return false}
+    log("probe=header-status-link-ok")
+    focus_player(mut app,VOLUME)
+    if !test_key(mut app,h,9) || app.s.focus!=FULLSCREEN || app.s.key_hint!=FULLSCREEN {return false}
+    if !test_showpoint(mut app,"tab-hint") {return false}
+    key_main(mut app, KeyStroke { key: 9, shift: true })
+    if app.s.focus!=VOLUME || app.s.key_hint!=VOLUME {return false}
+    log("probe=keyboard-transport-hints-ok")
+    let saved=app.m.config.volume
+    let muted=app.m.config.muted
+    let keys=[36u64,39u64,33u64,40u64,35u64,37u64,34u64,38u64]
+    let values=[0u64,1u64,11u64,10u64,100u64,99u64,89u64,90u64]
+    for i in 0..keys.len() {
+        if !test_key(mut app,h,keys[i]) || app.m.config.volume!=values[i] || app.p.t.media!=position ||
+           app.p.t.state != .Paused || app.s.focus!=VOLUME || app.s.key_hint!=VOLUME {return false}
+    }
+    set_gain(mut app,saved,muted)
+    focus_player(mut app,SEEK)
+    if !test_key(mut app,h,36) || !test_key(mut app,h,38) || app.p.t.media!=5*SECOND ||
+       !test_key(mut app,h,40) || app.p.t.media!=0 || app.p.t.state != .Paused || app.m.config.volume!=saved {return false}
+    user_seek(mut app,position)
+    if !advance_test(mut app,80) || position!=app.p.t.media || app.p.t.state != .Paused {return false}
+    log("probe=slider-keyboard-isolation-ok")
+    if !test_click(mut app,PANEL) || !app.m.drawer || area_for(app.s,LIBRARY).w==0.0 {return false}
+    if !test_showpoint(mut app,"drawer") {return false}
+    if !test_key(mut app,h,27) || app.m.drawer || app.m.lib.prefs.width!=initial || !test_controls(app.s) {return false}
+    if !size_player(mut app,1024,670) || !test_controls(app.s) {return false}
+    let prior=app.m.lib.prefs.show
+    focus_player(mut app,LIBRARY)
+    if !test_key(mut app,h,122) || !app.m.full || area_for(app.s,LIBRARY).w!=0.0 {return false}
+    if !test_controls(app.s) || !test_showpoint(mut app,"full") {return false}
+    app.m.hide=true
+    key_main(mut app, KeyStroke { key: 9 })
+    if app.m.hide || app.s.key_hint!=OPEN || app.s.focus!=OPEN {return false}
+    if !test_key(mut app,h,27) || app.m.full || app.m.lib.prefs.show!=prior || app.s.focus!=LIBRARY {return false}
+    if !test_controls(app.s) {return false}
+    log("probe=fullscreen-focus-ok")
+    true
+}
+priv fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
+    let reader=app.p.v.reader
+    let next=app.p.v.pending
+    let picture=picture_handle(app.g)
+    let overlay=app.m.overlay_revision
+    let media=app.p.t.media
+    let state = app.p.t.state
+    let ready=app.p.v.ready
+    let eof=app.p.v.eof
+    if reader==0 || picture==0 || !ready {return false}
+    // Simulate a reader which cannot accept the command. Restore the
+    // real reader immediately. The next real seek still has to work.
+    app.p.v.reader=0
+    user_seek(mut app,SECOND*8)
+    app.p.v.reader=reader
+    if !app.m.problem || app.p.v.pending!=next || picture_handle(app.g)!=picture || app.m.overlay_revision!=overlay ||
+       app.p.t.media!=media || app.p.t.state != state || app.p.v.ready!=ready || app.p.v.eof!=eof {return false}
+    app.m.problem=false
+    app.m.notice=""
+    log("probe=refused-seek-preserves-frame")
+    true
+}
+priv fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    if app.m.media!=first || app.m.rows.len()!=2 || app.m.heat.max==0 {log("probe=missing-sidecar");return false}
+    if !test_click(mut app,PAUSE) || app.p.t.state != .Paused {log("probe=pause");return false}
+    if !probe_refused_seek(mut app) {return false}
+    if !test_click(mut app,START) || !test_click(mut app,FORWARD) || app.p.t.media!=5*SECOND {log("probe=seek");return false}
+    if !test_click(mut app,BACK) || app.p.t.media!=0 || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
+    if !probe_tiles(mut app) {log("probe=caption-images-failed");return false}
+    let frame=picture_handle(app.g)
+    let pos=app.p.t.media
+    if !probe_drop(h,second,true) || !advance_test(mut app,100) || app.m.media!=first || app.m.pending!="" {return false}
+    // The first service pass only starts the worker. Its result must not
+    // displace the displayed frame or cues while the next open is pending.
+    if !probe_drop(h,broken,false) || !advance_test(mut app,0) || app.m.pending!=broken ||
+       app.m.media!=first || picture_handle(app.g)!=frame || app.m.rows.len()!=2 || app.p.t.media!=pos {return false}
+    log("probe=main-loading")
+    let hold=std.text.parse_u64(env("PROBE_HOLD_MS")) ?? 0u64
+    if hold>0 {Win.sleep(std.num.min(hold,1000u64).to_u32())}
+    if !settled(mut app) || app.m.media!=first || !app.m.problem ||
+       picture_handle(app.g)!=frame || app.p.t.media!=pos || app.p.t.state != .Paused || app.m.rows.len()!=2 {return false}
+    if !test_showpoint(mut app,"failed-replacement-kept-old") {return false}
+    for n in 0..3u64 {
+        if !probe_drop(h,second,false) || !advance_test(mut app,0) || !probe_drop(h,broken,false) || !settled(mut app) {return false}
+        if app.m.media!=first || app.m.pending!="" || app.p.t.state != .Paused {log("probe=stale-open");return false}
+    }
+    if !probe_superseded_open(mut app, second, broken) { log("probe=rollback-failed"); return false }
+    if !probe_late_open(mut app,first,second,broken) {log("probe=late-open-failed");return false}
+    if app.m.media!=second || app.m.rows.len()!=0 || !app.flow.blocked || app.flow.warning=="" {return false}
+    if !app.m.status.starts_with("コメント未取得") || !app.m.status.contains(app.flow.warning) ||
+       !test_showpoint(mut app,"latest-drop-wins") {return false}
+    if !probe_drop(h,first,false) || !settled(mut app) || app.m.media!=first || app.m.rows.len()!=2 {return false}
+    if !test_key(mut app,h,32) || app.p.t.state != .Paused {return false}
+    log("probe=repeated-drops-ok")
+    true
+}
+priv fn test_icons(s:Screen) -> bool needs {Win} {
+    if s.icons_dpi==0 || s.icons_dpi!=Win.dpi_for(s.hwnd) {return false}
+    for i in 0..2u64 {
+        if s.app_icons[i]==0 || Win.send_msg(s.hwnd,0x7f,i,0)!=s.app_icons[i] {return false}
+    }
+    true
+}
+priv fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+    let video = read_bytes(q.media, MAX_SIDECAR, .Local) ?? return false
+    let dir=join_path(q.profile,"samples")
+    if !normal_dir(dir,true) {return false}
+    let first=join_path(dir,"20250912｜sm9｜架空制作部｜光の道｜後編 Part 1｜0-0-16.mp4")
+    let second=join_path(dir,"切り替え先 [sm10].mp4")
+    let broken=join_path(dir,"破損したファイル.mp4")
+    let rows=r#"[{"vposMs":4500,"body":"シークと弾幕のテスト","commands":["ue","cyan"],"userId":"101"},{"vposMs":5500,"body":"こんにちは","userId":"102"}]"#
+    if !atomic_write(first,video, .Create) || !atomic_write(second,video, .Create) || !atomic_write(broken,"not video", .Create) ||
+       !atomic_write("${stem(first)}.comments.json",rows, .Create) || !atomic_write("${stem(second)}.comments.json","{", .Create) {return false}
+    let app=App {}
+    let settings=Settings {offline:true}
+    if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings), .Create) {return false}
+    let launch=Launch {explicit:true,profile:q.profile.clone(),media:first.clone()}
+    if (try setup(mut app, launch)) is .Err(_) {log("probe=player-setup");return false}
+    defer {cleanup(mut app)}
+    if !settled(mut app) || !app.m.config.offline {return false}
+    if !test_icons(app.s) {log("probe=player-icons-failed");return false}
+    log("probe=main-icons-ok")
+    if !test_switches(mut app,first,second,broken) {log("probe=player-switches");return false}
+    if !probe_frames(mut app) {log("probe=backbuffer-failed");return false}
+    if !probe_text_scale(mut app) {log("probe=text-scale-failed");return false}
+    if !probe_identity_link(mut app) {log("probe=login-shortcuts-failed");return false}
+    if !probe_colors(app.g,parent_dir(absolute(q.media))) {log("probe=color-test-failed");return false}
+    if !probe_pickers(mut app,first) {log("probe=shell-failed");return false}
+    if !test_small(mut app) {log("probe=player-controls");return false}
+    if !probe_presentation(mut app,first) {log("probe=history-presentation-failed");return false}
+    if !probe_visibility(mut app,first,broken) {log("probe=visibility-failed");return false}
+    if !probe_remove(mut app) {log("probe=file-actions-failed");return false}
+    if !probe_folder_removal(mut app,video) {log("probe=folder-removal-failed");return false}
+    if !probe_folder_replacement(mut app) {log("probe=folder-replacement-failed");return false}
+    if !probe_playing_file_keys(mut app,video) {log("probe=playing-file-keys-failed");return false}
+    // Leave the actual library movie paused at 5 s with a scrolled-off
+    // selection for the separate packaged app process to resume.
+    if !probe_library(mut app,video) {log("probe=library-failed");return false}
+    if !probe_settings(mut app) {log("probe=settings-failed");return false}
+    if !probe_lists(mut app) {log("probe=lists-failed");return false}
+    if !probe_diagnostics(mut app) {log("probe=diagnostics-failed");return false}
+    if !probe_close_in_picker(mut app) {log("probe=exit-shell-failed");return false}
+    true
+}
+
+priv fn probe_text_scale(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let base=app.s.scale
+    let time=app.p.t.media
+    let previous_accent=app.s.palette.accent
+    if app.p.t.state != .Paused {return false}
+    let t=app.s.palette.clone()
+    t.text_percent=150
+    desktop_accent(mut t,0x0078d4)
+    app.s.palette=t
+    app.s.dirty=true
+    if !advance_test(mut app,100) || app.s.scale<=base || !test_controls(app.s) ||
+        !test_click(mut app,MUTE) || !app.m.config.muted || !test_click(mut app,MUTE) ||
+        app.m.config.muted || !test_showpoint(mut app,"scaled-system-controls") {return false}
+    // Post the same notification the desktop emits. Leave its actual
+    // color and accessibility preferences untouched.
+    let _=Win.send_msg(h,0x320,0,0)
+    if !advance_test(mut app,100) || app.s.scale!=base || app.s.palette.accent!=previous_accent ||
+        app.p.t.media!=time || app.p.t.state != .Paused || !test_controls(app.s) {return false}
+    log("probe=text-scale-mouse-and-accent-ok")
+    true
+}

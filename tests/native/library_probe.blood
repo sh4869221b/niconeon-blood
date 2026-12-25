@@ -1,0 +1,223 @@
+namespace player
+
+priv fn local_point(s:Screen,x:f32,y:f32) -> u64 {
+    ((x*s.scale)+0.5).to_u64() | (((y*s.scale)+0.5).to_u64()<<16)
+}
+priv fn drag_to(mut app:App,id:u64,dx:f32,dy:f32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !in_window(app.s,id) {log("probe=missing-drag-$id");return false}
+    let r=area_for(app.s,id)
+    let a=local_point(app.s,cx(r),cy(r))
+    let b=local_point(app.s,cx(r)+dx,cy(r)+dy)
+    let h=app.s.hwnd
+    if Win.post(h,0x200,0,a)==0 || Win.post(h,0x201,1,a)==0 || Win.post(h,0x200,1,b)==0 ||
+       Win.post(h,0x202,0,b)==0 {return false}
+    advance_test(mut app,85) && app.m.drag is .Idle
+}
+priv fn click_option(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let .Some(page) = menu_page(kind) else { return false }
+    if !test_click(mut app,kind) || app.m.popup.kind != .Page(page) {log("probe=missing-popup-$kind");return false}
+    for i in 0..app.m.popup.items.len() {
+        if app.m.popup.items[i].id==id && !app.m.popup.items[i].disabled {return test_click(mut app,MENU_ID+i)}
+    }
+    log("probe=missing-choice-$id")
+    false
+}
+priv fn wait_picture(mut app:App,id:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let start=Win.ticks()
+    while Win.ticks()-start<5000 {
+        if !advance_test(mut app,35) {return false}
+        if app.images.cache.get_view(id) is .Some(pic) {return pic.bitmap!=0 && pic.width==2 && pic.height==1}
+    }
+    false
+}
+priv fn probe_columns(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !size_player(mut app,1170,654) {return false}
+    let before=app.m.lib.prefs.width
+    if !drag_to(mut app,SPLIT,157.0,0.0) || app.m.lib.prefs.width<before+140 {return false}
+    if !click_option(mut app,COLUMNS,COLUMN_ID+1) || app.m.lib.prefs.columns!=30 {return false}
+    let old=app.m.lib.prefs.weights[2]
+    if !drag_to(mut app,DIVIDER_ID+2,-25.0,0.0) || app.m.lib.prefs.weights[2]>=old {return false}
+    if app.m.lib.prefs.weights[2]+app.m.lib.prefs.weights[3]!=160 {return false}
+    let old_height=area_for(app.s,ROW_ID).h
+    if !click_option(mut app,COLUMNS,THUMB) || !app.m.lib.prefs.thumbs {return false}
+    let left=area_for(app.s,THUMB_ID+1).w
+    if !click_option(mut app,COLUMNS,SIZE_ID+1) || app.m.lib.prefs.size!=1 {return false}
+    if area_for(app.s,THUMB_ID+1).w<=left || area_for(app.s,ROW_ID).h<=old_height {return false}
+    if !wait_picture(mut app,"sm9") {log("probe=missing-cached-preview");return false}
+    log("probe=columns-and-offline-thumbnail-ok")
+    true
+}
+priv fn restored_panel(mut lib:Library) needs {Win} {
+    read_saved_library(mut lib,"")
+    let q = DirectoryRequest { path: lib.prefs.folder.clone(), order: sort_order(lib.prefs) }
+    let data=scan_directory(q,0)
+    publish_directory(mut lib, mut data, q.order)
+}
+priv fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
+    let d=open_doc(app.m.panel_store.path,131072)
+    let prefs=load_panel(mut d)
+    if !d.writable || !prefs.show || prefs.folder!=app.m.lib.prefs.folder || prefs.size!=1 || !prefs.thumbs ||
+        prefs.width!=app.m.lib.prefs.width || prefs.columns!=30 || prefs.weights[2]!=app.m.lib.prefs.weights[2] ||
+        prefs.selected!=chosen || prefs.top!=first || prefs.last_path!=app.m.media || prefs.last_time!=5*SECOND {return false}
+    let restored=Library {prefs:move prefs,page:app.m.lib.page}
+    restored_panel(mut restored)
+    let pos=selected_pos(restored)
+    if restored.count!=1 || pos>=restored.visible.len() || at(restored,pos).name!=chosen ||
+       restored.top==0 || at(restored,restored.top).name!=first || pos>=restored.top {return false}
+    let probe=restored.prefs.clone()
+    probe.id.index+=1
+    let swapped=Library {prefs:move probe,page:app.m.lib.page}
+    restored_panel(mut swapped)
+    if swapped.count!=0 || swapped.top!=restored.top {return false}
+    let bad_top=restored.prefs.clone()
+    bad_top.top_id.index+=1
+    let replaced=Library {prefs:move bad_top,page:app.m.lib.page}
+    restored_panel(mut replaced)
+    replaced.count==1 && replaced.top==0
+}
+priv fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let child=join_path(folder,"子フォルダー")
+    let media=app.m.media.clone()
+    let generation=app.m.lib.generation
+    if !probe_drop(h,folder,false) || !advance_test(mut app,0) || !app.m.lib.loading ||
+       app.directory.task.thread==0 || app.m.lib.visible.len()!=0 {return false}
+    // The first read may already have finished. Its queued result may
+    // still not win after A -> B -> A, even with identical folder text.
+    if !probe_drop(h,child,false) || !advance_test(mut app,0) || !app.m.lib.loading ||
+        !probe_drop(h,folder,false) || !advance_test(mut app,0) || !app.m.lib.loading {return false}
+    if app.m.lib.generation<generation+3 || app.m.lib.prefs.folder!=folder || app.m.lib.count!=0 {return false}
+    if !click_option(mut app,SORT,SORT_ID+2) || !test_click(mut app,DIRECTION) || !settled(mut app) {return false}
+    let n=app.m.lib.visible.len()
+    if n!=46 || !at(app.m.lib,0).dir || app.m.lib.prefs.sort!=2 || !app.m.lib.prefs.descending ||
+       app.m.media!=media || !at(app.m.lib,1).name.ends_with(".mp4") {return false}
+    if !click_option(mut app,SORT,SORT_ID) || !test_click(mut app,DIRECTION) {return false}
+    log("probe=latest-folder-and-sort-ok")
+    true
+}
+priv fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    if !test_click(mut app,ROW_ID+1) {return false}
+    key_main(mut app, KeyStroke { key: 65, ctrl: true })
+    // Review only. These navigation keys must not arm, start or change
+    // the batch, the underlying selection or the playing movie.
+    if app.m.lib.count!=46 || !review_directory(mut app,0,46,1,false) {return false}
+    let page=confirmation_rows(app.s.height)
+    let end=last_top(46,page)
+    if !test_key(mut app,h,35) || app.m.removal.top!=end ||
+        !test_key(mut app,h,33) || app.m.removal.top!=end-page ||
+        !test_key(mut app,h,36) || app.m.removal.top!=0 ||
+        !test_key(mut app,h,34) || app.m.removal.top!=page ||
+        app.s.focus!=CANCEL || !(app.m.removal.phase is .Review) ||
+        !test_key(mut app,h,27) || app.m.removal.method is .Some(_) || app.m.lib.count!=46 {return false}
+    log("probe=review-scroll-and-escape-ok")
+    if !test_click(mut app,VIDEOS_ONLY) ||
+        !app.m.lib.prefs.videos_only || app.m.lib.visible.len()!=2 || app.m.lib.count!=2 ||
+        !at(app.m.lib,0).dir || at(app.m.lib,1).name!=movie || files_only(app.m.lib) {return false}
+    if !test_click(mut app,ROW_ID+1) || !test_key(mut app,h,46) || app.m.removal.method != .Some(.Recycle) ||
+        app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=movie ||
+        !test_key(mut app,h,27) || app.m.removal.method is .Some(_) {return false}
+    save_state(mut app)
+    let d=open_doc(app.m.panel_store.path,131072)
+    let prefs=load_panel(mut d)
+    if !d.writable || !prefs.videos_only || prefs.selected!=movie {return false}
+    let lib=Library {prefs:move prefs}
+    restored_panel(mut lib)
+    if lib.visible.len()!=2 || lib.count!=1 || selected_pos(lib)!=1 {return false}
+    if !test_showpoint(mut app,"main-movies-only") ||
+        !click_option(mut app,COLUMNS,VIDEOS_ONLY) || app.m.lib.prefs.videos_only ||
+        app.m.lib.visible.len()!=46 || app.m.lib.count!=1 || at(app.m.lib,selected_pos(app.m.lib)).name!=movie {return false}
+    log("probe=movie-filter-selection-and-restore-ok")
+    true
+}
+priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let dir=join_path(app.m.profile,"ライブラリ")
+    let thumb=join_path(app.m.profile,"thumbnails")
+    if Win.mkdir(wide(dir),0)==0 || !normal_dir(thumb,true) || Win.mkdir(wide(join_path(dir,"子フォルダー")),0)==0 {return false}
+    // A 2x1 RGB PNG fixture for the real WIC decoder and offline image queue.
+    let image:[u8;72]=[137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,2,0,0,0,123,64,232,221,0,0,0,15,73,68,65,84,120,156,99,48,184,186,37,185,243,39,0,11,84,3,159,90,74,166,83,0,0,0,0,73,69,78,68,174,66,96,130]
+    if !atomic_write(join_path(thumb,"sm9.img"),image, .Create) {return false}
+    let name="20240524｜sm9｜試験制作部｜このとても長い動画名｜後編 第12話｜0-0-16.mp4"
+    let movie=join_path(dir,name)
+    if !atomic_write(movie,video, .Create) || !atomic_write("${stem(movie)}.comments.json",
+        r#"[{"vposMs":4900,"body":"同期の確認","userId":"105","commands":["ue","yellow"]}]"#, .Create) {return false}
+    for i in 100..143u64 {
+        if !atomic_write(join_path(dir,"資料-$i.txt"),"fixture", .Create) {return false}
+    }
+    let h=app.s.hwnd
+    if !probe_queue(mut app,dir) || app.m.lib.visible.len()!=46 {
+        log("probe=folder-count-${app.m.lib.visible.len()}-err-${app.m.lib.error.len()}")
+        return false
+    }
+    log("probe=batched-folder-ids-${app.m.lib.fast}")
+    if !test_click(mut app,ROW_ID+1) || app.m.lib.cursor!=1 || area_for(app.s,FOLDER_ENTER).w!=0.0 ||
+       !test_click(mut app,FOLDER_ROW_ID) || !settled(mut app) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") ||
+       !test_click(mut app,PARENT) || !settled(mut app) || app.m.lib.prefs.folder!=dir {log("probe=folder-button-failed");return false}
+    log("probe=unselected-folder-arrow-ok")
+    if !test_click(mut app,ROW_ID) || !test_key(mut app,h,9) || app.s.focus!=FOLDER_ENTER {log("probe=folder-tab");return false}
+    if !test_key(mut app,h,13) || !settled(mut app) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") {return false}
+    if !test_click(mut app,PARENT) || !settled(mut app) || app.m.lib.prefs.folder!=dir {return false}
+    if !probe_movies_only(mut app,name) {log("probe=movie-filter-failed");return false}
+    if !probe_columns(mut app) {log("probe=column-controls-failed");return false}
+    let pos=pos_of(app.m.lib,name)
+    if pos >= app.m.lib.page { return false }
+    let .Columns(fields) = at(app.m.lib, pos).title else { return false }
+    if fields.title != "このとても長い動画名｜後編 第12話" { return false }
+    let pic=area_for(app.s,THUMB_ID+pos)
+    if Win.post(h,0x200,0,local_point(app.s,cx(pic),cy(pic)))==0 || !advance_test(mut app,150) {return false}
+    if app.s.hot!=THUMB_ID+pos || !test_showpoint(mut app,"thumbnail-hover") {return false}
+    if !post_click(app.s,ROW_ID+pos,true) || !settled(mut app) || app.m.media!=movie || app.m.rows.len()!=1 ||
+       app.m.diagnostics.route!=OpenRoute.Library || !test_key(mut app,h,32) || app.p.t.state != .Paused {log("probe=double-click");return false}
+    if !test_key(mut app,h,36) || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
+    let muted=app.m.config.muted
+    if !test_click(mut app,ROW_ID+pos) || !test_key(mut app,h,32) || !test_key(mut app,h,77) ||
+       !test_key(mut app,h,39) || app.p.t.state != .Paused || app.p.t.media!=5*SECOND || app.m.config.muted!=muted {return false}
+    key_main(mut app, KeyStroke { key: 40, ctrl: true })
+    if app.m.lib.cursor!=pos+1 || selected_pos(app.m.lib)!=pos {return false}
+    key_main(mut app, KeyStroke { key: 32, ctrl: true })
+    key_main(mut app, KeyStroke { key: 32, ctrl: true, repeat: true })
+    if app.m.lib.count!=2 || !at(app.m.lib,pos).selected || !at(app.m.lib,pos+1).selected {return false}
+    key_main(mut app, KeyStroke { key: 32, ctrl: true })
+    if selected_pos(app.m.lib)!=pos || app.p.t.state != .Paused || app.p.t.media!=5*SECOND {return false}
+    key_main(mut app, KeyStroke { key: 38, ctrl: true })
+    if app.m.lib.cursor!=pos {return false}
+    log("probe=cursor-toggle-without-playback-ok")
+    key_main(mut app, KeyStroke { key: 40, shift: true })
+    if !advance_test(mut app,75) || app.m.lib.count!=2 {return false}
+    if !test_click(mut app,DIRECTION) || app.m.lib.count!=2 || !app.m.lib.prefs.descending {return false}
+    if !test_click(mut app,DIRECTION) || !test_click(mut app,REFRESH) || !settled(mut app) || app.m.lib.count!=0 {return false}
+    log("probe=library-key-routing-and-double-click-ok")
+    key_main(mut app, KeyStroke { key: 70, ctrl: true })
+    if !advance_test(mut app,120) || Win.focus()!=app.s.edit || app.s.edit==0 {return false}
+    let _=Win.title(app.s.edit,wide("とても長い"))
+    if !advance_test(mut app,120) || app.m.lib.visible.len()!=2 || !test_key(mut app,app.s.edit,13) ||
+       app.s.focus!=LIBRARY || app.m.lib.count!=1 {log("probe=japanese-search");return false}
+    if !test_click(mut app,CLEAR_SEARCH) || app.m.lib.visible.len()!=46 {return false}
+    if !test_click(mut app,ROW_ID+pos) {return false}
+    let old_palette=app.s.palette.clone()
+    app.s.palette=contrast_theme(0,0xffffff,0x00ffff,0)
+    app.s.dirty=true
+    let bar=area_for(app.s,SEEK)
+    if Win.post(h,0x200,0,local_point(app.s,bar.x+bar.w*0.28,cy(bar)))==0 || !advance_test(mut app,100) ||
+        app.s.hot!=SEEK || area_for(app.s,901).w!=0.0 || !app.s.palette.contrast || !test_controls(app.s) ||
+        !test_showpoint(mut app,"main-contrast") {return false}
+    app.s.palette=contrast_theme(0xffffff,0,0x0040bf,0xffffff)
+    focus_player(mut app,SEEK)
+    app.s.dirty=true
+    if !advance_test(mut app,85) || !app.s.palette.contrast || !app.s.palette.opaque ||
+        !app.s.palette.still || app.m.lib.count!=1 || !test_showpoint(mut app,"main-contrast-inactive") {return false}
+    // Simulate an OS notification without changing the runner's settings.
+    let _=Win.send_msg(h,0x31a,0,0)
+    if !advance_test(mut app,100) || app.s.palette.text!=old_palette.text ||
+       app.s.palette.contrast!=old_palette.contrast || app.s.palette.dark!=old_palette.dark {return false}
+    focus_player(mut app,LIBRARY)
+    app.s.dirty=true
+    log("probe=theme-notification-and-inactive-ok")
+    if !drag_to(mut app,SCROLL,0.0,25.0) || app.m.lib.top<5 {return false}
+    app.m.config.resume=true
+    let first=at(app.m.lib,app.m.lib.top).name.clone()
+    save_state(mut app)
+    if !check_panel_doc(mut app,name,first) {log("probe=panel-snapshot-failed");return false}
+    log("probe=panel-search-scroll-restore-ok")
+    true
+}

@@ -1,0 +1,155 @@
+namespace player
+
+// A bounded reader for the color fields only. It never decodes video.
+// H.264 7.3.2.1 and Annex E. Unsupported or incomplete syntax leaves the
+// media-type defaults unchanged. Never use SPS dimensions for allocation.
+priv struct ColorBits {
+    data: Vec<u8> = []
+    bit: u64 = 0
+}
+
+@derive(Copy)
+priv enum SpsIssue { InvalidNal, Truncated, OutOfRange, UnsupportedProfile, MissingSignal }
+
+priv fn ColorBits.read(mut fields: ColorBits, n: u64) -> u64 fails { SpsIssue } {
+    if n > 32 || fields.bit + n > fields.data.len()*8 { fail .Truncated }
+    let value = 0u64
+    for i in 0..n {
+        let p = fields.bit
+        value = (value << 1) | ((fields.data[p/8].to_u64() >> (7 - p%8)) & 1)
+        fields.bit += 1
+    }
+    value
+}
+
+priv fn ColorBits.ue(mut b: ColorBits, limit: u64) -> u64 fails { SpsIssue } {
+    let zeros = 0u64
+    while b.read(1)? == 0 {
+        zeros += 1
+        if zeros > 24 { fail .OutOfRange }
+    }
+    let v = (1u64 << zeros) - 1 + b.read(zeros)?
+    if v > limit { fail .OutOfRange }
+    v
+}
+
+priv fn avc_matrix(code: u64) -> u32 {
+    match code { 1 => 1u32, 5 | 6 => 2u32, _ => 0u32 }
+}
+
+priv fn ColorBits.extended(mut b: ColorBits) fails { SpsIssue } {
+    let chroma = b.ue(3)?
+    if chroma == 3 { let _ = b.read(1)? }
+    let _ = b.ue(6)?
+    let _ = b.ue(6)?
+    let _ = b.read(1)?
+    if b.read(1)? == 0 { return }
+    let count = if chroma == 3 { 12u64 } else { 8u64 }
+    for i in 0..count {
+        if b.read(1)? == 0 { continue }
+        let len = if i < 6 { 16u64 } else { 64u64 }
+        let next = 8u64
+        for j in 0..len {
+            if next == 0 { break }
+            let diff = b.ue(256)?
+            next = (next + if diff%2 == 0 { 256-diff/2 } else { (diff+1)/2 }) % 256
+        }
+    }
+}
+
+priv fn ColorBits.from_nal(raw: [u8]) -> ColorBits fails { SpsIssue } {
+    if raw.len() < 6 || raw.len() > 4096 || (raw[0] & 0x9f) != 7 { fail .InvalidNal }
+    let data: Vec<u8> = []
+    let zeros = 0u64
+    for i in 1..raw.len() {
+        let x = raw[i]
+        if zeros >= 2 && x == 3 {
+            if i+1 >= raw.len() || raw[i+1] > 3 { fail .InvalidNal }
+            zeros = 0
+            continue
+        }
+        data.push(x)
+        zeros = if x == 0 { zeros+1 } else { 0u64 }
+    }
+    ColorBits { data: move data }
+}
+
+priv fn sequence_signal(raw: [u8]) -> VideoColor fails { SpsIssue } {
+    let b = ColorBits.from_nal(raw)?
+    let profile = b.read(8)?
+    let _ = b.read(16)?
+    let _ = b.ue(31)?
+    match profile {
+        66 | 77 | 88 => {},
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135 => b.extended()?,
+        _ => fail .UnsupportedProfile
+    }
+    let _ = b.ue(12)?
+    match b.ue(2)? {
+        0 => { let _ = b.ue(12)? },
+        1 => {
+            let _ = b.read(1)?
+            let _ = b.ue(16777215)?
+            let _ = b.ue(16777215)?
+            let count = b.ue(255)?
+            for i in 0..count { let _ = b.ue(16777215)? }
+        },
+        _ => {}
+    }
+    let _ = b.ue(32)?
+    let _ = b.read(1)?
+    let _ = b.ue(4095)?
+    let _ = b.ue(4095)?
+    if b.read(1)? == 0 { let _ = b.read(1)? }
+    let _ = b.read(1)?
+    if b.read(1)? != 0 {
+        for i in 0..4u64 { let _ = b.ue(65535)? }
+    }
+    if b.read(1)? == 0 { fail .MissingSignal }
+    if b.read(1)? != 0 && b.read(8)? == 255 { let _ = b.read(32)? }
+    if b.read(1)? != 0 { let _ = b.read(1)? }
+    if b.read(1)? == 0 { fail .MissingSignal }
+    let _ = b.read(3)?
+    let range = if b.read(1)? != 0 { 1u32 } else { 2u32 }
+    let matrix = 0u32
+    if b.read(1)? != 0 {
+        let _ = b.read(16)?
+        matrix = avc_matrix(b.read(8)?)
+    }
+    VideoColor { matrix, range }
+}
+
+priv fn sps_color(raw: [u8]) -> VideoColor {
+    sequence_signal(raw) ?? VideoColor {}
+}
+
+priv fn avcc_color(data: [u8]) -> VideoColor {
+    if data.len() < 9 || data.len() > 8192 || data[0] != 1 || (data[5]&31) != 1 { return VideoColor {} }
+    let length = std.bytes.load_u16_be(data, 6).to_u64()
+    if length+8 >= data.len() { return VideoColor {} }
+    sps_color(data[8..8+length])
+}
+
+test "read only a complete AVC color description and range from an isolated SPS" {
+    let a:[u8;44]=[1,66,192,21,255,225,0,28,103,66,192,21,218,7,130,63,172,5,168,16,16,50,0,0,3,0,2,0,0,3,0,120,30,44,93,64,1,0,5,104,206,1,47,32]
+    let b:[u8;44]=[1,66,192,40,255,225,0,28,103,66,192,40,218,1,16,15,30,95,1,110,4,4,2,128,0,0,3,0,128,0,0,30,7,140,25,80,1,0,5,104,206,1,47,32]
+    let one=avcc_color(a)
+    let two=avcc_color(b)
+    assert one.matrix==2 && one.range==2
+    assert two.matrix==1 && two.range==1
+    for i in 0..37u64 {assert avcc_color(a[0..i]).range==0}
+    assert sps_color([103,66,0,0,0,0,0,0,0,0]).range==0
+    assert sps_color([103,66,0,0,3,7,0]).range==0
+    assert sps_color([0,66,0,0,3,0,0]).matrix==0
+}
+
+test "a truncated bit read never turns into an in-range Exp-Golomb value" {
+    let bits = ColorBits { data: [0x01] }
+    assert (try bits.ue(255)) is .Err(.Truncated)
+    assert bits.bit == 8
+    let valid = ColorBits { data: [0x80] }
+    assert valid.ue(0)? == 0
+    assert valid.bit == 1
+    assert (try sequence_signal([103,66,0,0,3,7,0])) is .Err(.InvalidNal)
+    assert (try sequence_signal([103,255,0,0,128,128])) is .Err(.UnsupportedProfile)
+}

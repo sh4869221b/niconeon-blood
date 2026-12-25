@@ -1,0 +1,152 @@
+namespace player
+
+// Go regexp/syntax uses ASCII short classes and boundaries. Blood
+// includes Unicode by default. Translate at compile time only, retaining
+// the original text for editing, duplicate detection and JSON.
+@derive(Copy)
+priv enum FilterIssue {
+    Blank, Control, TooLong, Escape, Backreference, Repeated, Limit, Lookaround
+    Brackets, Group, Repeat, Translated, Offset(u64)
+    InvalidFile, MissingRule, TooMany, Duplicate, Save
+}
+
+priv fn filter_message(issue: FilterIssue) -> str {
+    match issue {
+        .Blank => "正規表現を入力してください"
+        .Control => "制御文字を含まない 1 行の式にしてください"
+        .TooLong => "正規表現は 128 文字までです"
+        .Escape => "エスケープ記号を確認してください"
+        .Backreference => "後方参照は使えません"
+        .Repeated => "繰り返し記号を重ねて使うことはできません"
+        .Limit => "繰り返し回数は 1000 回までです"
+        .Lookaround => "先読み・後読みは使えません"
+        .Brackets => "角括弧 [ ] と文字の範囲を確認してください"
+        .Group => "括弧 ( ) の組を確認してください"
+        .Repeat => "繰り返し記号と回数を確認してください"
+        .Translated => BAD_PATTERN
+        .Offset(byte) => "式の ${byte + 1} バイト目付近を確認してください"
+        .InvalidFile => BAD_FILTERS
+        .MissingRule => "式を選択してください"
+        .TooMany => "正規表現は 32 件までです"
+        .Duplicate => "同じ式が登録されています"
+        .Save => SAVE_FILTERS
+    }
+}
+
+priv fn filter_class(key: str) -> Option<str> {
+    match key {
+        "d" => .Some("[0-9]")
+        "D" => .Some("[^0-9]")
+        "w" => .Some("[A-Za-z0-9_]")
+        "W" => .Some("[^A-Za-z0-9_]")
+        "s" => .Some(r#"[\t\n\f\r ]"#)
+        "S" => .Some(r#"[^\t\n\f\r ]"#)
+        _ => .None
+    }
+}
+
+priv fn octal_escape(n:u64) -> str {
+    let h="0123456789abcdef"
+    let a=n/256
+    let b=(n/16)%16
+    let c=n%16
+    "\\x{${h[a..a+1]}${h[b..b+1]}${h[c..c+1]}}"
+}
+// A complete counted repetition is bounded at 1000 in the original app.
+priv fn repeat_end(pattern: str, start: u64) -> Option<u64> {
+    let i=start+1
+    let n=pattern.len()
+    for part in 0..2u64 {
+        let first=i
+        while i<n && digit(pattern.byte(i)) {i+=1}
+        if i>=n || (i==first && part==0) || (i>first+1 && pattern.byte(first)==48) { return .None }
+        if pattern.byte(i)==125 { return .Some(i + 1) }
+        if pattern.byte(i)!=44 { return .None }
+        i+=1
+    }
+    .None
+}
+
+priv fn filter_pattern(raw: str) -> str fails { FilterIssue } {
+    let out=std.text.Builder.new()
+    let inside=false
+    let first=false
+    let quoted=false
+    let repeat=false
+    let i=0u64
+    while i<raw.len() {
+        let start=i
+        i += std.text.scalar_len(raw.byte(start))
+        let symbol=raw[start..i]
+        if quoted {
+            if symbol=="\\" && i<raw.len() && raw.byte(i)==69 {quoted=false;i+=1;continue}
+            if r#"\.+*?()|[]{}^$"#.contains(symbol) {out.push_str("\\")}
+            out.push_str(symbol)
+            continue
+        }
+        if symbol=="\\" {
+            if i==raw.len() || raw.byte(i)>=128 {fail .Escape}
+            let key=raw[i..i+1]
+            i+=1
+            first=false
+            repeat=false
+            if filter_class(key) is .Some(set) { out.push_str(set) }
+            else if !inside && key=="Q" {quoted=true}
+            else if !inside && (key=="b" || key=="B") {
+                out.push_str("(?-u:")
+                out.push_str(raw[start..i])
+                out.push_str(")")
+            } else if key=="a" {out.push_str("\\x07")}
+            else if (key=="x" || key=="p" || key=="P") && i<raw.len() && raw.byte(i)==123 {
+                while i<raw.len() && raw.byte(i)!=125 {i+=1}
+                if i<raw.len() {i+=1}
+                out.push_str(raw[start..i])
+            } else if digit(raw.byte(i-1)) {
+                let n=raw.byte(i-1).to_u64()-48
+                let initial=i
+                while i<raw.len() && i<initial+2 && raw.byte(i)>=48 && raw.byte(i)<=55 {
+                    n=n*8+raw.byte(i).to_u64()-48
+                    i+=1
+                }
+                if raw.byte(initial-1)>55 || (initial==i && n!=0) {fail .Backreference}
+                out.push_str(octal_escape(n))
+            } else {out.push_str(raw[start..i])}
+            continue
+        }
+        if inside {
+            // A second '[' in a Go character class is literal except
+            // for POSIX classes. Blood would start a nested set here.
+            if symbol=="[" && i<raw.len() && raw.byte(i)==58 {
+                let j=i+1
+                while j+1<raw.len() && !(raw.byte(j)==58 && raw.byte(j+1)==93) {j+=1}
+                if j+1<raw.len() {out.push_str(raw[start..j+2]);i=j+2;first=false;continue}
+            }
+            if symbol=="]" && !first {inside=false}
+            else if symbol=="[" || symbol=="]" || symbol=="&" || symbol=="~" {out.push_str("\\")}
+            out.push_str(symbol)
+            first=false
+            continue
+        }
+        if symbol=="[" {
+            inside=true
+            first=true
+            if i<raw.len() && raw.byte(i)==94 {i+=1}
+        }
+        let counted: Option<u64> = if symbol == "{" { repeat_end(raw, start) } else { .None }
+        if symbol == "*" || symbol == "+" || symbol == "?" || counted.is_some() {
+            if repeat {fail .Repeated}
+            if counted is .Some(end) {
+                for bound in std.text.split(raw[i..end-1].clone(),",") {
+                    if bound!="" && (std.text.parse_u64(bound) ?? 1001u64)>1000 {
+                        fail .Limit
+                    }
+                }
+                i=end
+            }
+            if i<raw.len() && raw.byte(i)==63 {i+=1}
+            repeat=true
+        } else {repeat=false}
+        out.push_str(raw[start..i])
+    }
+    out.to_str()
+}

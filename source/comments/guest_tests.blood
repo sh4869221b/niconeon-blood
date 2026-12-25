@@ -1,0 +1,60 @@
+namespace player
+
+test "guest API forwards only a verified plan with one language and distinct targets" {
+    let watch = r#"{"meta":{"status":200},"data":{"video":{"id":"sm9"},"comment":{"nvComment":{"server":"https://nvcomment.nicovideo.jp/","threadKey":"sample","params":{"language":"en-us","targets":[{"id":"1","fork":"main"}]}}}}}"#
+    let plan = plan_for(watch, "sm9")?.get()?
+    assert plan.host is .Standard
+    let params = std.json.Cursor.new(plan.body).field("params")?
+    assert unique_fields(params)? && params.field("language")?.as_str()? == "ja-jp"
+    assert plan.targets.len() == 1 && plan.targets[0].fork == "main"
+    assert plan_for(watch, "sm10")? is .None
+    let target = r#"{"id":"1","fork":"main"}"#
+    let duplicate = watch.replace(target, "$target,$target")
+    assert plan_for(duplicate, "sm9")? is .None
+    assert plan_for("$watch []", "sm9")? is .None
+    assert (try plan_for("{", "so7")) is .Err(_)
+}
+
+test "guest API accepts only known HTTPS origins without paths or credentials" {
+    for host in [ThreadHost.Public, ThreadHost.Standard, ThreadHost.Hyphenated] {
+        let url = "https://${host_name(host)}"
+        assert public_server(url).get()? == host
+        assert public_server("$url/").get()? == host
+        for suffix in ["/v1", "?x", ":444", ".invalid/", "#id"] {
+            assert public_server("$url$suffix") is .None
+        }
+    }
+    for bad in ["https://user@nvcomment.nicovideo.jp", "http://nvcomment.nicovideo.jp"] {
+        assert public_server(bad) is .None
+    }
+}
+
+test "HTTP status, partial content, length, byte limit and UTF-8 are separate failures" {
+    let request = HttpsRequest { host: "test.invalid", path: "/", limit: 3 }
+    assert (try check_status(403)) is .Err(.Status(403))
+    assert (try check_status(206)) is .Err(.Status(206))
+    assert (try absent_header(.ContentRange, 122)) is .Err(.Partial)
+    assert (try check_length(4, 3)) is .Err(.TooLarge)
+    check_status(200)?
+    absent_header(.ContentRange, 12150)?
+    absent_header(.Length, 12150)?
+    check_length(3, 3)?
+    check_payload(request, .None, "光")?
+    assert (try check_payload(request, .None, "光分")) is .Err(.TooLarge)
+    assert (try check_payload(request, .Some(2), "a")) is .Err(.Truncated)
+    assert (try check_payload(request, .Some(0), "x")) is .Err(.Truncated)
+    assert (try check_payload(request, .None, b"")) is .Err(.Empty)
+    assert (try check_payload(request, .Some(1), [255u8])) is .Err(.InvalidUtf8)
+    let image = HttpsRequest { content: .Binary, ..request }
+    check_payload(image, .Some(1), [255u8])?
+}
+
+test "an absent header, failed query and elapsed deadline cannot share a success path" {
+    request_deadline(30000)?
+    assert (try request_deadline(30001)) is .Err(.Deadline)
+    assert http_error(.Receive, 12002) is .Deadline
+    assert http_error(.Connect, 12029) is .Native { step: .Connect, code: 12029 }
+    assert (try absent_header(.Length, 122)) is .Err(.Native { step: .Headers, code: 122 })
+    assert (try absent_header(.Length, 12153)) is .Err(.Native { step: .Headers, code: 12153 })
+    assert (try absent_header(.ContentRange, 12002)) is .Err(.Deadline)
+}

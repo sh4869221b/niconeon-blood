@@ -1,0 +1,103 @@
+namespace player
+
+// All network bytes used here are synthetic. Only the HTTP result is
+// replaced. The player receives the normal validated, scoped rows.
+priv fn probe_select_source(mut app:App,command:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !click_option(mut app,MENU,COMMENT_MENU) || app.m.popup.kind != .Page(.Comments) {return false}
+    for i in 0..app.m.popup.items.len() {
+        let item=app.m.popup.items[i]
+        if item.id==command && !item.disabled {return test_click(mut app,MENU_ID+i)}
+    }
+    false
+}
+priv fn test_list_snapshot(app:App,count:u64,peak:u64,op: CommentSource) -> bool {
+    let i=child_index(app,COMMENT_LIST)
+    if i>=app.windows.len() || app.flow.source!=op || app.windows[i].count!=count ||
+       app.m.rows.len()!=count || app.m.heat.max!=peak || app.m.heat.counts.len()!=16 {return false}
+    let total=0u64
+    for n in app.m.heat.counts {total+=n}
+    total==count && app.windows[i].change==app.flow.revision+1 && app.windows[i].media==app.m.media
+}
+priv fn probe_press_row(mut app:App,press:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let i=child_index(app,COMMENT_LIST)
+    if i>=app.windows.len() || !in_window(app.windows[i].s,LIST_ACTION) {return false}
+    let h=app.windows[i].s.hwnd
+    let r=area_for(app.windows[i].s,LIST_ACTION)
+    let pt=local_point(app.windows[i].s,cx(r),cy(r))
+    if Win.post(h,0x200,0,pt)==0 || Win.post(h,if press {0x201u32} else {0x202u32},if press {1u64} else {0u64},pt)==0 {return false}
+    advance_test(mut app,50) && (app.windows[i].s.down==LIST_ACTION)==press
+}
+priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.p.t.state != .Paused || app.p.overlay.active.len()==0 {return false}
+    let comment=app.p.overlay.active[0]
+    if !token_valid(app.m.rows[comment.row].poster) {return false}
+    let h=app.s.hwnd
+    let area=comment.area
+    let from=local_point(app.s,cx(area),cy(area))
+    let mid=local_point(app.s,cx(area)+10.0,cy(area)+8.0)
+    if Win.post(h,0x200,0,from)==0 || Win.post(h,0x201,1,from)==0 || Win.post(h,0x200,1,mid)==0 {return false}
+    if !advance_test(mut app,80) || !(app.m.drag is .Poster(_)) || !in_window(app.s,NG_DROP) {return false}
+    key_main(mut app, KeyStroke { key: 121, shift: true })
+    if app.m.popup.kind != .Closed || !(app.m.drag is .Poster(_)) || Win.get_capture()!=h {return false}
+    log("probe=drag-owns-context-shortcut-ok")
+    let target=area_for(app.s,NG_DROP)
+    let to=local_point(app.s,cx(target),cy(target))
+    if Win.post(h,0x200,1,to)==0 || Win.post(h,0x202,0,to)==0 || !advance_test(mut app,80) {return false}
+    if app.p.t.state != .Paused || app.rules.entries.len()!=1 || app.m.undo=="" || app.m.rows.len()!=1 || app.m.heat.max!=1 {return false}
+    key_main(mut app, KeyStroke { key: 90, ctrl: true })
+    if !advance_test(mut app,85) || app.m.undo!="" || app.rules.entries.len()!=0 || app.m.rows.len()!=3 || app.m.heat.max!=2 {return false}
+    log("probe=overlay-drag-block-undo-ok")
+    true
+}
+priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !app.m.config.offline || app.m.media!=first || app.p.t.state != .Paused {return false}
+    let movie="sm900900900"
+    let signing=signer(app.m.profile)
+    defer {close_signer(mut signing)}
+    if signing.provider==0 {return false}
+    let earlier=Comment {body:"保存分の行",ms:3400,origin:mac(signing,"history/identity","older"),poster:"u${mac(signing,"poster/u","earlier")}",posted:1550000000,main:true}
+    let q=CommentQuery {op: .Store,profile:app.m.profile.clone(),video:movie.clone(),rows:[earlier]}
+    if !query_comments(q,0).saved {return false}
+    q.op = .Load(.AddHistory)
+    if !query_comments(q,0).saved {return false}
+    let media_time=app.p.t.media
+    if !probe_select_source(mut app,CHANGE_ID) || !child_type(mut app,CHANGE_ID,"sm?!",true) || app.m.video_id==movie {return false}
+    if !child_type(mut app,CHANGE_ID,movie,true) || !settled(mut app) || app.m.video_id!=movie ||
+       !child_shortcut(mut app,76,COMMENT_LIST) || !test_list_snapshot(app,1,1,.Loaded(.Cache)) || app.m.heat.counts[3]!=1 {
+        log("probe=cached-source-failed");return false
+    }
+    let failed=CommentData {error:"公開コメントの取得に失敗しました"}
+    resolved_lookup(mut app, .Public, move failed)
+    if !advance_test(mut app,0) || !test_list_snapshot(app,1,1,.Loaded(.Cache)) || !app.m.status.contains("保存分を表示") {return false}
+    log("probe=manual-id-and-cache-fallback-ok")
+    // Hold down NG for the cached poster, publish another poster and only
+    // then release the button. A different user must never inherit this press.
+    if !probe_press_row(mut app,true) {return false}
+    let batch=page_batch(fake_page(),movie) ?? Batch {error:PAST_BAD}
+    let reply=bind_batch(mut batch,signing,false)
+    if !reply.complete || !reply.ok || reply.rows.len()!=2 {return false}
+    resolved_lookup(mut app, .Public, move reply)
+    if !advance_test(mut app,0) || !test_list_snapshot(app,2,2,.Loaded(.Public)) || !app.flow.seed ||
+       !probe_press_row(mut app,false) || app.rules.entries.len()!=0 {log("probe=stale-ng-press");return false}
+    log("probe=new-list-cancels-old-press-ok")
+    if !child_click(mut app,COMMENT_LIST,HISTORY_ADD) || !settled(mut app) || !test_list_snapshot(app,3,2,.Loaded(.AddHistory)) ||
+       app.m.heat.counts[0]!=2 || app.m.heat.counts[3]!=1 || app.m.media!=first || app.p.t.media!=media_time || app.p.t.state != .Paused {
+        log("probe=history-publish-failed");return false
+    }
+    let i=child_index(app,COMMENT_LIST)
+    if !app.windows[i].detail.contains("UTC") || in_window(app.windows[i].s,HISTORY_REFRESH) {return false}
+    if !child_click(mut app,COMMENT_LIST,HISTORY_SHOW) || !settled(mut app) || !test_list_snapshot(app,3,2,.Loaded(.ShowHistory)) {return false}
+    if !child_click(mut app,COMMENT_LIST,LIST_ACTION) || !test_list_snapshot(app,1,1,.Loaded(.ShowHistory)) || app.m.heat.counts[0]!=0 {return false}
+    if !child_click(mut app,COMMENT_LIST,TAB_ID+1) || !child_click(mut app,COMMENT_LIST,LIST_ACTION) ||
+       !child_click(mut app,COMMENT_LIST,TAB_ID) || !test_list_snapshot(app,3,2,.Loaded(.ShowHistory)) {return false}
+    if !close_child(mut app,COMMENT_LIST) {return false}
+    log("probe=history-list-heatmap-filter-ok")
+    if !test_click(mut app,START) || !probe_block_drag(mut app) {log("probe=block-drag-failed");return false}
+    if !probe_select_source(mut app,FETCH) || !settled(mut app) || app.m.heat.max!=1 || !(app.flow.source is .Loaded(.Cache)) ||
+       !probe_select_source(mut app,HISTORY_SHOW) || !settled(mut app) || app.m.heat.max!=2 || !history_view(app.flow) {return false}
+    log("probe=cache-history-menu-ok")
+    if !trial_past_ui(mut app,signing) {log("probe=past-workflow-failed");return false}
+    if !probe_drop(app.s.hwnd,first,false) || !settled(mut app) || app.m.media!=first || !(app.flow.source is .Loaded(.Sidecar)) ||
+       app.m.video_id!="sm9" || app.m.rows.len()!=2 || !test_click(mut app,PAUSE) {return false}
+    app.p.t.state == .Paused && app.m.config.offline && app.windows.len()==0
+}

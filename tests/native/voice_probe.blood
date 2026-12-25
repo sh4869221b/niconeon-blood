@@ -1,0 +1,76 @@
+namespace player
+
+/// Use the included synchronization clip, at zero output gain. The
+/// packaged player has no test mode and no failure injection.
+priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
+    let p=Playback {}
+    p.a.muted=true
+    defer {close_audio(mut p.a)}
+    if !audio_init(mut p.a,path,100) {
+        log("probe=voice-endpoint-unavailable")
+        return env("NICONEON_REQUIRE_VOICE")!="1"
+    }
+    if !prime_audio(mut p.a) || p.a.count<1 {return false}
+    p.audio_ok=true
+    p.t.source = .Voice
+    p.t.state = .Paused
+    let old=p.a.voice
+    let decoded=p.a.decoded
+    let count=p.a.count
+    let head=p.a.buffers[p.a.head]
+    if head==0 {return false}
+    // Make a new voice unavailable without breaking the existing one.
+    let engine=p.a.engine
+    p.a.engine=0
+    let accepted=change_rate(mut p,115)
+    p.a.engine=engine
+    if accepted || p.a.running || p.t.state != .Paused || p.a.voice!=old || p.a.count!=count ||
+        p.a.buffers[p.a.head]!=head || p.a.decoded!=decoded || p.t.speed!=100 {return false}
+    if !change_rate(mut p,200) || p.a.voice==old || p.a.running ||
+        p.t.speed!=200 || p.a.speed!=200 || p.a.epochs!=2 || p.a.decoded!=decoded {return false}
+    pause(mut p,false)
+    if !wait_for_voice(mut p) {log("probe=voice-start-failed");return false}
+    let scratch=App {}
+    scratch.p=move p
+    scratch.m.media="sync.mp4"
+    scratch.p.t.length=16*SECOND
+    let playing=scratch.p.a.voice
+    let old_count=scratch.p.a.count
+    let mark=scratch.p.t.media
+    user_seek(mut scratch,SECOND*7)
+    p=move scratch.p
+    if !scratch.m.problem || p.t.source != .Voice || p.t.state == .Paused || !p.a.running || p.a.voice!=playing ||
+        p.a.count!=old_count || p.t.media!=mark || !wait_for_voice(mut p) {return false}
+    log("probe=refused-seek-kept-audio")
+    let active=p.a.voice
+    let epoch=p.a.epochs
+    let pos=p.t.media
+    p.a.engine=0
+    let accepted_again=change_rate(mut p,75)
+    p.a.engine=engine
+    if accepted_again || p.t.state == .Paused || !p.a.running || p.a.voice!=active || p.a.epochs!=epoch ||
+        p.t.speed!=200 || !wait_for_voice(mut p) || p.t.media<=pos {return false}
+    for speed in [75u64,115u64,175u64,100u64,200u64] {
+        let voice=p.a.voice
+        let before=p.t.media
+        let .Some(rate) = SpeedPercent.check(speed) else { return false }
+        if !change_rate(mut p,rate) || p.t.speed!=speed || p.a.speed!=speed || !p.a.running ||
+            p.a.voice==voice || p.a.base<before || p.t.source != .Voice || !p.audio_ok || !p.a.muted ||
+            !wait_for_voice(mut p) || p.t.media<=before || p.t.media!=audio_time(p.a) {return false}
+    }
+    pause(mut p,true)
+    if p.t.state != .Paused || p.a.running || p.a.underruns!=0 {return false}
+    log("probe=voice-switch-and-rollback-ok")
+    true
+}
+priv fn wait_for_voice(mut p:Playback) -> bool needs {Win,Com,std.Unsafe} {
+    let start=Win.ticks()
+    let pos=p.t.media
+    while Win.ticks()-start<3000 {
+        tick(mut p)
+        if !p.audio_ok || p.t.source != .Voice {return false}
+        if p.t.media>pos+SECOND/10 {return true}
+        Win.sleep(5)
+    }
+    false
+}

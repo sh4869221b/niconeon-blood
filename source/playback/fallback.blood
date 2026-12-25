@@ -1,0 +1,109 @@
+namespace player
+
+/// Contiguous NV12 with the decoder's SDR color information. Only selected if hardware
+/// processing is unavailable or explicitly disabled for diagnostics.
+priv struct Software {
+    coeff:Coefficients=Coefficients {}
+    width: u64 = 0
+    height: u64 = 0
+    stride: u64 = 0
+    out_w: u64 = 0
+    out_h: u64 = 0
+    top: u64 = 0
+    rows: u64 = 0
+    source: Vec<u8> = []
+    bgra: Vec<u32> = []
+    x: Vec<u64> = []
+}
+
+priv fn configure_software(mut s: Software, t: u64, width: u32, height: u32, area:VideoArea) -> bool needs { Com, std.Unsafe } {
+    if width < 2 || height < 2 || width > 8192 || height > 8192 || width%2 != 0 || height%2 != 0 { return false }
+    let stride: [u32;1] = [0]
+    if Com.get_u32(slot(t,7),t,STRIDE,mut stride) < 0 { stride[0] = width }
+    if stride[0] < width || stride[0] > 16384 { return false }
+    s.width = width.to_u64()
+    s.height = height.to_u64()
+    s.stride = stride[0].to_u64()
+    s.source = Vec.filled<u8>(s.stride*s.height*3/2,0)
+    apply_crop(mut s,area)
+    s.bgra = Vec.filled<u32>(s.out_w*s.out_h,0)
+    true
+}
+priv fn apply_crop(mut s:Software,area:VideoArea) {
+    let size=output_raster(area, .Software)
+    s.out_w=size.w.to_u64()
+    s.out_h=size.h.to_u64()
+    s.top=area.y.to_u64()
+    s.rows=area.h.to_u64()
+    s.x.clear()
+    for x in 0..s.out_w {s.x.push(area.x.to_u64()+(2*x+1)*area.w.to_u64()/(2*s.out_w))}
+}
+priv fn source_row(s:Software,y:u64) -> u64 {s.top+(2*y+1)*s.rows/(2*s.out_h)}
+priv fn byte_channel(value: i32) -> u32 {
+    if value <= 0 { return 0 }
+    if value >= 65280 { return 255 }
+    (value >> 8).to_u32()
+}
+
+priv fn convert_nv12(mut s: Software) {
+    let base = s.stride*s.height
+    for y in 0..s.out_h {
+        let row = source_row(s,y)
+        let luma = row*s.stride
+        let chroma = base + (row/2)*s.stride
+        for x in 0..s.out_w {
+            let col = s.x[x]
+            let uv = chroma + (col/2)*2
+            s.bgra[y*s.out_w+x]=bgra_word(s.coeff,s.source[luma+col].to_i32(),
+                s.source[uv].to_i32(),s.source[uv+1].to_i32())
+        }
+    }
+}
+
+// A locked pointer never escapes this function. Unlock before touching
+// the graphics context, then release the buffer on every return path.
+priv fn copy_nv12(mut dest: [u8], sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    if Com.out(slot(sample,41), sample, mut p) < 0 || p[0] == 0 { return false }
+    let buf = p[0]
+    defer { release(buf) }
+    let len: [u32;1] = [0]
+    if Com.lock(slot(buf,3), buf, mut p, 0, mut len) < 0 { return false }
+    defer { let _ = Com.unlock(slot(buf,4), buf) }
+    if p[0] == 0 || dest.len() != len[0].to_u64() { log("error=NV12-size"); return false }
+    Win.copy_out(mut dest, p[0], dest.len())
+    true
+}
+
+priv fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+    copy_nv12(mut s.source, sample) && upload_nv12(mut s, g)
+}
+priv fn upload_nv12(mut s:Software,g:Graphics) -> bool needs {Com,std.Unsafe} {
+    if g.surface.texture==0 || g.surface.raster.w.to_u64()!=s.out_w || g.surface.raster.h.to_u64()!=s.out_h ||
+        s.bgra.len()!=s.out_w*s.out_h {return false}
+    convert_nv12(mut s)
+    Com.update(slot(g.ctx,48),g.ctx,g.surface.texture,0,0,s.bgra,g.surface.raster.w*4,0)
+    true
+}
+
+test "NV12 black and white stay in legal BGRA range" {
+    assert byte_channel(-1) == 0
+    assert byte_channel(128) == 0
+    assert byte_channel(219*298+128) == 255
+    assert byte_channel(99999) == 255
+}
+
+test "CPU conversion samples valid luma coordinates and leaves chroma at the coded height" {
+    let s=Software {width:480,height:272,stride:512}
+    apply_crop(mut s,VideoArea {w:480,h:270})
+    assert s.x.len()==480 && s.x[0]==0 && s.x[479]==479
+    assert source_row(s,0)==0 && source_row(s,269)==269
+    assert s.stride*s.height==512*272
+    apply_crop(mut s,VideoArea {x:4,y:6,w:470,h:260})
+    assert s.x.len()==470 && s.x[0]==4 && s.x[469]==473
+    assert source_row(s,0)==6 && source_row(s,259)==265
+    assert s.stride*s.height==512*272
+    apply_crop(mut s,VideoArea {w:3840,h:2160})
+    assert s.out_w==1920 && s.out_h==1080
+    assert s.x[0]==1 && s.x[1919]==3839 && source_row(s,0)==1 && source_row(s,1079)==2159
+}

@@ -1,0 +1,243 @@
+namespace player
+
+/// v1 persists an integer. UI policy and the isolated WebView profile
+/// share the same choice, including the System fallback.
+@derive(Copy, Eq)
+priv enum ThemeMode { System, Light, Dark }
+
+priv fn theme_mode(value: u64) -> ThemeMode fails { std.NotFound } {
+    match value {
+        0 => .System
+        1 => .Light
+        2 => .Dark
+        _ => fail std.NotFound {}
+    }
+}
+
+priv fn theme_code(mode: ThemeMode) -> u32 {
+    match mode { .System => 0, .Light => 1, .Dark => 2 }
+}
+
+priv fn theme_label(mode: ThemeMode) -> str {
+    match mode { .System => "システム", .Light => "ライト", .Dark => "ダーク" }
+}
+
+priv fn appearance(config: Settings) -> ThemeMode {
+    theme_mode(config.theme) ?? .System
+}
+
+@derive(Copy)
+priv struct DesktopDefaults {
+    light: bool = true
+    animate: bool = true
+    transparent: bool = true
+    accent: Option<u32> = .None
+}
+
+@derive(Copy)
+priv enum DesktopColors {
+    Standard(DesktopDefaults)
+    Contrast { background: u32, text: u32, highlight: u32, on_highlight: u32 }
+}
+
+priv struct Theme {
+    dark: bool = true
+    contrast: bool = false
+    still: bool = false
+    opaque: bool = false
+    text_percent: u32 = 100
+    bg: u32 = 0x10151e
+    bar: u32 = 0x161d28
+    raised: u32 = 0x202a39
+    hover: u32 = 0x293649
+    line: u32 = 0x303d4e
+    text: u32 = 0xf1f6fc
+    muted: u32 = 0xa6b6ca
+    accent: u32 = 0x56e4c3
+    on_accent: u32 = 0x0a302a
+    select: u32 = 0x16423f
+    inactive: u32 = 0x313d4d
+    focus: u32 = 0x80bfff
+    danger: u32 = 0xff9499
+    video: u32 = 0x070b11
+    on_select: u32 = 0xf1f6fc
+}
+priv fn light_palette() -> Theme {
+    Theme { dark:false,bg:0xf3f6fa,bar:0xffffff,raised:0xe9eff5,hover:0xdfeaf2,line:0xc9d5e2,
+        text:0x122033,muted:0x4d6076,accent:0x007961,on_accent:0xffffff,select:0xc9f4e9,
+        inactive:0xdde6f1,focus:0x0057ba,danger:0xb72638,video:0x090f17,on_select:0x083b34 }
+}
+priv fn reverse_rgb(c: u32) -> u32 { ((c&255)<<16) | (c&0xff00) | ((c>>16)&255) }
+priv fn preference(key: str, label: str) -> u32 needs { Win } fails { std.NotFound } {
+    let data: [u32;1] = [0]
+    let n: [u32;1] = [4]
+    if Win.reg_dword(-2147483647, wide(key), wide(label), 0x10, 0, mut data, mut n) != 0 || n[0] != 4 {
+        fail std.NotFound {}
+    }
+    data[0]
+}
+
+priv fn registry_flag(label: str) -> bool needs { Win } {
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+    (preference(key, label) ?? 1) != 0
+}
+
+priv fn linear_ink(channel:u32) -> f64 {
+    let x=(channel & 255).to_f64()/255.0
+    if x<=0.04045 {x/12.92} else {std.f64.pow((x+0.055)/1.055,2.4)}
+}
+priv fn luminance(c:u32) -> f64 {
+    linear_ink(c>>16)*0.2126+linear_ink(c>>8)*0.7152+linear_ink(c)*0.0722
+}
+priv fn color_ratio(a:u32,b:u32) -> f64 {
+    let x=luminance(a)+0.05
+    let y=luminance(b)+0.05
+    if x>y {x/y} else {y/x}
+}
+priv fn mix_ink(base:u32,tint:u32,pct:u32) -> u32 {
+    let color=0u32
+    for shift in [0u32,8u32,16u32] {
+        let a=(base>>shift)&255
+        let b=(tint>>shift)&255
+        color|=((a*(100-pct)+b*pct+50)/100)<<shift
+    }
+    color
+}
+// Use the Windows accent as the starting point. It may be as dark as
+// the sidebar or as bright as white. The same ink is used on buttons,
+// switches, the seek track, links and hover/selection indicators.
+priv fn desktop_accent(mut t:Theme,accent:u32) {
+    if t.contrast {return}
+    let color=accent
+    for step in 0..21u32 {
+        color=mix_ink(accent,t.text,step*5)
+        if color_ratio(color,t.bar)>=4.5 && color_ratio(color,t.raised)>=3.0 {break}
+    }
+    t.accent=color
+    t.on_accent=if color_ratio(color,0x000000)>=color_ratio(color,0xffffff) {0u32} else {0xffffffu32}
+    t.select=mix_ink(t.bar,color,if t.dark {27u32} else {18u32})
+    t.on_select=t.text
+    t.focus=mix_ink(color,t.text,24)
+}
+priv fn text_preference(raw:u32) -> u32 {
+    if raw>=100 && raw<=500 {raw} else {100u32}
+}
+priv fn contrast_theme(bg:u32,fg:u32,hi:u32,on:u32) -> Theme {
+    Theme {dark:luminance(bg)<luminance(fg),contrast:true,still:true,opaque:true,bg,bar:bg,raised:bg,hover:hi,line:fg,text:fg,
+        muted:fg,accent:hi,on_accent:on,select:hi,inactive:bg,focus:fg,danger:fg,video:bg,on_select:on}
+}
+priv fn row_ink(t:Theme,selected:bool,active:bool,hover:bool) -> u32 {
+    if (selected && active) || (!selected && t.contrast && hover) {t.on_select} else {t.text}
+}
+/// High contrast owns every color regardless of app or desktop preference.
+priv fn resolve_theme(mode: ThemeMode, desktop: DesktopColors, size: u32) -> Theme {
+    let theme = match desktop {
+        .Contrast { background, text, highlight, on_highlight } => contrast_theme(background, text, highlight, on_highlight)
+        .Standard(defaults) => {
+            let light = match mode {
+                .System => defaults.light
+                .Light => true
+                .Dark => false
+            }
+            let t = if light { light_palette() } else { Theme {} }
+            if mode is .System && defaults.accent is .Some(color) { desktop_accent(mut t, color) }
+            t.still = !defaults.animate
+            t.opaque = !defaults.transparent
+            t
+        }
+    }
+    theme.text_percent = text_preference(size)
+    theme
+}
+
+priv fn desktop_colors(mode: ThemeMode) -> DesktopColors needs { Win } {
+    let contrast: [u32;4] = [16, 0, 0, 0]
+    if Win.system_settings(0x42, 16, mut contrast, 0) != 0 && (contrast[1] & 1) != 0 {
+        return .Contrast {
+            background: reverse_rgb(Win.sys_color(5)), text: reverse_rgb(Win.sys_color(8))
+            highlight: reverse_rgb(Win.sys_color(13)), on_highlight: reverse_rgb(Win.sys_color(14))
+        }
+    }
+    let animation: [u32;1] = [1]
+    let _ = Win.system_settings(0x1042, 0, mut animation, 0)
+    let defaults = DesktopDefaults {
+        animate: animation[0] != 0, transparent: registry_flag("EnableTransparency")
+    }
+    if mode is .System {
+        defaults.light = registry_flag("AppsUseLightTheme")
+        if (try preference(r"Software\Microsoft\Windows\DWM", "AccentColor")) is .Ok(raw) {
+            // DWM stores this DWORD as AABBGGRR.
+            defaults.accent = .Some(reverse_rgb(raw & 0xffffff))
+        }
+    }
+    .Standard(defaults)
+}
+
+priv fn current_theme(mode: ThemeMode) -> Theme needs { Win } {
+    let size = preference(r"Software\Microsoft\Accessibility", "TextScaleFactor") ?? 100
+    resolve_theme(mode, desktop_colors(mode), size)
+}
+
+priv fn set_window_theme(hwnd: u64,theme: Theme) needs { Win } {
+    let dark=if theme.dark && !theme.contrast {1u32} else {0u32}
+    if Win.dwm_attr(hwnd,20,[dark],4)<0 { let _=Win.dwm_attr(hwnd,19,[dark],4) }
+    let _=Win.default_theme(hwnd,wide(if dark==1 {"DarkMode_Explorer"} else {"Explorer"}),0)
+}
+
+test "text palettes distinguish selection and COLORREF swaps red and blue" {
+    assert reverse_rgb(0x123456)==0x563412
+    for t in [Theme {},light_palette()] {
+        assert t.select!=t.inactive && t.on_accent!=t.accent && t.text!=t.bar && t.focus!=t.bg
+    }
+}
+
+test "inactive high contrast selections keep window ink even under the pointer" {
+    for t in [contrast_theme(0,0xffffff,0xffff00,0),contrast_theme(0xffffff,0,0x0040bf,0xffffff)] {
+        assert t.contrast && t.still && t.opaque
+        assert row_ink(t,true,true,false)==t.on_select && row_ink(t,true,false,true)==t.text
+        assert row_ink(t,false,false,true)==t.on_select && row_ink(t,false,true,false)==t.text
+        assert t.inactive==t.bg && t.text!=t.bg && t.select!=t.on_select
+    }
+}
+
+test "Windows accent extremes preserve legible controls with opaque selections" {
+    for base in [Theme {},light_palette()] {
+        for color in [0u32,0xffffffu32,0xffff00u32,0x0040bfu32,0x0078d4u32,base.raised,base.bar] {
+            let t=base.clone()
+            desktop_accent(mut t,color)
+            assert color_ratio(t.accent,t.bar)>=4.5 && color_ratio(t.accent,t.raised)>=3.0
+            assert color_ratio(t.on_accent,t.accent)>=4.5 && color_ratio(t.on_select,t.select)>=4.5
+            assert color_ratio(t.focus,t.bar)>=3.0 && t.select!=t.inactive
+        }
+    }
+    let hc=contrast_theme(0,0xffff00,0x55ff44,0)
+    desktop_accent(mut hc,0x7642aa)
+    assert hc.accent==0x55ff44 && hc.on_accent==0
+    assert reverse_rgb(0xffd47800u32&0xffffff)==0x0078d4
+    assert text_preference(0)==100 && text_preference(125)==125 && text_preference(501)==100
+}
+
+test "Windows contrast overrides explicit palettes and reduced motion follows the desktop" {
+    let contrast = DesktopColors.Contrast {
+        background: 0xfefefe, text: 0, highlight: 0x101078, on_highlight: 0xffffff
+    }
+    let desk = DesktopColors.Standard(DesktopDefaults {
+        light: false, animate: false, transparent: false, accent: .Some(0xff0000)
+    })
+    for raw in 0..3u64 {
+        let mode = theme_mode(raw) ?? .System
+        assert theme_code(mode).to_u64() == raw && theme_label(mode) != ""
+        let high = resolve_theme(mode, contrast, 150)
+        assert high.text_percent == 150 && high.contrast && high.still && high.opaque
+        assert !high.dark && high.bg == 0xfefefe && high.accent == 0x101078
+        let t = resolve_theme(mode, desk, 99)
+        assert t.text_percent == 100 && !t.contrast && t.still && t.opaque
+        assert t.dark == (raw != 1)
+        if mode is .Light { assert t.accent == light_palette().accent }
+        if mode is .Dark { assert t.accent == (Theme {}).accent }
+        if mode is .System { assert t.accent != (Theme {}).accent }
+    }
+    let defaults = resolve_theme(.System, .Standard(DesktopDefaults {}), 125)
+    assert !defaults.dark && !defaults.still && !defaults.opaque && defaults.text_percent == 125
+    assert !settings_valid(Settings { theme: 3 })
+}

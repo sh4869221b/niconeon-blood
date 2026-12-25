@@ -1,0 +1,247 @@
+namespace player
+
+@derive(Copy)
+priv struct Thumb {
+    bitmap:u64=0
+    width:u64=0
+    height:u64=0
+    failed:bool=false
+}
+priv struct Images {
+    cache:Map<str,Thumb>=Map.new()
+    epoch:u64=0
+    wanted:Vec<str>=[]
+    active:Vec<ImageJob>=[]
+    stale:Vec<Job>=[]
+    offline:bool=false
+}
+priv fn clear_images(mut images:Images) needs { Com,std.Unsafe } {
+    for k in images.cache.keys_view() {
+        if images.cache.get_view(k) is .Some(t) { release(t.bitmap) }
+    }
+    images.cache=Map.new()
+    images.epoch+=1
+}
+priv fn thumb_rect(prefs:PanelPrefs,row:Rect) -> Rect {
+    let width=minf(44.0+22.0*prefs.size.to_f32(),maxf(32.0,(row.w-124.0)*0.7))
+    rect(row.x+9.0,cy(row)-width*0.31,width,width*0.62)
+}
+priv fn render_thumb(s:Screen,row:Rect,prefs:PanelPrefs,e:Entry,images:Images) needs { Com,std.Unsafe } {
+    let r=thumb_rect(prefs,row)
+    let t=s.palette
+    pill(s.paint,r,4.0,t.raised)
+    if images.cache.get_view(e.video) is .Some(pic) && pic.bitmap!=0 {
+        image(s.paint,pic.bitmap,fit_aspect(r,pic.width.to_f32(),pic.height.to_f32()))
+        return
+    }
+    if e.dir { icon(s.paint,r,FOLDER,false,t.muted) }
+    else if video_name(e.name) { play_mark(s.paint,cx(r),cy(r),7.0,t.muted) }
+    else { outline(s.paint,rect(cx(r)-5.0,cy(r)-6.0,10.0,12.0),1.5,1.3,t.muted) }
+}
+priv fn hover_image(s:Screen,lib:Library,images:Images) needs { Com,std.Unsafe } {
+    if !s.active || !lib.prefs.thumbs || s.hot<THUMB_ID || s.hot>=THUMB_ID+lib.visible.len() { return }
+    let row=at(lib,s.hot-THUMB_ID)
+    if images.cache.get_view(row.video) is .Some(pic) && pic.bitmap!=0 {
+        let w=minf(360.0,s.width-50.0)
+        let h=minf(250.0,s.height-70.0)
+        let r=fit_aspect(rect(0.0,0.0,w,h),pic.width.to_f32(),pic.height.to_f32())
+        let area=rect(minf(s.width-r.w-16.0,s.x+32.0),boundf(s.y-r.h/2.0,16.0,s.height-r.h-16.0),r.w,r.h)
+        if !s.palette.opaque {shade(s.paint,inset(area,-9.0),9.0,0x000000,0.52)}
+        pill(s.paint,inset(area,-5.0),6.0,s.palette.raised)
+        if s.palette.opaque {outline(s.paint,inset(area,-5.0),6.0,1.5,s.palette.line)}
+        image(s.paint,pic.bitmap,area)
+    }
+}
+priv fn column_cells(p:PanelPrefs,r:Rect) -> Vec<Rect> {
+    let row=inset(r,4.0)
+    let x=if p.thumbs {right(thumb_rect(p,row))+8.0} else {14.0f32}
+    let w=maxf(30.0,right(row)-x-9.0)
+    let total:u64=0
+    for i in 0..5u64 { if column_on(p.columns,i) { total+=p.weights[i] } }
+    let out:Vec<Rect>=[]
+    for i in 0..5u64 {
+        if !column_on(p.columns,i) { out.push(Rect {}); continue }
+        let width=w*p.weights[i].to_f32()/total.to_f32()
+        out.push(rect(x,row.y,width,row.h))
+        x+=width
+    }
+    out
+}
+priv fn draw_columns(mut s:Screen,prefs:PanelPrefs,r:Rect) needs { Com,std.Unsafe } {
+    let t=s.palette
+    box(s.paint,r,t.bg)
+    hit(mut s,COLUMNS,r,"列を選択 · 境界をドラッグして調整",false)
+    let cells=column_cells(prefs,r)
+    if prefs.columns==0 { label(mut s,rect(14.0,r.y,r.w-28.0,r.h),"ファイル名",11.5,t.muted) }
+    let visible=visible_cols(prefs.columns)
+    for j in 0..visible.len() {
+        let i=visible[j]
+        let b=cells[i]
+        label(mut s,rect(b.x+1.0,b.y,b.w-5.0,b.h),col_name(i),11.5,t.muted)
+        if j+1<visible.len() {
+            let x=right(b)-2.5
+            let id=DIVIDER_ID+i
+            line(s.paint,x,r.y+7.0,x,bottom(r)-7.0,if s.hot==id {2.5f32} else {1.0f32},if s.hot==id {t.accent} else {t.line})
+            hit(mut s,id,rect(x-4.0,r.y,8.0,r.h),"列幅を調整",false)
+        }
+    }
+}
+// Preserve a legible name and time even with a large thumbnail at
+// minimum panel width. The row tooltip always has seconds and exact bytes.
+priv fn entry_details(mut s:Screen,r:Rect,time:str,bytes:u64,folder:bool,color:u32) needs {Com,std.Unsafe} {
+    let size=if folder {""} else {size_label(bytes)}
+    let reserved=if folder {0.0f32} else {text_glyph(mut s,size,10.5,false).w+8.0}
+    if !folder {draw_text(mut s,r,size,10.5,color,2,false)}
+    let room=r.w-reserved
+    if room<8.0 {return}
+    let stamp=time.clone()
+    if time.len()==20 && time.is_char_boundary(17) {
+        stamp=time[0..17].clone()
+        if text_glyph(mut s,stamp,10.5,false).w>room {stamp=time[2..17].clone()}
+        if text_glyph(mut s,stamp,10.5,false).w>room {stamp=time[2..10].clone()}
+    }
+    fit_label(mut s,rect(r.x,r.y,room,r.h),stamp,10.5,color,false)
+}
+priv fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Identity) needs { Win,Com,std.Unsafe } {
+    let t=s.palette
+    let row=at(lib,pos)
+    let active=s.active && s.focus==LIBRARY
+    let hot=s.hot==ROW_ID+pos || s.hot==THUMB_ID+pos || s.hot==FOLDER_ROW_ID+pos
+    let foreground=row_ink(t,row.selected,active,hot)
+    let outer=rect(r.x+5.0,r.y+1.0,r.w-11.0,r.h-2.0)
+    if row.selected { pill(s.paint,outer,5.0,if active {t.select} else {t.inactive}) }
+    else if hot { pill(s.paint,outer,5.0,t.hover) }
+    if row.selected && !active && t.contrast {outline(s.paint,outer,5.0,1.4,t.text)}
+    let marker=if t.contrast {foreground} else {t.accent}
+    if pos==lib.cursor && active {pill(s.paint,rect(5.0,r.y+6.0,3.0,r.h-12.0),1.5,if t.contrast {foreground} else {t.focus})}
+    if same_id(row.id,playing) {circle(s.paint,r.w-12.0,cy(r),3.0,marker)}
+    let modified=date_modified(row.modified)
+    let hint=if row.dir {"${row.name}   ·   $modified"} else {"${row.name}   ·   $modified   ·   ${row.bytes} バイト"}
+    hit(mut s,ROW_ID+pos,r,hint,false)
+    let prefs=lib.prefs
+    let x=14.0f32
+    if prefs.thumbs {
+        let area=inset(r,4.0)
+        let thumb=thumb_rect(prefs,area)
+        render_thumb(s,area,prefs,row,images)
+        hit(mut s,THUMB_ID+pos,thumb,row.name,false)
+        x=right(thumb)+8.0
+    }
+    let fs=13.0+prefs.size.to_f32()*2.5
+    let height=fs+7.0
+    let y=cy(r)-(height+16.0)*0.5
+    if row.dir {
+        if !prefs.thumbs { icon(s.paint,rect(11.0,r.y,24.0,r.h),FOLDER,false,if active && row.selected {foreground} else {marker}); x=43.0 }
+        fit_label(mut s,rect(x,y,r.w-x-47.0,height),row.name,fs,foreground,false)
+        let arrow=rect(r.w-44.0,cy(r)-15.0,30.0,30.0)
+        // Every arrow is clickable. Only the current selected folder
+        // participates in the keyboard tab order.
+        if pos==lib.cursor && row.selected {
+            hit(mut s,FOLDER_ENTER,arrow,"選択したフォルダーへ移動",true)
+            focus_ring(s,FOLDER_ENTER,arrow)
+        }
+        hit(mut s,FOLDER_ROW_ID+pos,arrow,"${row.name} へ移動",false)
+        if s.hot==FOLDER_ROW_ID+pos {outline(s.paint,arrow,4.0,1.0,foreground)}
+        chevron(s.paint,cx(arrow),cy(arrow),4.0,0.0,foreground)
+    } else if prefs.columns != 0 && row.title is .Columns(fields) {
+        let cells=column_cells(prefs,r)
+        for i in 0..5u64 {
+            if cells[i].w<=0.0 { continue }
+            let area=rect(cells[i].x,y,cells[i].w-6.0,height)
+            let color=if row.selected || i==3 || t.contrast {foreground} else {t.muted}
+            fit_label(mut s,area,column_text(fields, i).to_owned(),if i==3 {fs} else {12.0f32},color,i==3)
+        }
+    } else {
+        fit_label(mut s,rect(x,y,r.w-x-18.0,height),row.name,fs,foreground,false)
+    }
+    let info=rect(x,y+height,r.w-x-if row.dir {47.0f32} else {18.0f32},16.0)
+    entry_details(mut s,info,modified,row.bytes,row.dir,if row.selected || t.contrast {foreground} else {t.muted})
+}
+priv fn sort_text(column: SortColumn) -> str {
+    match column { .Name => "ファイル名", .Modified => "更新日時", .Size => "サイズ" }
+}
+priv fn draw_shade(mut s:Screen) needs {Com,std.Unsafe} {
+    s.hits.clear()
+    let stage=rect(0.0,0.0,s.width,s.height)
+    if s.palette.opaque {box(s.paint,stage,s.palette.bg)} else {shade(s.paint,stage,0.0,0x020407,0.65)}
+    hit(mut s,DRAWER_CLOSE,stage,"",false)
+}
+priv fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe} {
+    let close=rect(right(panel)+9.0,9.0,38.0,38.0)
+    pill(s.paint,close,7.0,s.palette.bar)
+    icon_button(mut s,CLOSE_DIALOG,close,"ライブラリを閉じる   Esc",false)
+    if (m.pending!="" || (m.problem && m.notice!="")) && m.removal.method is .None {
+        let area=rect(5.0,panel.h-34.0,panel.w-10.0,33.0)
+        box(s.paint,area,s.palette.bar)
+        let msg=if m.pending!="" {"動画を準備しています…"} else {m.notice.clone()}
+        fit_label(mut s,inset(area,6.0),msg,12.0,if m.pending!="" {s.palette.muted} else {s.palette.danger},false)
+        hit(mut s,DISMISS_NOTICE,area,msg,false)
+    }
+}
+priv fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.Unsafe } {
+    if r.w<1.0 { return }
+    let p=s.paint
+    let t=s.palette
+    let lib=m.lib
+    s.rows_drawn=lib.revision
+    box(p,r,t.bar)
+    hit(mut s,907,r,"",false)
+    clip(p,r)
+    draw_text(mut s,rect(16.0,6.0,r.w-122.0,42.0),"ライブラリ",16.0,t.text,0,true)
+    icon_button(mut s,PARENT,rect(r.w-108.0,11.0,30.0,31.0),"親フォルダーへ",false)
+    icon_button(mut s,REFRESH,rect(r.w-75.0,11.0,30.0,31.0),"更新   F5",false)
+    icon_button(mut s,FOLDER,rect(r.w-42.0,11.0,30.0,31.0),"フォルダーを選択",false)
+    let path=rect(15.0,48.0,r.w-29.0,24.0)
+    fit_label(mut s,path,lib.prefs.folder,12.0,t.muted,false)
+    hit(mut s,903,path,lib.prefs.folder,false)
+    let search=rect(12.0,78.0,r.w-24.0,32.0)
+    pill(p,search,7.0,t.raised)
+    icon(p,rect(14.0,78.0,30.0,32.0),SEARCH,false,t.muted)
+    edit_box(mut s,SEARCH,rect(39.0,78.0,r.w-80.0,32.0),lib.filter,"名前で検索   Ctrl+F")
+    if lib.filter!="" { icon_button(mut s,CLEAR_SEARCH,rect(r.w-40.0,79.0,27.0,30.0),"検索をクリア",false) }
+    dropdown(mut s,SORT,rect(9.0,112.0,99.0,26.0),sort_text(sort_order(lib.prefs).column))
+    icon_button(mut s,DIRECTION,rect(111.0,112.0,29.0,26.0),if lib.prefs.descending {"降順"} else {"昇順"},lib.prefs.descending)
+    icon_button(mut s,COLUMNS,rect(r.w-42.0,112.0,30.0,26.0),"列・サムネイルの設定",false)
+    draw_columns(mut s,lib.prefs,rect(0.0,140.0,r.w,28.0))
+    let list=panel_rows(r)
+    hit(mut s,LIBRARY,list,"",true)
+    let row_h=grid_size(lib.prefs)
+    let n=lib.visible.len()
+    if n==0 {
+        let msg=if lib.loading {"フォルダーを読み込んでいます…"} else if lib.error!="" {lib.error.clone()} else if lib.filter!="" {"一致する項目がありません"} else if lib.prefs.videos_only && lib.rows.len()>0 {"動画がありません。「動画のみ」で解除"} else {"このフォルダーは空です"}
+        fit_label(mut s,inset(list,14.0),msg,13.0,if lib.error!="" {t.danger} else {t.muted},false)
+    }
+    clip(p,list)
+    let end=std.num.min(lib.top+lib.page,n)
+    for i in lib.top..end {
+        let area=rect(0.0,list.y+(i-lib.top).to_f32()*row_h,r.w,row_h)
+        draw_entry(mut s,lib,i,area,images,m.active_id)
+    }
+    if n>lib.page {
+        let height=maxf(26.0,list.h*lib.page.to_f32()/n.to_f32())
+        let y=list.y+(list.h-height)*lib.top.to_f32()/(n-lib.page).to_f32()
+        pill(p,rect(r.w-10.0,y,4.5,height),2.25,if s.hot==SCROLL {t.accent} else {t.muted})
+        hit(mut s,SCROLL,rect(r.w-14.0,list.y,10.0,list.h),"スクロール",false)
+    }
+    unclip(p)
+    box(p,rect(0.0,r.h-35.0,r.w,1.0),t.line)
+    let tally=if lib.loading {"読み込み中…"} else {"$n 件     ·     ${lib.count} 件選択"}
+    let only=lib.prefs.videos_only
+    let toggle=rect(r.w-92.0,r.h-30.0,80.0,25.0)
+    let help=if only {"動画以外のファイルも表示する"} else {"動画とフォルダーだけ表示する"}
+    let ink=control(mut s,VIDEOS_ONLY,toggle,help,only)
+    let mark=if only {ink} else if t.contrast {ink} else {t.muted}
+    if only {
+        line(p,toggle.x+8.0,cy(toggle),toggle.x+11.0,cy(toggle)+3.0,1.6,mark)
+        line(p,toggle.x+11.0,cy(toggle)+3.0,toggle.x+17.0,cy(toggle)-4.0,1.6,mark)
+    } else {outline(p,rect(toggle.x+7.0,cy(toggle)-5.0,10.0,10.0),2.0,1.2,mark)}
+    draw_text(mut s,rect(toggle.x+22.0,toggle.y,56.0,toggle.h),"動画のみ",12.0,ink,1,only)
+    let count=rect(12.0,r.h-32.0,toggle.x-18.0,29.0)
+    fit_label(mut s,count,tally,12.0,t.muted,false)
+    hit(mut s,908,count,tally,false)
+    unclip(p)
+    let strong=s.hot==SPLIT || s.focus==SPLIT || s.down==SPLIT
+    box(p,rect(r.w-1.0,0.0,if strong {2.0f32} else {1.0f32},r.h),if strong {t.accent} else {t.line})
+    if s.width<NARROW_WINDOW {return}
+    hit(mut s,SPLIT,rect(r.w-4.0,0.0,8.0,r.h),"ライブラリの幅を変更",true)
+}

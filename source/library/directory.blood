@@ -1,0 +1,310 @@
+namespace player
+
+// The worker owns the directory handle and the sort. Return a bounded
+// snapshot without pointers into a thread's Blood values. The UI expands
+// just a slice per turn and publishes the whole visit atomically.
+priv const FOLDER_HUGE:str="一覧が大きすぎます。小さいフォルダーを選んでください"
+priv const FOLDER_UNREADABLE:str="一覧を読み取れませんでした。更新してください"
+priv const FOLDER_CHANGED:str="フォルダーが変わりました。更新してください"
+priv const FOLDER_HDR:u64=25
+priv const ENTRY_HDR:u64=39
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct DirectoryRequest {
+    path: str
+    order: SortOrder
+}
+priv struct DirectoryData {
+    dir:Identity=Identity {}
+    rows:Vec<Entry>=[]
+    error:str=""
+    packed:u64=FOLDER_HDR
+    fast:bool=false
+}
+priv struct DirectoryJob {
+    task:Job=Job {}
+    generation:u64=0
+    since:u64=0
+    packet:Vec<u8>=[]
+    pos:u64=0
+    partial:DirectoryData=DirectoryData {}
+    order: SortOrder = SortOrder { column: .Name, descending: false }
+}
+priv fn list_name(name:str) -> bool {
+    name!="" && name!="." && name!=".." && !name.contains("\\") && !name.contains("/") &&
+        !name.contains(":") && !name.contains("\0")
+}
+priv fn append_file(mut result:DirectoryData,name:str,flags:u32,id:Identity,bytes:u64,modified:u64) -> bool {
+    if (flags & (REPARSE|6))!=0 || !list_name(name) {return true}
+    result.packed+=ENTRY_HDR+name.len()
+    if result.packed>JOB_LIMIT || result.rows.len()>=ROW_ID || name.len()>1024 {
+        result.error=FOLDER_HUGE
+        return false
+    }
+    let dir=(flags & DIRECTORY)!=0
+    let folded=std.text.ascii_lower_str(name)
+    result.rows.push(Entry {name:name.clone(),folded,dir,id,bytes:if dir {0u64} else {bytes},modified})
+    true
+}
+priv fn wide_pair(data:[u16],offset:u64) -> u64 {
+    pair(read_u32_at(data,offset),read_u32_at(data,offset+2))
+}
+// FILE_ID_BOTH_DIR_INFO on 64-bit Windows. Offsets here count WCHARS,
+// NextEntryOffset and FileNameLength count BYTES. FileName is not NUL
+// terminated. No partial batch may escape on a malformed offset.
+priv fn read_batch(data:[u16],mut out:DirectoryData) -> bool {
+    let at=0u64
+    while at+52<=data.len() {
+        let next=read_u32_at(data,at).to_u64()
+        let bytes=read_u32_at(data,at+30).to_u64()
+        if bytes==0 || bytes%2!=0 || bytes>510 || at+52+bytes/2>data.len() {return false}
+        if next!=0 && (next%8!=0 || next<104+bytes || at+next/2+52>data.len()) {return false}
+        let flags=read_u32_at(data,at+28)
+        let id=Identity {volume:out.dir.volume,index:wide_pair(data,at+48),created:wide_pair(data,at+4)}
+        let value=data[at+52..at+52+bytes/2]
+        let name=std.utf16.utf16_to_utf8_strict(value) ?? ""
+        if name!="." && name!=".." && (flags & (REPARSE|6))==0 && id.index==0 {return false}
+        if !append_file(mut out,name,flags,id,wide_pair(data,at+20),wide_pair(data,at+12)) {return false}
+        if next==0 {return true}
+        at+=next/2
+    }
+    false
+}
+priv fn fast_listing(h:u64,stop:u64,mut out:DirectoryData) -> bool needs {Win} {
+    let data=Vec.filled<u16>(32768,0)
+    loop {
+        if cancelled(stop) {return false}
+        if Win.directory_info(h,10,mut data,65536)==0 {return Win.last_error()==18}
+        if !read_batch(data,mut out) {return false}
+    }
+}
+priv fn portable_listing(dir:str,stop:u64,mut out:DirectoryData) needs {Win} {
+    // File systems without FILE_ID_BOTH_DIR_INFO still work. Query their
+    // identities on this thread and never infer identity from a name.
+    let data:[u16;296]=[0;296]
+    let h=Win.first_file(wide(join_path(dir,"*")),mut data)
+    if h==BAD_HANDLE {
+        if Win.last_error()!=2 {out.error="フォルダーを開けません"}
+        return
+    }
+    defer {let _=Win.end_find(h)}
+    loop {
+        if cancelled(stop) {return}
+        let flags=read_u32_at(data,0)
+        let end=22u64
+        while end<282 && data[end]!=0 {end+=1}
+        let name=std.utf16.utf16_to_utf8_strict(data[22..end]) ?? ""
+        if list_name(name) && (flags & (REPARSE|6))==0 {
+            let id=get_id(join_path(dir,name),(flags & DIRECTORY)!=0)
+            let bytes=pair(read_u32_at(data,16),read_u32_at(data,14))
+            if !append_file(mut out,name,flags,id,bytes,wide_pair(data,10)) {return}
+        }
+        if Win.next_file(h,mut data)==0 {
+            if Win.last_error()!=18 {out.error=FOLDER_UNREADABLE}
+            return
+        }
+    }
+}
+priv fn scan_directory(q:DirectoryRequest,stop:u64) -> DirectoryData needs {Win} {
+    if !normal_dir(q.path,false) {return DirectoryData {error:"ローカルのフォルダーを確認できません"}}
+    let h=Win.create_file(wide(q.path),0x81,3,0,3,0x02200000,0)
+    if h==BAD_HANDLE {return DirectoryData {error:if Win.last_error()==5 {"フォルダーへのアクセス権がありません"} else {"フォルダーを開けません"}}}
+    defer {let _=Win.shut(h)}
+    let info:[u32;13]=[0;13]
+    if Win.file_info(h,mut info)==0 || (info[0]&(REPARSE|DIRECTORY))!=DIRECTORY {return DirectoryData {error:FOLDER_CHANGED}}
+    let parent=identity(info)
+    let result=DirectoryData {dir:parent}
+    if fast_listing(h,stop,mut result) {result.fast=true}
+    else if result.error=="" && !cancelled(stop) {
+        result=DirectoryData {dir:parent}
+        portable_listing(q.path,stop,mut result)
+    }
+    if cancelled(stop) {return DirectoryData {}}
+    if result.error!="" {return DirectoryData {error:result.error.clone()}}
+    if !same_id(parent,get_id(q.path,true)) {return DirectoryData {error:FOLDER_CHANGED}}
+    sort_entries(mut result.rows, q.order)
+    move result
+}
+
+priv fn put_identity(mut wire:std.bytes.Bytes,id:Identity) {
+    wire.push_u32_le(id.volume)
+    wire.push_u64_le(id.index)
+    wire.push_u64_le(id.created)
+}
+priv fn wire_id(buf:[u8],i:u64) -> Identity {
+    Identity {volume:std.bytes.load_u32_le(buf,i),index:std.bytes.load_u64_le(buf,i+4),
+        created:std.bytes.load_u64_le(buf,i+12)}
+}
+priv fn encode_directory(data:DirectoryData,stop:u64) -> Vec<u8> needs {Win} {
+    let wire=std.bytes.Bytes.with_capacity(data.packed)
+    if data.error!="" {
+        wire.push_byte(0)
+        wire.push_str(data.error)
+        return std.bytes.Bytes.into_vec(move wire)
+    }
+    wire.push_byte(if data.fast {2u8} else {1u8})
+    put_identity(mut wire,data.dir)
+    wire.push_u32_le(data.rows.len().to_u32())
+    let count=0u64
+    for row in data.rows {
+        if count%256==0 && cancelled(stop) {return []}
+        count+=1
+        wire.push_byte(if row.dir {1u8} else {0u8})
+        wire.push_u16_le(row.name.len().to_u16())
+        put_identity(mut wire,row.id)
+        wire.push_u64_le(row.bytes)
+        wire.push_u64_le(row.modified)
+        wire.push_str(row.name)
+    }
+    if wire.len()!=data.packed {return []}
+    std.bytes.Bytes.into_vec(move wire)
+}
+@c_fn("bn_directory")
+pub fn directory_worker(block:u64) -> u32 {
+    provide {std.Unsafe} {provide {Win} {
+        let stop=std.ffi.Ptr.from_raw<u64>(block).read()
+        let q = std.json.decode_bytes<DirectoryRequest>(input_copy(block)) ?? return 1u32
+        if q.path == "" || cancelled(stop) { return 1u32 }
+        let data=scan_directory(q,stop)
+        if !cancelled(stop) {publish_result(block,encode_directory(data,stop))}
+        0u32
+    }}
+}
+priv fn begin_unpack(mut work:DirectoryJob) -> bool {
+    if work.packet.len()>1 && work.packet[0]==0 {
+        work.partial.error=std.text.from_utf8_slice(work.packet[1..work.packet.len()]) ?? FOLDER_UNREADABLE
+        return false
+    }
+    if work.packet.len()<FOLDER_HDR || work.packet[0]<1 || work.packet[0]>2 {return false}
+    let n=std.bytes.load_u32_le(work.packet,21).to_u64()
+    if n>ROW_ID || FOLDER_HDR+n*(ENTRY_HDR+1)>work.packet.len() {return false}
+    work.partial=DirectoryData {dir:wire_id(work.packet,1),fast:work.packet[0]==2,
+        rows:Vec.with_capacity<Entry>(n)}
+    work.pos=FOLDER_HDR
+    true
+}
+priv fn unpack_item(mut work:DirectoryJob) -> bool {
+    let p=work.pos
+    if p+ENTRY_HDR>work.packet.len() {return false}
+    let n=std.bytes.load_u16_le(work.packet,p+1).to_u64()
+    if n==0 || n>1024 || p+ENTRY_HDR+n>work.packet.len() || work.packet[p]>1 {return false}
+    let dir=work.packet[p]!=0
+    let id=wire_id(work.packet,p+3)
+    let bytes=std.bytes.load_u64_le(work.packet,p+23)
+    let modified=std.bytes.load_u64_le(work.packet,p+31)
+    let name=std.text.from_utf8_slice(work.packet[p+ENTRY_HDR..p+ENTRY_HDR+n]) ?? ""
+    if !list_name(name) {return false}
+    let folded=std.text.ascii_lower_str(name)
+    work.partial.rows.push(Entry {name,folded,dir,id,bytes,modified})
+    work.pos+=ENTRY_HDR+n
+    true
+}
+priv fn unpack_step(mut work:DirectoryJob) -> bool {
+    let now=std.perf.now_ns()
+    let n=std.bytes.load_u32_le(work.packet,21).to_u64()
+    while work.partial.rows.len()<n {
+        if !unpack_item(mut work) {
+            work.partial.error=FOLDER_UNREADABLE
+            return true
+        }
+        if work.partial.rows.len()%128==0 && std.perf.now_ns()-now>2000000 {return false}
+    }
+    if work.pos!=work.packet.len() {work.partial.error=FOLDER_UNREADABLE}
+    true
+}
+
+priv fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+    if !app.m.lib.loading {return}
+    if app.directory.generation!=app.m.lib.generation {
+        if app.directory.task.thread!=0 {
+            let _=Win.signal(app.directory.task.cancel)
+            if !ready_job(app.directory.task) {return}
+            let _=collect(mut app.directory.task, .Discard)
+        }
+        let q = DirectoryRequest { path: app.m.lib.prefs.folder.clone(), order: sort_order(app.m.lib.prefs) }
+        let task = submit(Callbacks.directory_fn().raw(), std.json.encode(q))
+        app.directory = DirectoryJob { task, generation: app.m.lib.generation, order: q.order, since: Win.ticks() }
+        if app.directory.task.thread != 0 { return }
+        app.directory.partial.error="フォルダーの読み込みを開始できませんでした"
+    }
+    if app.directory.task.thread!=0 {
+        if !ready_job(app.directory.task) {return}
+        app.directory.packet=collect(mut app.directory.task, .Receive)
+        if !begin_unpack(mut app.directory) && app.directory.partial.error=="" {app.directory.partial.error=FOLDER_UNREADABLE}
+    }
+    if app.directory.partial.error=="" {
+        if !unpack_step(mut app.directory) {return}
+        let folder=app.m.lib.prefs.folder.clone()
+        if !same_id(app.directory.partial.dir,get_id(folder,true)) {app.directory.partial.error=FOLDER_CHANGED}
+    }
+    let order = app.directory.order
+    publish_directory(mut app.m.lib, mut app.directory.partial, order)
+    if app.m.lib.enter_when_ready && app.s.focus==LIBRARY && app.m.removal.method is .None && app.m.lib.visible.len()>0 {
+        select_row(mut app.m.lib, 0, .Only)
+    }
+    app.m.lib.enter_when_ready=false
+    if app.p.stats.trace {
+        log("folder=finished count=${app.m.lib.rows.len()} matched=${app.m.lib.visible.len()} batched=${app.m.lib.fast} elapsed_ms=${Win.ticks()-app.directory.since} ok=${app.m.lib.error==""}")
+    }
+    app.directory=DirectoryJob {}
+    if row_target(app.s.hot) || app.s.hot==SCROLL {app.s.hot=0}
+    mark_dirty(mut app)
+}
+
+test "FILE_ID_BOTH_DIR_INFO handles nonterminated Japanese names and padded offsets" {
+    let batch:[u16;112]=[0;112]
+    batch[0]=112
+    batch[4]=24
+    batch[12]=800
+    batch[20]=5
+    batch[30]=4
+    batch[48]=9
+    batch[52]=0x6620
+    batch[53]=0x50cf
+    batch[54]=0x78
+    batch[56+28]=16
+    batch[56+30]=2
+    batch[56+48]=11
+    batch[56+52]=0x672c
+    let out=DirectoryData {dir:Identity {volume:47,index:3}}
+    assert read_batch(batch,mut out)
+    assert out.rows.len()==2 && out.rows[0].name=="映像" && out.rows[1].name=="本"
+    assert out.rows[0].id.index==9 && out.rows[0].id.volume==47 && out.rows[0].id.created==24
+    assert out.rows[0].bytes==5 && out.rows[0].modified==800 && out.rows[1].dir
+    batch[0]=106
+    assert !read_batch(batch,mut out)
+    batch[0]=112
+    batch[30]=254
+    assert !read_batch(batch,mut out)
+    batch[30]=1
+    assert !read_batch(batch,mut out)
+    batch[30]=4
+    batch[48]=0
+    assert !read_batch(batch,mut out)
+    assert !list_name("../other") && !list_name("D:") && !list_name(".") && !list_name("a\\b")
+}
+test "partial folder records are never published or treated as a selected file" {
+    let data=DirectoryJob {packet:Vec.filled<u8>(FOLDER_HDR+ENTRY_HDR+3,0)}
+    assert !begin_unpack(mut data)
+    data.packet[0]=1
+    data.packet[21]=2
+    assert !begin_unpack(mut data)
+    data.packet[21]=1
+    data.packet[FOLDER_HDR+1]=4
+    assert begin_unpack(mut data) && !unpack_item(mut data)
+    data.packet[FOLDER_HDR+1]=3
+    assert !unpack_item(mut data)
+    data.packet[FOLDER_HDR+ENTRY_HDR]=97
+    data.packet[FOLDER_HDR+ENTRY_HDR+1]=46
+    data.packet[FOLDER_HDR+ENTRY_HDR+2]=98
+    assert unpack_item(mut data) && data.partial.rows[0].name=="a.b"
+    let lib=Library {loaded:true}
+    read_folder(mut lib,"C:\\A",true)
+    let gen=lib.generation
+    read_folder(mut lib,"C:\\B",false)
+    read_folder(mut lib,"C:\\A",false)
+    assert lib.generation!=gen && lib.loading && !lib.loaded && lib.visible.len()==0
+    data.partial.error=FOLDER_CHANGED
+    publish_directory(mut lib, mut data.partial, data.order)
+    assert lib.error==FOLDER_CHANGED && lib.rows.len()==0 && !lib.loading
+}

@@ -1,0 +1,176 @@
+namespace player
+
+test "PCM integers round trip through 8, 16, 24 and 32 bit containers" {
+    let bytes: [u8;4] = [0;4]
+    for n in 1..5u64 {
+        let width = PcmBytes.check(n).get()?
+        let edge = 1i64 << (width*8-1).to_i64()
+        for value in [-edge,-1i64,0i64,1i64,edge-1] {
+            pack_pcm(mut bytes,0,width,value)
+            assert unpack_pcm(bytes,0,width) == value
+        }
+    }
+}
+
+test "best join follows correlated data and picks the center in silence" {
+    let ref: [f64;4] = [-6.0,8.0,-4.0,-12.0]
+    let data: [f64;10] = [0.0,0.0,0.0,0.0,0.0,-6.0,8.0,-4.0,-12.0,0.0]
+    assert best_offset(ref,data,3,3,1) == 5
+    assert best_offset([0.0f64;4],[0.0f64;10],3,3,2) == 3
+}
+
+test "same join on both channels and no bias on equal samples" {
+    let fmt = shape(8000,4,2)
+    let bytes: [u8;12] = [0,0,0,128,0,0,255,127,0,0,0,128]
+    assert reference_channel(bytes,fmt,3) == 2
+    let out = bytes
+    crossfade(mut out,bytes,fmt,3)
+    for i in 0..12u64 { assert out[i] == bytes[i] }
+}
+
+test "short final hop rounds output up and caps the source clock" {
+    let a = Audio { rate: 48000, align: 4, fmt: shape(48000,4,2), speed: 200 }
+    a.raw = Vec.filled<u8>(11*4,0)
+    a.decoded = 11
+    assert next_take(a) == 0
+    a.eof = true
+    let n = next_take(a)
+    assert n == 11
+    render_pcm(mut a,n)
+    assert a.submitted == 6
+    assert a.rendered == 11
+    a.played = 6
+    assert consumed(a) == 11
+    assert source_done(a)
+}
+
+test "unplayed PCM is retained across speed changes and discarded on seek" {
+    let a = Audio { rate: 48000, align: 2, speed: 200, fmt: shape(48000,2,2) }
+    a.base = SECOND
+    a.first = 8
+    a.decoded = 18
+    a.rendered = 16
+    a.submitted = 8
+    a.played = 6
+    for n in 0..20u64 { a.raw.push(n.to_u8()) }
+    a.stretch.tail.push(42)
+    a.eof = true
+    assert consumed(a) == 12
+    assert audio_time(a) == SECOND+2500
+    rebase_source(mut a)
+    assert a.raw.len() == 12 && a.raw[0] == 8 && a.raw[11] == 19
+    assert a.decoded == 6 && a.rendered == 0 && a.submitted == 0 && a.played == 0
+    assert a.stretch.tail.len() == 0 && a.eof
+    a.speed = SpeedPercent(100)
+    let n = next_take(a)
+    render_pcm(mut a,n)
+    assert a.submitted == 6
+    for i in 0..12u64 { assert a.stretch.out[i] == (i+8).to_u8() }
+    reset_source(mut a)
+    assert !a.eof && a.raw.len() == 0 && a.stretch.out.len() == 0 && a.decoded == 0
+}
+
+test "clock and accounting across sample rates without rounded block drift" {
+    for rate in [8000u64,11025u64,44100u64,48000u64,96000u64,192000u64] {
+        let fmt = shape(rate,4,2)
+        assert fmt.hop > fmt.radius && fmt.step >= 1
+        let a = Audio { rate, fmt, align: 4, speed: 200, base: SECOND*3 }
+        a.played = rate*3600
+        a.rendered = a.played*2
+        assert audio_time(a) == SECOND*7203
+        a.speed = SpeedPercent(100)
+        assert audio_time(a) == SECOND*3603
+    }
+}
+
+test "non-integer speed at 11025 Hz carries rounding across packet boundaries" {
+    for speed in [50u64,51u64,75u64,100u64,115u64,125u64,150u64,175u64,199u64,200u64] {
+        let a = Audio { rate: 11025, align: 1, fmt: shape(11025,1,1), speed: SpeedPercent.check(speed).get()? }
+        a.decoded = 1181
+        a.raw = Vec.filled<u8>(a.decoded,128)
+        a.eof = true
+        while !source_done(a) {
+            let n = next_take(a)
+            assert n > 0
+            render_pcm(mut a,n)
+            a.played = a.submitted
+            assert consumed(a) == a.rendered
+            for b in a.stretch.out { assert b == 128 }
+        }
+        assert a.submitted == (a.decoded*100+speed-1)/speed
+    }
+}
+test "one-frame clip can be stretched safely" {
+    let a = Audio { rate: 48000, align: 2, fmt: shape(48000,2,2), speed: 50, raw: [12,34], decoded: 1, eof: true }
+    render_pcm(mut a,1)
+    assert a.submitted == 2
+    assert a.stretch.out[2] == 12
+}
+
+test "a rate trial cannot inherit owned voice buffers or consume the old source" {
+    let a=Audio {rate:48000,align:2,fmt:shape(48000,2,2),voice:71,reader:72,engine:73,
+        master:74,wave:75,volume:34,muted:true,speed:175,epochs:6,played:8,
+        rendered:17,submitted:10,first:10,decoded:20,count:2,head:3}
+    a.buffers[3]=76
+    a.buffers[4]=77
+    a.stretch.tail.push(21)
+    for i in 0..20u64 {a.raw.push(i.to_u8())}
+    let trial=rate_trial(a)
+    assert a.raw.len()==20 && a.voice==71 && a.buffers[3]==76 && a.stretch.tail.len()==1
+    assert trial.voice==0 && !trial.running && trial.head==0 && trial.count==0 && trial.epochs==6
+    for p in trial.buffers {assert p==0}
+    assert trial.reader==72 && trial.engine==73 && trial.master==74 && trial.wave==75
+    assert trial.volume==34 && trial.muted && trial.raw.len()==12 && trial.raw[0]==8 && trial.raw[11]==19
+    assert trial.first==0 && trial.decoded==6 && trial.rendered==0 && trial.submitted==0 && trial.played==0
+    assert trial.stretch.tail.len()==0
+    trial.raw[0]=42
+    assert a.raw[8]==8
+}
+test "all 151 rates preserve frame accounting through split packets and a final partial hop" {
+    for speed in 50..201u64 {
+        let a=Audio {rate:11025,align:4,fmt:shape(11025,4,2),speed:SpeedPercent.check(speed).get()?}
+        let stop=22059u64
+        while !source_done(a) {
+            let n=next_take(a)
+            if n==0 {
+                assert !a.eof
+                a.decoded=std.num.min(stop,a.decoded+269)
+                a.eof=a.decoded==stop
+                continue
+            }
+            a.rendered+=n
+            a.submitted=if source_done(a) {(a.decoded*100+speed-1)/speed} else {a.submitted+a.fmt.hop}
+            a.played=a.submitted
+            assert consumed(a)==a.rendered && a.rendered<=a.decoded
+        }
+        assert a.submitted==(stop*100+speed-1)/speed
+    }
+}
+
+test "validated PCM widths round trip without touching adjacent channels" (seed: u64, mut t: std.Tape) {
+    let offset = seed % 4 + 1
+    for n in 1..5u64 {
+        let width = PcmBytes.check(n).get()?
+        let edge = 1i64 << (width * 8 - 1).to_i64()
+        let sample = t.int_span(-edge, edge-1)
+        let frame: [u8;9] = [0xa5;9]
+        pack_pcm(mut frame, offset, width, sample)
+        assert frame[offset-1] == 0xa5 && frame[offset+width] == 0xa5
+        assert unpack_pcm(frame[0..offset+width], offset, width) == sample
+        let channels = t.uint_span(1, 16)
+        let layout = pcm_layout(48000, channels, channels * n, 8*n).get()?
+        assert layout.width == width && layout.channels == channels
+        assert pcm_layout(48000, channels, channels * n, 8*n + 1) is .None
+    }
+}
+
+test "unusable PCM formats are rejected before a voice is created" {
+    assert pcm_layout(44100, 0, 4, 16) is .None
+    assert pcm_layout(44100, 2, 0, 0) is .None
+    assert pcm_layout(44100, 2, 5, 16) is .None
+    assert pcm_layout(44100, 2, 10, 40) is .None
+    assert pcm_layout(7999, 2, 4, 16) is .None
+    assert pcm_layout(192001, 2, 4, 16) is .None
+    assert pcm_layout(96000, 17, 68, 32) is .None
+    assert pcm_layout(192000, 16, 64, 32) is .Some(_)
+}

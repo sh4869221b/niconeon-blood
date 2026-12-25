@@ -1,0 +1,392 @@
+namespace player
+
+/// One independent reader keeps video lookahead from starving the PCM queue.
+/// IXAudio2SourceVoice is not an IUnknown. DestroyVoice synchronizes the last
+/// buffer access before the queue's backing blocks are freed.
+priv struct Audio {
+    reader: u64 = 0
+    engine: u64 = 0
+    master: u64 = 0
+    wave: u64 = 0
+    rate: u64 = 0
+    align: u64 = 0
+    voice: u64 = 0
+    fmt: PcmShape = PcmShape {}
+    speed: SpeedPercent = 100
+    volume: u64 = 50
+    muted: bool = false
+    // Source PCM retained until audible consumption. first, decoded and
+    // rendered are input frames, submitted and played are output frames.
+    raw: Vec<u8> = []
+    first: u64 = 0
+    decoded: u64 = 0
+    rendered: u64 = 0
+    stretch: Stretch = Stretch {}
+    epochs: u64 = 0
+    dsp_ns: u64 = 0
+    blocks: u64 = 0
+    buffers: [u64;32] = [0;32]
+    head: u64 = 0
+    count: u64 = 0
+    base: u64 = 0
+    submitted: u64 = 0
+    played: u64 = 0
+    eof: bool = false
+    running: bool = false
+    underruns: u64 = 0
+    progress_ns: u64 = 0
+}
+
+priv fn drop_voice(mut a: Audio) needs { Win, Com, std.Unsafe } {
+    if a.voice != 0 { Com.destroy_voice(slot(a.voice,18),a.voice) }
+    for i in 0..32u64 {
+        if a.buffers[i] != 0 { let _ = Win.free(a.buffers[i]); a.buffers[i] = 0 }
+    }
+    a.voice = 0
+    a.head = 0
+    a.count = 0
+    a.running = false
+    clear_stretch(mut a.stretch)
+}
+priv fn close_audio(mut a: Audio) needs { Win, Com, std.Unsafe } {
+    drop_voice(mut a)
+    if a.master != 0 { Com.destroy_voice(slot(a.master,18),a.master) }
+    if a.wave != 0 { Win.free_wave(a.wave) }
+    release(a.engine)
+    release(a.reader)
+    a = Audio {}
+}
+
+priv fn play_audio(mut a: Audio, on: bool) -> bool needs { Win, Com, std.Unsafe } {
+    if a.voice == 0 || a.running == on { return true }
+    let index = if on { 19u64 } else { 20u64 }
+    if failed(Com.start_stop(slot(a.voice,index),a.voice,0,0),"voice-play") { return false }
+    a.running = on
+    a.progress_ns = std.perf.now_ns()
+    true
+}
+
+priv fn new_voice(mut a: Audio, time: u64, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
+    drop_voice(mut a)
+    reset_source(mut a)
+    open_voice(mut a,time,speed)
+}
+priv fn open_voice(mut a: Audio, time: u64, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
+    // Always play at the decoded sample rate. Do not call SetFrequencyRatio.
+    let p: [u64;1] = [0]
+    if failed(Com.voice(slot(a.engine,5),a.engine,mut p,a.wave,0,1.0,0,0,0),"source-voice") { return false }
+    a.voice = p[0]
+    if !apply_volume(a) { return false }
+    a.base = time
+    a.speed = speed
+    a.epochs += 1
+    true
+}
+@derive(Copy)
+priv struct PcmLayout { rate: u64, channels: u64, stride: u64, width: PcmBytes }
+
+priv fn pcm_layout(rate: u64, channels: u64, stride: u64, bits: u64) -> Option<PcmLayout> {
+    if rate < 8000 || rate > 192000 || channels == 0 || stride > 64 || stride % channels != 0 {
+        return .None
+    }
+    let width = PcmBytes.check(stride / channels).get() ?? return .None
+    if bits != 8 * width { return .None }
+    .Some(PcmLayout { rate, channels, stride, width })
+}
+
+// The wave blob stays owned by the caller. The reader and format-change
+// paths validate the same WAVEFORMATEX fields before using any sample.
+priv fn wave_layout(p: u64, size: u32) -> Option<PcmLayout> needs { std.Unsafe } {
+    if p == 0 || size < 16 { return .None }
+    pcm_layout(std.ffi.Ptr.from_raw<u32>(p+4).read().to_u64(),
+               std.ffi.Ptr.from_raw<u16>(p+2).read().to_u64(),
+               std.ffi.Ptr.from_raw<u16>(p+12).read().to_u64(),
+               std.ffi.Ptr.from_raw<u16>(p+14).read().to_u64())
+}
+
+priv fn audio_init(mut a: Audio, path: str, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
+    if a.reader==0 { a.reader = reader_for(path, 0, .Audio) ?? 0 }
+    if a.reader == 0 { log("audio=no-readable-track"); return false }
+    let p: [u64;1] = [0]
+    if Com.out_index(slot(a.reader,6),a.reader,AUDIO,mut p) < 0 || p[0] == 0 { return false }
+    let t = p[0]
+    defer { release(t) }
+    let size: [u32;1] = [0]
+    if failed(Win.wave(t,mut p,mut size,0),"PCM-format") { return false }
+    a.wave = p[0]
+    let layout = wave_layout(a.wave, size[0]).get() ?? return false
+    a.rate = layout.rate
+    a.align = layout.stride
+    a.fmt = shape(layout.rate, layout.stride, layout.width)
+    if failed(Win.create_audio(mut p,0,0xffffffff),"XAudio2") { return false }
+    a.engine = p[0]
+    if failed(Com.master(slot(a.engine,7),a.engine,mut p,0,0,0,0,0,6),"master-voice") { return false }
+    a.master = p[0]
+    log("audio=PCM hz=${a.rate} align=${a.align} bits=${8 * layout.width} channels=${layout.channels} hop=${a.fmt.hop} mode=WSOLA2")
+    new_voice(mut a,0,speed)
+}
+
+priv fn frames_at(t: u64, rate: u64) -> u64 { (t*rate + SECOND/2)/SECOND }
+priv fn ticks_at(frames: u64, rate: u64) -> u64 { frames*SECOND/rate }
+priv fn consumed(a: Audio) -> u64 {
+    let n = a.played*a.speed/100
+    if n > a.rendered { return a.rendered }
+    n
+}
+priv fn audio_time(a: Audio) -> u64 { a.base + ticks_at(consumed(a),a.rate) }
+
+priv fn source_done(a: Audio) -> bool { a.eof && a.rendered == a.decoded }
+
+priv fn reset_source(mut a: Audio) {
+    a.raw.clear()
+    a.first = 0
+    a.decoded = 0
+    a.rendered = 0
+    a.submitted = 0
+    a.played = 0
+    a.eof = false
+    clear_stretch(mut a.stretch)
+}
+
+// Move only in batches, leaving enough history for the next WSOLA search.
+priv fn discard_before(mut a: Audio, frame: u64) {
+    let bytes = (frame-a.first)*a.align
+    let left = a.raw.len()-bytes
+    if bytes > 0 && left > 0 { a.raw.copy_within(0,bytes,left) }
+    a.raw.truncate(left)
+    a.first = frame
+}
+
+// On rate change retain the original (not stretched) unplayed PCM including
+// the part already queued to the old voice. The reader stays at its existing
+// position, so changes do not seek, duplicate, or skip a queue of audio.
+priv fn rebase_source(mut a: Audio) {
+    let used = consumed(a)
+    discard_before(mut a,used)
+    a.decoded -= used
+    a.first = 0
+    a.rendered = 0
+    a.submitted = 0
+    a.played = 0
+    clear_stretch(mut a.stretch)
+}
+/// The trial borrows the decoder, format and engine. It never owns
+/// the active voice, queued memory or overlap state. Only drop_voice
+/// may release a rejected trial. Do not read from the shared decoder
+/// until the new voice has been accepted.
+priv fn rate_trial(a:Audio) -> Audio {
+    let trial=Audio {reader:a.reader,engine:a.engine,master:a.master,wave:a.wave,
+        rate:a.rate,align:a.align,fmt:a.fmt,volume:a.volume,muted:a.muted,
+        raw:a.raw.clone(),first:a.first,decoded:a.decoded,rendered:a.rendered,
+        speed:a.speed,played:a.played,eof:a.eof,epochs:a.epochs,
+        dsp_ns:a.dsp_ns,blocks:a.blocks,underruns:a.underruns}
+    rebase_source(mut trial)
+    move trial
+}
+priv fn prime_retained(mut trial:Audio) -> bool needs {Win,Com,std.Unsafe} {
+    while !enough_audio(trial) && !source_done(trial) {
+        let take=next_take(trial)
+        if take==0 {break}
+        if !submit_hop(mut trial,take) {return false}
+    }
+    trial.count>0
+}
+priv fn restart_rate(mut a: Audio, now: u64, speed: SpeedPercent, paused: bool) -> bool needs { Win, Com, std.Unsafe } {
+    if a.engine==0 || a.wave==0 || a.voice==0 || a.running {return false}
+    let trial=rate_trial(a)
+    if !open_voice(mut trial,now,speed) || !prime_retained(mut trial) ||
+        (!paused && !play_audio(mut trial,true)) {
+        drop_voice(mut trial)
+        return false
+    }
+    drop_voice(mut a)
+    a=move trial
+    true
+}
+
+/// Trim preroll to the seek target. Pad positive discontinuities. Ignore
+/// sub-10ms timestamp jitter after the first buffer.
+@derive(Copy)
+priv struct Adjust { skip: u64 = 0, gap: u64 = 0 }
+priv fn adjust_packet(expected: u64, pts: u64, rate: u64, first: bool) -> Adjust {
+    let tolerance = if first { 0u64 } else { SECOND/100 }
+    if pts + tolerance < expected { return Adjust { skip: frames_at(expected-pts,rate) } }
+    if expected + tolerance < pts { return Adjust { gap: frames_at(pts-expected,rate) } }
+    Adjust {}
+}
+
+priv fn decode_pcm(mut a: Audio, sample: Sample) -> bool needs { Win, Com, std.Unsafe } {
+    let p: [u64;1] = [0]
+    let .Some(ptr) = sample.ptr else { return true }
+    if Com.out(slot(ptr,41),ptr,mut p) < 0 || p[0] == 0 { return false }
+    let buf = p[0]
+    defer { release(buf) }
+    let len: [u32;1] = [0]
+    if Com.lock(slot(buf,3),buf,mut p,0,mut len) < 0 { return false }
+    defer { let _ = Com.unlock(slot(buf,4),buf) }
+    let bytes = len[0].to_u64()
+    if bytes % a.align != 0 || bytes > 8388608 { return false }
+    let pos = a.base + ticks_at(a.decoded,a.rate)
+    let adj = adjust_packet(pos,sample.info.pts,a.rate,a.decoded == 0)
+    if adj.skip >= bytes/a.align { return true }
+    let skip = adj.skip*a.align
+    let pad = adj.gap*a.align
+    let total = bytes-skip+pad
+    if total > 16777216 { return false }
+    let at = a.raw.len()
+    let silence = if a.fmt.bytes == 1 { 128u8 } else { 0u8 }
+    a.raw.resize_u8(at+total,silence)
+    Win.copy_out(mut a.raw[at+pad..at+total],p[0]+skip,bytes-skip)
+    a.decoded += total/a.align
+    true
+}
+
+/// The final partial hop is held until EOS, independent of MF packet sizes.
+priv fn next_take(a: Audio) -> u64 {
+    let full = ((a.submitted+a.fmt.hop)*a.speed)/100-a.rendered
+    let available = a.decoded-a.rendered
+    // A slow or fractional hop may overlap the *next* packet. Preserve
+    // enough lookahead for the search radius and the next overlap.
+    if available >= full && (a.speed == 100 || available >= a.fmt.hop*2 || a.eof) { return full }
+    if a.eof { return available }
+    0
+}
+priv fn render_pcm(mut a: Audio, take: u64) {
+    let start = a.rendered-a.first
+    if a.speed == 200 {
+        synthesize_hop(a.raw,start,take,a.fmt,mut a.stretch)
+    } else if a.speed != 100 {
+        let end = a.rendered+take
+        let output = if a.eof && end == a.decoded { (end*100+a.speed-1)/a.speed-a.submitted } else { a.fmt.hop }
+        variable_hop(a.raw,start,output,a.fmt,mut a.stretch)
+    } else {
+        a.stretch.out.clear()
+        a.stretch.out.push_bytes(a.raw[start*a.align..(start+take)*a.align])
+    }
+    a.rendered += take
+    a.submitted += a.stretch.out.len()/a.align
+}
+
+priv fn submit_hop(mut a: Audio, take: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let start = std.perf.now_ns()
+    render_pcm(mut a,take)
+    a.dsp_ns += std.perf.now_ns()-start
+    a.blocks += 1
+    let bytes = a.stretch.out.len()
+    let data = Win.alloc(0,bytes)
+    if data == 0 { return false }
+    Win.copy_in(data,a.stretch.out,bytes)
+    let desc: [u64;6] = [pair(0,bytes.to_u32()),data,0,0,0,0]
+    if failed(Com.submit(slot(a.voice,21),a.voice,desc,0),"submit-PCM") {
+        let _ = Win.free(data)
+        return false
+    }
+    a.buffers[(a.head+a.count)%32] = data
+    a.count += 1
+    true
+}
+
+priv fn refresh_audio(mut a: Audio) needs { Win, Com, std.Unsafe } {
+    // XAUDIO2_VOICE_STATE is packed on x64: context 0, queued 8, samples 12.
+    let state: [u32;5] = [0;5]
+    Com.state(slot(a.voice,25),a.voice,mut state,0)
+    let remaining = state[2].to_u64()
+    let samples = pair(state[3],state[4])
+    if samples > a.played && samples <= a.submitted {
+        a.played = samples
+        a.progress_ns = std.perf.now_ns()
+    }
+    if a.running && a.count > 0 && remaining == 0 && !source_done(a) { a.underruns += 1 }
+    while a.count > remaining {
+        let _ = Win.free(a.buffers[a.head])
+        a.buffers[a.head] = 0
+        a.head = (a.head+1)%32
+        a.count -= 1
+    }
+    if a.count == 0 { a.played = a.submitted }
+    let used = consumed(a)
+    if used >= a.first + a.rate/4 + a.fmt.radius {
+        discard_before(mut a,used-a.fmt.radius)
+    }
+}
+
+// WSOLA emits ~20 ms hops. Allow a 600 ms source voice queue for
+// cold text/compositor work and transient decoder stalls. The original
+// PCM stays available until heard. Pause, seek and rate changes discard
+// or rebuild the old queue immediately, so this is not control latency.
+priv fn enough_audio(a:Audio) -> bool {
+    a.count>=30 || a.submitted-a.played>=a.rate*3/5
+}
+test "PCM reserve covers a 500 ms cold render without exhausting the ring" {
+    for hz in [8000u64,44100u64,48000u64,192000u64] {
+        let a=Audio {rate:hz,fmt:shape(hz,4,2),played:hz,submitted:hz}
+        while !enough_audio(a) {
+            a.count+=1
+            a.submitted+=a.fmt.hop
+        }
+        assert a.count==30 && a.count<a.buffers.len()
+        assert ticks_at(a.submitted-a.played,hz)>=SECOND/2
+        a.count-=1
+        a.played+=a.fmt.hop
+        assert !enough_audio(a)
+    }
+}
+
+priv fn same_audio_format(a: Audio) -> bool needs { Win, Com, std.Unsafe } {
+    let current: [u64;1] = [0]
+    if Com.out_index(slot(a.reader,6), a.reader, AUDIO, mut current) < 0 || current[0] == 0 { return false }
+    let t = current[0]
+    defer { release(t) }
+    let size: [u32;1] = [0]
+    let wave: [u64;1] = [0]
+    if Win.wave(t, mut wave, mut size, 0) < 0 || wave[0] == 0 { return false }
+    let format = wave[0]
+    defer { Win.free_wave(format) }
+    let layout = wave_layout(format, size[0]).get() ?? return false
+    layout.rate == a.rate && layout.stride == a.align && layout.width == a.fmt.bytes
+}
+
+priv fn fill_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
+    refresh_audio(mut a)
+    if a.running && a.count > 0 && std.perf.now_ns()-a.progress_ns > 2000000000 { log("error=audio-stalled"); return false }
+    for i in 0..96u64 {
+        if source_done(a) || enough_audio(a) { break }
+        let take = next_take(a)
+        if take > 0 {
+            if !submit_hop(mut a,take) { return false }
+            continue
+        }
+        let sample = read_sample(a.reader, .Audio) ?? return false
+        defer { release_sample(move sample) }
+        if sample.info.changed && !same_audio_format(a) { return false }
+        a.eof = sample.info.end
+        if !decode_pcm(mut a, sample) { return false }
+    }
+    true
+}
+
+test "PCM time conversion and trim of seek preroll" {
+    assert ticks_at(96000,48000) == SECOND*2
+    assert adjust_packet(SECOND,SECOND/2,48000,true).skip == 24000
+    assert adjust_packet(SECOND,SECOND+10000,48000,false).gap == 0
+    assert adjust_packet(0,SECOND/4,44100,true).gap == 11025
+}
+
+priv fn prime_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
+    // A demuxer may seek to the preceding keyframe. Don't give up on
+    // audio after only the first batch of discarded preroll packets.
+    let start = std.perf.now_ns()
+    for i in 0..32u64 {
+        if !fill_audio(mut a) { return false }
+        if a.count >= 12 || source_done(a) { return true }
+        if std.perf.now_ns()-start > 1500000000 { break }
+    }
+    log("error=audio-preroll")
+    false
+}
+
+priv fn apply_volume(a: Audio) -> bool needs { Com, std.Unsafe } {
+    if a.voice == 0 { return true }
+    let gain: f32 = if a.muted { 0.0 } else { a.volume.to_f32()/100.0 }
+    Com.volume(slot(a.voice,12),a.voice,gain,0) >= 0
+}

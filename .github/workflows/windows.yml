@@ -1,0 +1,84 @@
+name: Blood native player
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: niconeon-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.store.outputs.artifact-id }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      probe: ${{ steps.package.outputs.probe }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check portable documentation and image links
+        run: python3 tools/package.py --check-docs
+      - name: Verify Blood and Zig archives
+        run: tools/ci-toolchain.sh
+      - name: Check, run VM tests, cross-build x64 and inspect the portable archive
+        id: package
+        run: |
+          node --test tests/official-page.test.mjs
+          ./build.sh
+          python3 tools/package.py rebuild-*/BloodNiconeon.exe
+          ./build.sh --probe
+          cp rebuild-*/NiconeonProbe.exe dist/
+          echo "probe=$(sha256sum dist/NiconeonProbe.exe | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+          git diff --exit-code
+      - name: Pass the candidate and the separate test executable to Windows
+        id: store
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: win64-test-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/Niconeon-Blood-win-x64.zip
+            dist/NiconeonProbe.exe
+          retention-days: 1
+          if-no-files-found: error
+  native:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: dist
+      - name: Start the extracted app with synthetic offline media
+        shell: pwsh
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: ./tests/windows-smoke.ps1 -Sha256 $env:SHA256
+      - name: Test Win32 input, file safety, history, offline WebView2 and a cold restart
+        shell: pwsh
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          PROBE_SHA256: ${{ needs.build.outputs.probe }}
+        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE_SHA256 -ZipSha256 $env:SHA256 -SaveFrames
+      - name: Save only the two synthetic Direct2D frames
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-frames-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/frames/windows-100.png
+            dist/frames/windows-150.png
+          retention-days: 3
+          if-no-files-found: error

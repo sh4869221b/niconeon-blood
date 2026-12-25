@@ -1,0 +1,50 @@
+namespace player
+
+// This reads only the four small, silent, synthetic color bars in testdata.
+// The normal open worker owns the file and the Media Foundation reader.
+// Stage an independent CPU-converted picture on the same D3D11 device.
+priv fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u32) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+    let temp=prepare_open(path,0,0)
+    if temp.task.thread==0 {return false}
+    if Win.wait(temp.task.thread,20000)!=0 {discard_candidate(finish_open(mut temp));return false}
+    let candidate = finish_open(mut temp)
+    defer { discard_candidate(move candidate) }
+    let packet = candidate.data
+    if packet.first==0 || packet.fallback_color.matrix!=matrix || packet.fallback_color.range!=range {
+        log("probe=container-color-failed-$w-${packet.fallback_color.matrix}-${packet.fallback_color.range}")
+        return false
+    }
+    let v=Video {reader:packet.reader,fallback_color:packet.fallback_color}
+    let g=Graphics {}
+    defer {release_picture(mut g)}
+    if !stage_picture(device,mut g,mut v,packet.first, .Software) || !(v.path is .Software) ||
+       g.surface.raster.w!=w || g.surface.raster.h!=h || v.view.w!=w || v.view.h!=h {
+        log("probe=stage-color-failed-$w-${g.surface.raster.w}-${g.surface.raster.h}")
+        return false
+    }
+    let pixels=read_frame(Graphics {dev:g.dev,ctx:g.ctx,px:w,py:h,back:g.surface.texture})
+    let width=w.to_u64()
+    let height=h.to_u64()
+    if pixels.len()!=width*height*4 {return false}
+    let worst=0u64
+    // Top SMPTE bands in BGRA order. A lit channel is at 75% intensity.
+    let bands:[u64;7]=[7,6,3,2,5,4,1]
+    for i in 0..7u64 {
+        let x=(2*i+1)*width/14
+        let at=(height/4*width+x)*4
+        for channel in 0..3u64 {
+            let expected=if (bands[i]&(1u64<<channel))!=0 {190u64} else {0u64}
+            worst=std.num.max(worst,distance(pixels[at+channel].to_u64(),expected))
+        }
+    }
+    log("probe=color-${w}x$h-matrix-${v.color.matrix}-range-${v.color.range}-error-$worst")
+    worst<=8
+}
+priv fn probe_colors(g:Graphics,dir:str) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
+    if !check_color_clip(g,join_path(dir,"bars-480x270-smpte170m-tv.mp4"),480,270,2,2) ||
+       !check_color_clip(g,join_path(dir,"bars-640x360-smpte170m-pc.mp4"),640,360,2,1) ||
+       !check_color_clip(g,join_path(dir,"bars-1920x1080-bt709-tv.mp4"),1920,1080,1,2) ||
+       !check_color_clip(g,join_path(dir,"bars-1080x1920-bt709-pc.mp4"),1080,1920,1,1) {return false}
+    log("probe=sdr-bars-all-28-ok")
+    true
+}

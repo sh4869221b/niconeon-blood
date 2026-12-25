@@ -1,0 +1,13 @@
+.blood/
+.blood-cache/
+rebuild-*/
+build/
+dist/
+deps/
+*.exe
+*.dll
+*.tar.gz
+__pycache__/
+*.log
+*.zip
+*.pdb

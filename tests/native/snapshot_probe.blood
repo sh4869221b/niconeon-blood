@@ -1,0 +1,81 @@
+namespace player
+
+priv fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
+    query_comments_guarded(q,stop,0)
+}
+
+priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
+    let app=App {}
+    app.m.profile=profile.clone()
+    app.m.media="試験.mp4"
+    app.m.video_id="sm1337"
+    app.m.config.comments=false
+    defer {
+        stop_lookup(mut app.flow)
+        cancel_saves(mut app)
+        reap(mut app.flow.stale, .All)
+    }
+    let key=signer(profile)
+    defer {close_signer(mut key)}
+    if key.provider==0 {return false}
+    let data=CommentQuery {op: .Store,profile:profile.clone(),video:"sm1337",rows:[Comment {ms:10,body:"更新前"}]}
+    if !query_comments(data,0).saved {return false}
+    let empty=CommentData {ok:true,complete:true,matched:true}
+    resolved_lookup(mut app, .Public, move empty)
+    if app.saves.active.thread==0 || !saving_id(app.saves,"sm1337") || app.m.rows.len()!=0 {return false}
+    // An accepted zero is a new snapshot. Force a same-ID retry before
+    // the UI services the completed write, and never dispatch HTTP.
+    load_by_id(mut app,"sm1337")
+    if !(app.flow.intent is .Explicit) || !lookup_busy(app.flow) || !(app.flow.source is .Loaded(.Public)) ||
+       !(app.flow.op is .Some(.Cache)) || app.flow.job.thread!=0 || !app.flow.detail.contains("保存を待") {return false}
+    app.flow.intent = .None
+    app.m.config.offline=true
+    if Win.wait(app.saves.active.thread,15000)!=0 {return false}
+    service_comments(mut app)
+    if app.flow.job.thread!=0 {
+        if Win.wait(app.flow.job.thread,15000)!=0 {return false}
+        service_comments(mut app)
+    }
+    if app.saves.active.thread!=0 || lookup_busy(app.flow) || !(app.flow.source is .Loaded(.Cache)) || app.m.rows.len()!=0 ||
+       !app.m.status.contains("0 件") || !cache_read(profile,"sm1337",false,key).data.ok {return false}
+    log("probe=cache-reader-waited-for-zero-ok")
+    // Detach the old viewer and drain accepted requests in order. The last
+    // accepted snapshot must survive a close with no more render iterations.
+    app.m.config.offline=false
+    let response=CommentData {ok:true,complete:true,matched:true,rows:data.rows.clone()}
+    resolved_lookup(mut app, .Public, response.clone())
+    if app.saves.active.thread==0 {return false}
+    data.rows[0].body="二件目"
+    app.saves.waiting.push(QueuedSnapshot {video:"sm1337",ticket:100,payload:std.json.encode(data)})
+    data.rows[0].body="最後"
+    app.saves.waiting.push(QueuedSnapshot {video:"sm1337",ticket:101,payload:std.json.encode(data)})
+    end_lookup(mut app.flow)
+    app.m.video_id="sm1555"
+    if !saving_id(app.saves,"sm1337") || saving_id(app.saves,"sm1555") {return false}
+    service_saves(mut app,true)
+    let saved=cache_read(profile,"sm1337",false,key)
+    if !saved.data.ok || saved.data.rows.len()!=1 || saved.data.rows[0].body!="最後" ||
+       saving_id(app.saves,"sm1337") || app.flow.saved!="" {return false}
+    log("probe=cache-drain-on-switch-and-close-ok")
+    // Cancel both a possible in-flight publication and an accepted but
+    // not yet started update. Switching online cannot revive the old queue.
+    app.m.video_id="sm1666"
+    resolved_lookup(mut app, .Public, move response)
+    if app.saves.active.thread==0 {return false}
+    data.rows[0].body="取り消した行"
+    app.saves.waiting.push(QueuedSnapshot {video:"sm1337",ticket:102,payload:std.json.encode(data)})
+    app.m.config.offline=true
+    online_changed(mut app)
+    if app.saves.active.thread!=0 || app.saves.waiting.len()!=0 || app.flow.snapshot!=0 {return false}
+    reap(mut app.flow.stale, .All)
+    service_saves(mut app,true)
+    if cache_read(profile,"sm1337",false,key).doc.raw!=saved.doc.raw {return false}
+    // Exercise cancellation precisely at the final rename too.
+    let signal=Win.create_event(0,1,1,0)
+    if signal==0 {return false}
+    defer {let _=Win.shut(signal)}
+    if !((try write_guarded(saved.doc.path, "cancelled", .Replace, CommitGuard { stop: signal })) is .Err(.Cancelled)) ||
+       cache_read(profile,"sm1337",false,key).doc.raw!=saved.doc.raw {return false}
+    log("probe=cache-offline-publication-stopped-ok")
+    true
+}

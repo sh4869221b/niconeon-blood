@@ -1,0 +1,235 @@
+namespace player
+
+priv const VIDEO: u32 = 0xfffffffc
+priv const AUDIO: u32 = 0xfffffffd
+priv const SECOND: u64 = 10000000
+priv const LIMIT: u64 = 864000000000
+
+@derive(Copy)
+priv enum MediaStream { Video, Audio }
+
+priv fn stream_index(stream: MediaStream) -> u32 {
+    match stream { .Video => VIDEO, .Audio => AUDIO }
+}
+
+@derive(Copy)
+priv enum ReaderFailure { Attributes, Device, Source, Select, Format }
+
+/// The caller owns exactly one reference on success. The attributes and
+/// media type are local. Selection and negotiation can both fail after open.
+priv fn reader_for(path: str, manager: u64, stream: MediaStream) -> u64
+    needs { Win, Com, std.Unsafe } fails { ReaderFailure }
+{
+    let p: [u64;1] = [0]
+    if Win.attrs(mut p, 4) < 0 || p[0] == 0 { fail .Attributes }
+    let a = p[0]
+    defer { release(a) }
+    if manager != 0 {
+        if Com.set_ref(slot(a,27), a, MF_SOURCE_READER_D3D_MANAGER, manager) < 0 ||
+           Com.set_num(slot(a,21), a, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1) < 0 ||
+           Com.set_num(slot(a,21), a, MF_SOURCE_READER_DISABLE_DXVA, 0) < 0 { fail .Device }
+    }
+    p[0] = 0
+    if failed(Win.reader(wide(path), a, mut p), "SourceReader") || p[0] == 0 { fail .Source }
+    let r = p[0]
+    errdefer { release(r) }
+    let index = stream_index(stream)
+    if Com.select(slot(r,4), r, 0xfffffffe, 0) < 0 || Com.select(slot(r,4), r, index, 1) < 0 {
+        fail .Select
+    }
+    p[0] = 0
+    if Win.media_type(mut p) < 0 || p[0] == 0 { fail .Format }
+    let t = p[0]
+    defer { release(t) }
+    let kind = match stream { .Video => MFMediaType_Video, .Audio => MFMediaType_Audio }
+    let sub = match stream { .Video => NV12, .Audio => PCM }
+    if Com.set_guid(slot(t,24), t, MF_MT_MAJOR_TYPE, kind) < 0 ||
+       Com.set_guid(slot(t,24), t, MF_MT_SUBTYPE, sub) < 0 ||
+       failed(Com.set_type(slot(r,7), r, index, 0, t), "output-type") { fail .Format }
+    r
+}
+
+priv fn seek_reader(r: u64, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let time: [u64;3] = [20,target,0]
+    !failed(Com.set_time(slot(r,8),r,EMPTY,time),"seek")
+}
+priv fn duration(r: u64) -> u64 needs { Win, Com, std.Unsafe } {
+    let value: [u64;3] = [0;3]
+    if Com.duration(slot(r,12),r,0xffffffff,MF_PD_DURATION,mut value) < 0 { return 0 }
+    let result = if value[0] & 65535 == 21 && value[1] <= LIMIT { value[1] } else { 0u64 }
+    let _ = Win.clear_variant(mut value)
+    result
+}
+
+/// MF can deliver a stream tick or a format change with no buffer.
+/// End-of-stream and type-change flags can also accompany a final buffer.
+priv type SamplePointer = u64 where self != 0
+
+@derive(Copy)
+priv struct SampleInfo { pts: u64, end: bool, changed: bool }
+
+priv linear struct Sample { ptr: Option<SamplePointer>, info: SampleInfo }
+
+@derive(Copy)
+priv enum SampleFailure { Reader(i32), Stream, Timestamp }
+
+priv fn sample_info(flags: u32, stamp: i64) -> SampleInfo fails { SampleFailure } {
+    if (flags & 1) != 0 { fail .Stream }
+    if stamp > LIMIT.to_i64() { fail .Timestamp }
+    let pts = if stamp < 0 { 0u64 } else { stamp.to_u64() }
+    SampleInfo { pts, end: (flags & 2) != 0, changed: (flags & 32) != 0 }
+}
+
+priv fn read_sample(r: u64, stream: MediaStream) -> Sample
+    needs { Win, Com, std.Unsafe } fails { SampleFailure }
+{
+    let p: [u64;1] = [0]
+    let time: [i64;1] = [0]
+    let flags: [u32;1] = [0]
+    let hr = Com.read_sample(slot(r,9), r, stream_index(stream), 0, 0, mut flags, mut time, mut p)
+    errdefer { release(p[0]) }
+    if failed(hr, "ReadSample") { fail .Reader(hr) }
+    let info = sample_info(flags[0], time[0])?
+    Sample { ptr: SamplePointer.check(p[0]), info }
+}
+
+/// Transfer the captured reference into a native pending slot.
+priv fn take_buffer(move sample: Sample) -> u64 {
+    let Sample { ptr, .. } = move sample
+    match ptr { .Some(p) => p, .None => 0 }
+}
+
+priv fn release_sample(move sample: Sample) needs { Com, std.Unsafe } {
+    let Sample { ptr, .. } = move sample
+    if ptr is .Some(p) { release(p) }
+}
+
+test "a stream tick is not an error and a final sample may also change format" {
+    let tick = sample_info(0x100, -1)?
+    assert tick.pts == 0 && !tick.end && !tick.changed
+    let final = sample_info(34, LIMIT.to_i64())?
+    assert final.pts == LIMIT && final.end && final.changed
+    assert (try sample_info(35, 2)) is .Err(.Stream)
+    assert (try sample_info(0, LIMIT.to_i64()+1)) is .Err(.Timestamp)
+    assert SamplePointer.check(0) is .None
+    assert stream_index(.Video) == VIDEO && stream_index(.Audio) == AUDIO
+}
+
+@derive(Copy)
+priv enum DecodePath { Hardware, Software }
+
+priv struct Video {
+    path: DecodePath = .Hardware
+    cpu: Software = Software {}
+    view: VideoArea = VideoArea {}
+    color:VideoColor=VideoColor {}
+    fallback_color:VideoColor=VideoColor {}
+    reader: u64 = 0
+    pending: u64 = 0
+    changed: bool = false
+    next_pts: u64 = 0
+    pts: u64 = 0
+    eof: bool = false
+    ready: bool = false
+    decoded: u64 = 0
+    uploaded: u64 = 0
+    skipped: u64 = 0
+}
+
+priv fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.Unsafe } {
+    let r=v.reader
+    let p: [u64;1] = [0]
+    if Com.out_index(slot(r,6),r,VIDEO,mut p) < 0 || p[0] == 0 { return false }
+    let t = p[0]
+    defer { release(t) }
+    let sub: [u32;4] = [0;4]
+    let size: [u64;1] = [0]
+    if Com.get_guid(slot(t,10),t,MF_MT_SUBTYPE,mut sub) < 0 || sub[0] != 0x3231564e ||
+       Com.get_num(slot(t,8),t,MF_MT_FRAME_SIZE,mut size) < 0 { return false }
+    let w = (size[0] >> 32).to_u32()
+    let h = (size[0] & 0xffffffffu64).to_u32()
+    if w<2 || h<2 || w>16384 || h>16384 {return false}
+    let area=display_area(r,t,w,h)
+    let size=output_raster(area, v.path)
+    if !allocate_picture(mut g,size) {return false}
+    v.view=area
+    v.color=fill_color(video_color(r,t),v.fallback_color)
+    if v.path is .Software {
+        v.cpu.coeff=coefficients(v.color)
+        return configure_software(mut v.cpu,t,w,h,area)
+    }
+    if !(g.surface.bitmap is .Shared(_)) || !processor(mut g,w,h,area) {return false}
+    set_video_color(g,v.color)
+    true
+}
+priv fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+    // A refused seek must leave the future sample, last picture and voice
+    // available at the old position. Only reset after the reader accepts it.
+    if v.reader==0 || !seek_reader(v.reader,target) {return false}
+    release(v.pending)
+    v.pending = 0
+    v.eof = false
+    v.ready = false
+    true
+}
+
+// A slow presentation can span more than twelve 30 fps input frames
+// at 2x. Enlarge the decoder budget only while it is falling behind.
+// Never upload every dropped intermediate sample while catching up.
+priv fn catching_up(v:Video,time:u64) -> bool {
+    v.ready && !v.eof && time>v.pts+SECOND*15/100
+}
+test "the fast path drains more than one normal video batch after a late draw" {
+    let v=Video {ready:true,pts:2*SECOND}
+    assert !catching_up(v,2*SECOND+SECOND/10)
+    assert catching_up(v,3*SECOND)
+    v.eof=true
+    assert !catching_up(v,3*SECOND)
+    v.eof=false
+    v.ready=false
+    assert !catching_up(v,3*SECOND)
+}
+
+priv fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std.Unsafe } {
+    let latest: u64 = 0
+    defer { release(latest) }
+    let stamp: u64 = 0
+    let start = std.perf.now_ns()
+    let late=catching_up(v,time)
+    let reads=if late {96u64} else {12u64}
+    let budget=if late {48000000u64} else {11000000u64}
+    for i in 0..reads {
+        if v.pending == 0 {
+            if v.eof { break }
+            let sample = read_sample(v.reader, .Video) ?? return false
+            // Transfer a sample to the pending slot. Keep earlier type-change
+            // notifications until a frame with the new format is due.
+            if sample.info.changed { v.changed = true }
+            v.eof = sample.info.end
+            v.next_pts = sample.info.pts
+            v.pending = take_buffer(move sample)
+            if v.pending == 0 { continue }
+            v.decoded += 1
+        }
+        if v.next_pts > time && (v.ready || latest != 0) { break }
+        if latest != 0 { release(std.mem.replace(mut latest, 0)); v.skipped += 1 }
+        if v.changed {
+            if !format_video(mut v,mut g) {return false}
+            v.changed=false
+        }
+        latest = std.mem.replace(mut v.pending, 0)
+        stamp = v.next_pts
+        if std.perf.now_ns()-start >= budget { break }
+    }
+    if latest != 0 {
+        let ok = match v.path {
+            .Software => software_frame(mut v.cpu, g, latest),
+            .Hardware => upload(g, latest)
+        }
+        if !ok { return false }
+        v.pts = stamp
+        v.uploaded += 1
+        v.ready = true
+    }
+    v.ready || !v.eof
+}

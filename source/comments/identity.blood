@@ -1,0 +1,147 @@
+namespace player
+
+priv struct Signing {
+    provider:u64=0
+    key:Vec<u8>=[]
+}
+priv fn profile_key(profile:str) -> Vec<u8> needs {Win} {
+    let path=join_path(profile,"poster.key")
+    let bytes = try { read_bytes(path, 32, .Profile)? } catch {
+        ReadFailure.Missing => return create_profile_key(profile, path)
+        ReadFailure.UnsafePath | ReadFailure.Access(_) | ReadFailure.Size | ReadFailure.Incomplete =>
+            return []
+    }
+    if bytes.len() != 32 { return [] }
+    move bytes
+}
+
+priv fn create_profile_key(profile: str, path: str) -> Vec<u8> needs { Win } {
+    // A missing key must not silently disconnect existing NG entries.
+    if Win.attrs_file(wide(join_path(profile,"posters.json")))!=BAD_ATTR || Win.last_error()!=2 {return []}
+    let key=Vec.filled<u8>(32,0)
+    if Win.random(0,mut key,32,2)!=0 {return []}
+    if atomic_write(path, key, .Create) {return key}
+    // Two isolated workers may have opened the same new profile together.
+    let ready = read_bytes(path, 32, .Profile) ?? return []
+    if ready.len() == 32 { ready } else { [] }
+}
+priv fn signer(profile:str) -> Signing needs {Win} {
+    let key=profile_key(profile)
+    if key.len()!=32 {return Signing {}}
+    if std.slice.all(key, { value => value == 0 }) { return Signing {} }
+    let out:[u64;1]=[0]
+    if Win.hash_open(mut out,wide("SHA256"),0,8)!=0 {return Signing {}}
+    Signing {provider:out[0],key:move key}
+}
+priv fn close_signer(mut s:Signing) needs {Win} {
+    if s.provider!=0 {let _=Win.hash_close(s.provider,0)}
+    for c in mut s.key {c=0}
+    s=Signing {}
+}
+priv fn mac(s:Signing,domain:str,content:str) -> str needs {Win} {
+    if s.provider==0 || s.key.len()!=32 {return ""}
+    let data="$domain\0$content"
+    let output:[u8;32]=[0;32]
+    if Win.hash(s.provider,s.key,32,data,data.len().to_u32(),mut output,32)!=0 {return ""}
+    std.enc.hex_32(output)
+}
+priv fn hash_string(value:str) -> bool {value.len()==64 && std.enc.is_lower_hex(value)}
+priv fn token_valid(value:str) -> bool {
+    value.len()==65 && (value.byte(0)==117 || value.byte(0)==118) && hash_string(value[1..65])
+}
+priv fn authenticated(s:Signing,domain:str,content:str,tag:str) -> bool needs {Win} {
+    if !hash_string(tag) {return false}
+    let digest=mac(s,domain,content)
+    hash_string(digest) && std.crypto.ct_eq(digest,tag)
+}
+
+@derive(std.Json)
+priv struct CommentData {
+    rows:Vec<Comment>=[]
+    error:str=""
+    warning:str=""
+    ok:bool=false
+    missing:bool=false
+    complete:bool=false
+    matched:bool=false
+    saved:bool=false
+    added:u64=0
+}
+priv fn bind_batch(mut batch:Batch,s:Signing,local:bool) -> CommentData needs {Win} {
+    if batch.error!="" {return CommentData {error:batch.error.clone()}}
+    let result=CommentData {ok:true,complete:batch.complete,matched:batch.video!=""}
+    let signed=s.provider!=0
+    for raw in mut batch.rows {
+        let scope=poster_scope(batch.video,raw.user,raw.anonymous)
+        if scope!="" {
+            let tag=mac(s,"poster/$scope",raw.user)
+            if tag!="" {raw.row.poster="${scope[0..1]}$tag"}
+            else {signed=false}
+        }
+        if !local && raw.row.posted>0 && raw.comment_id!="" && raw.thread!="" && raw.fork!="" {
+            let ids:Vec<str>=[batch.video.clone(),raw.thread.clone(),raw.fork.clone(),raw.comment_id.clone()]
+            let identity=std.json.encode(ids)
+            raw.row.origin=mac(s,"history/identity",identity)
+            raw.row.main=raw.fork=="main"
+            if raw.row.origin=="" {signed=false}
+        }
+        result.rows.push(raw.row.clone())
+    }
+    if !signed {
+        result.warning="投稿者情報を照合できないため NG・履歴保存は利用できません"
+        result.complete=false
+    }
+    sort_rows(mut result.rows)
+    result
+}
+priv fn history_valid(rows:[Comment]) -> bool {
+    if rows.len()==0 || rows.len()>MAX_ROWS {return false}
+    for row in rows {
+        if !hash_string(row.origin) || row.posted==0 || row.posted>9223372036 {return false}
+    }
+    true
+}
+priv fn seconds_date(sec:u64) -> str {
+    if sec==0 || sec>9223372036 {return ""}
+    let t=std.time.Timestamp {ns:(sec*1000000000).to_i64()}
+    std.time.format_datetime_utc(std.time.utc(t))[0..10].clone()
+}
+priv fn history_dates(rows:[Comment]) -> str {
+    if rows.len()==0 {return ""}
+    let first=rows[0].posted
+    let last=first
+    for r in rows {first=std.num.min(first,r.posted);last=std.num.max(last,r.posted)}
+    if first==0 {return ""}
+    "${seconds_date(first)} ～ ${seconds_date(last)} UTC"
+}
+priv fn merge_history(old:[Comment],incoming:[Comment]) -> CommentData {
+    if (old.len()!=0 && !history_valid(old)) || !history_valid(incoming) {
+        return CommentData {error:"投稿IDと投稿日時を確認できないため履歴を更新しませんでした"}
+    }
+    let seen:Set<str> = Set.new()
+    let result=CommentData {ok:true,complete:true,matched:true}
+    for prior in old {
+        if seen.insert_str_view(prior.origin) { result.rows.push(prior.clone()) }
+    }
+    for row in incoming {
+        if !seen.insert_str_view(row.origin) { continue }
+        if result.rows.len()>=MAX_ROWS {return CommentData {error:"履歴が 15,000 件を超えるため更新しませんでした"}}
+        result.rows.push(row.clone())
+        result.added+=1
+    }
+    sort_rows(mut result.rows)
+    result
+}
+test "history deduplicates by scoped identity keeping the first, never by text or position" {
+    let a=Comment {body:"同じ",ms:1234,posted:1577836800,origin:std.text.repeat("a",64)}
+    let b=a.clone()
+    b.origin=std.text.repeat("b",64)
+    b.posted+=86400
+    let duplicate=a.clone()
+    duplicate.body="changed"
+    let result=merge_history([a.clone()],[duplicate,b])
+    assert result.ok && result.rows.len()==2 && result.added==1 && result.rows[0].body=="同じ"
+    assert history_dates(result.rows)=="2020-01-01 ～ 2020-01-02 UTC"
+    assert !merge_history(result.rows,[Comment {body:"bad",ms:0}]).ok
+    assert token_valid("u${a.origin}") && !token_valid("z${a.origin}")
+}

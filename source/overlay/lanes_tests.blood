@@ -1,0 +1,149 @@
+namespace player
+
+// Original rc2 reference fixtures. Keep their fixed time base and test
+// cases independent of the production placement and overlay state.
+priv const W: f32 = 1280.0
+priv const DURATION: u64 = 4000000000u64
+priv const INTERVAL: u64 = 100000000u64
+
+@derive(Copy)
+priv struct Cue {
+    start: u64
+    lane: u64
+    label: u64
+    width: f32
+}
+@derive(Copy)
+priv struct Active {
+    key: u64
+    x: f32
+    y: f32
+    width: f32
+    label: u64
+}
+
+priv fn position(c: Cue, now: u64) -> f32 {
+    if c.lane >= 16u64 { return (W - c.width) / 2.0 }
+    let elapsed = now - c.start
+    W - (W + c.width) * elapsed.to_f32() / DURATION.to_f32()
+}
+
+/// Fixed duration scrolling lane allocation: check both start clearance and
+/// possible tail collision at the earlier cue's exit time. No unbounded overlap.
+priv fn first_live(cues: [Cue], now: u64) -> u64 {
+    if now < DURATION { return 0u64 }
+    let cutoff = now - DURATION
+    let lo = 0u64
+    let hi = cues.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        if cues[mid].start <= cutoff { lo = mid + 1u64 } else { hi = mid }
+    }
+    lo
+}
+
+priv fn allocate(cues: [Cue], at: u64, width: f32, lane: u64) -> bool {
+    for i in first_live(cues, at)..cues.len() {
+        let old = cues[i]
+        if old.start > at { break }
+        if old.lane != lane { continue }
+        if lane >= 16u64 { return false }
+        if position(old, at) + old.width + 8.0 > W { return false }
+        let end = old.start + DURATION
+        let new_at_end = W - (W + width) * (end - at).to_f32() / DURATION.to_f32()
+        if new_at_end < 8.0 { return false }
+    }
+    true
+}
+
+priv fn prepare(widths: [f32; 8], count: u64) -> Vec<Cue> {
+    let cues = Vec.with_capacity<Cue>(count)
+    for i in 0..count {
+        let at = i * INTERVAL
+        let label = i % 8u64
+        for lane in 0..16u64 {
+            if allocate(cues, at, widths[label], lane) {
+                cues.push(Cue { start: at, lane, label, width: widths[label] })
+                break
+            }
+        }
+    }
+    move cues
+}
+
+priv fn lane_y(lane: u64) -> f32 {
+    if lane >= 19u64 { return 594.0 + (lane - 19u64).to_f32() * 38.0 }
+    if lane >= 16u64 { return 8.0 + (lane - 16u64).to_f32() * 38.0 }
+    lane.to_f32() * 38.0 + 122.0
+}
+
+priv fn visible_into(cues: [Cue], now: u64, mut act: Vec<Active>) {
+    act.clear()
+    for i in first_live(cues, now)..cues.len() {
+        let c = cues[i]
+        if c.start > now { break }
+        let x = position(c, now)
+        if x + c.width <= 0.0 || x >= W { continue }
+        act.push(Active { key: i, x, y: lane_y(c.lane), width: c.width, label: c.label })
+    }
+}
+
+
+test "lanes allocate all synthetic comments" {
+    let widths: [f32; 8] = [230.0;8]
+    let cues = prepare(widths, 300u64)
+    assert cues.len() == 300u64
+    let act: Vec<Active> = []
+    visible_into(cues, 5000000000u64, mut act)
+    assert act.len() > 0u64
+}
+
+// Reference scan for proving the bounded scan yields identical positions.
+priv fn reference_visible(cues: [Cue], now: u64) -> Vec<Active> {
+    let act: Vec<Active> = []
+    for i in 0..cues.len() {
+        let c = cues[i]
+        if c.start > now { break }
+        if now - c.start >= DURATION { continue }
+        let x = position(c, now)
+        if x + c.width <= 0.0 || x >= W { continue }
+        act.push(Active { key: i, x, y: lane_y(c.lane), width: c.width, label: c.label })
+    }
+    move act
+}
+
+test "bounded layout equals full scan including backward seeks" {
+    let widths: [f32; 8] = [80.0,140.0,230.0,400.0,120.0,250.0,170.0,320.0]
+    let cues = prepare(widths, 600u64)
+    let act = Vec.with_capacity<Active>(48u64)
+    for j in 0..1200u64 {
+        let now = ((j * 419u64) % 1250u64) * 50000000u64
+        visible_into(cues, now, mut act)
+        let expected = reference_visible(cues, now)
+        assert act.len() == expected.len()
+        for k in 0..act.len() {
+            assert act[k].key == expected[k].key
+            assert act[k].label == expected[k].label
+            assert act[k].x == expected[k].x
+            assert act[k].y == expected[k].y
+            assert act[k].width == expected[k].width
+        }
+    }
+}
+
+test "scrolling text remains until its trailing edge exits" {
+    let list: [Cue;1] = [Cue { start: 0, lane: 0, label: 0, width: 300.0 }]
+    let visible: Vec<Active> = []
+    visible_into(list,3800000000,mut visible)
+    assert visible.len() == 1
+    assert visible[0].x < 0.0
+    visible_into(list,DURATION,mut visible)
+    assert visible.len() == 0
+}
+test "fixed top and bottom lanes are independent" {
+    let fixed: [Cue;1] = [Cue { start: 0, lane: 16, label: 0, width: 320.0 }]
+    assert !allocate(fixed,1000000,70.0,16)
+    assert allocate(fixed,1000000,70.0,19)
+    assert position(fixed[0],1000000) == 480.0
+    assert allocate(fixed,DURATION,70.0,16)
+}

@@ -1,0 +1,97 @@
+namespace player
+
+priv const PAST_LOGIN:str="ログインを確認できません。設定で状態を確認してください"
+priv const PAST_LIMIT:str="通信制限（429）のため自動取得を停止しました"
+priv const PAST_REFUSED:str="サーバーが取得を拒否しました"
+priv const PAST_TIME:str="過去コメントの取得がタイムアウトしました"
+priv const PAST_BAD:str="応答の内容・取得範囲を確認できないため、履歴を変更しませんでした"
+priv const PAST_NETWORK:str="過去コメントの取得中に通信エラーが発生しました"
+
+priv fn script_key() -> str needs {Win} {
+    let bytes:[u8;32]=[0;32]
+    if Win.random(0,mut bytes,32,2)!=0 {return ""}
+    std.enc.hex_32(bytes)
+}
+priv enum PageRequest { Verify, History { video: str, before: u64 } }
+
+priv fn make_script(key: str, action: PageRequest) -> str {
+    if !hash_string(key) { return "" }
+    let id = ""
+    let before = 0u64
+    if action is .History { video, before: cursor } {
+        if !valid_id(video) || cursor == 0 || cursor > 9223372037 { return "" }
+        id = video.clone()
+        before = cursor
+    }
+    let request="niconeon_$key"
+    let result="reply_$key"
+    let guard="if (self !== top || location.origin !== 'https://www.nicovideo.jp' || location.pathname !== '/') return false;"
+    let done="v => {if (window['$result']===0) window['$result']=v;}"
+    "(() => { $guard window['$result']=0; $OFFICIAL_PAGE('$id',$before,'$request').then($done, () => {window['$result']='network';}); return true; })()"
+}
+priv fn poll_script(key:str) -> str {
+    if !hash_string(key) {return ""}
+    let r="reply_$key"
+    "(() => { if (self!==top || location.origin!=='https://www.nicovideo.jp' || location.pathname!=='/') return 'invalid'; const v=window['$r']; if (v!==0) delete window['$r']; return v; })()"
+}
+priv fn abort_script(key:str) -> str {
+    if !hash_string(key) {return ""}
+    "(() => {window['niconeon_$key']?.abort(); delete window['reply_$key']; return true;})()"
+}
+priv fn page_error(raw:str) -> str {
+    match raw {
+        "\"login\""=>PAST_LOGIN,"\"limit\""=>PAST_LIMIT,"\"refused\""=>PAST_REFUSED,
+        "\"timeout\""=>PAST_TIME,"\"network\""=>PAST_NETWORK,_=>PAST_BAD
+    }
+}
+priv fn requested_threads(data:str) -> Vec<ThreadKey> fails {std.json.Bad} {
+    let keys:Vec<ThreadKey>=[]
+    if data.len()==0 || data.len()>65536 {return []}
+    let stream=std.json.Cursor.new(data)
+    let root=match stream.next_doc()? {.None=>return keys,.Some(x)=>x}
+    loop {
+        let target=match root.next_elem()? {.None=>break,.Some(x)=>x}
+        if !unique_fields(target)? || keys.len()>=128 {return []}
+        let id=target.field("id")?.as_str()?
+        let fork=target.field("fork")?.as_str()?
+        if !ascii_id(id) || !ascii_id(fork) {return []}
+        for k in keys {if k.id==id && k.fork==fork {return []}}
+        keys.push(ThreadKey {id:id.clone(),fork:fork.clone()})
+    }
+    if !stream.at_end() {return []}
+    move keys
+}
+priv fn page_batch(result:str,video:str) -> Batch fails {std.json.Bad} {
+    let bad=Batch {error:PAST_BAD}
+    if !valid_id(video) || result.len()>MAX_WEB_JSON || !result.starts_with("{") {return bad}
+    let stream=std.json.Cursor.new(result)
+    let root=match stream.next_doc()? {.None=>return bad,.Some(x)=>x}
+    if !unique_fields(root)? {return bad}
+    let keys=requested_threads(root.field("targets")?.as_str()?)?
+    if keys.len()==0 {return bad}
+    let raw=root.field("page")?.as_str()?
+    let batch=response_batch(raw,video,mut keys)?
+    if !stream.at_end() || !batch.complete || batch.error!="" {return bad}
+    move batch
+}
+test "private page code rejects untrusted interpolation or a missing cursor" {
+    let key=std.text.repeat("d",64)
+    assert make_script("some key", .History { video: "sm9", before: 70 })==""
+    assert make_script(key, .History { video: "sm9'(", before: 70 })=="" && make_script(key, .History { video: "sm9", before: 0 })==""
+    assert make_script(key, .History { video: "", before: 7 }) == ""
+    assert make_script(key, .Verify).contains("('',0,")
+    let script=make_script(key, .History { video: "sm9", before: 7 })
+    assert script.contains("('sm9',7,") && script.contains("credentials:\"omit\"")
+    assert script.contains("credentials:\"include\"") && !script.contains("document.cookie")
+    assert poll_script(key).contains(key) && abort_script(key).contains("abort()")
+    assert page_error("\"limit\"")==PAST_LIMIT && page_error("private details")==PAST_BAD
+}
+test "signed-in targets must be unique, complete and scoped to one movie" {
+    let pair=r#"[{"id":"1","fork":"main"},{"id":"2","fork":"owner"}]"#
+    assert requested_threads(pair)?.len()==2
+    assert requested_threads(pair.replace("2","1").replace("owner","main"))?.len()==0
+    assert requested_threads(pair.replace("main","m ain"))?.len()==0
+    let result=r#"{"targets":"[{\"id\":\"1\",\"fork\":\"main\"}]","page":"{\"meta\":{\"status\":200},\"data\":{\"threads\":[{\"id\":\"1\",\"fork\":\"main\",\"comments\":[],\"commentCount\":0}]}}"}"#
+    assert page_batch(result,"sm9")?.complete
+    assert !page_batch(result,"")?.complete
+}

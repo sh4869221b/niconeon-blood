@@ -1,0 +1,246 @@
+namespace player
+
+priv fn option_title(mut s:Screen,y:f32,title:str) needs {Com,std.Unsafe} {
+    draw_text(mut s,rect(22.0,y,s.width-44.0,26.0),title,14.0,s.palette.text,0,true)
+}
+priv fn option_hint(mut s:Screen,y:f32,text:str) needs {Com,std.Unsafe} {
+    let area=rect(22.0,y,s.width-44.0,23.0)
+    fit_label(mut s,area,text,12.0,s.palette.muted,false)
+    hit(mut s,HINT_ID+s.hits.len(),area,text,false)
+}
+priv fn choice_bar(mut s:Screen,y:f32,choices:[str],base:u64,chosen:u64) needs {Com,std.Unsafe} {
+    let step=(s.width-40.0)/choices.len().to_f32()
+    for i in 0..choices.len() {
+        let b=rect(20.0+step*i.to_f32(),y,step-3.0,34.0)
+        pill(s.paint,b,6.0,s.palette.raised)
+        button(mut s,base+i,b,choices[i],chosen==i)
+    }
+}
+priv fn switch_row(mut s:Screen,id:u64,y:f32,text:str,on:bool,allow:bool) needs {Com,std.Unsafe} {
+    let r=rect(18.0,y,s.width-36.0,35.0)
+    let t=s.palette
+    if allow {
+        hit(mut s,id,r,text,true)
+        if s.hot==id {pill(s.paint,r,6.0,t.hover)}
+        focus_ring(s,id,r)
+    }
+    let inverted=allow && t.contrast && s.hot==id
+    let color=if inverted {t.on_select} else if allow {t.text} else {t.muted}
+    fit_label(mut s,rect(r.x+5.0,y,r.w-86.0,r.h),text,13.0,color,false)
+    let x=right(r)-54.0
+    let cy=cy(r)
+    let track=rect(x,cy-10.0,44.0,20.0)
+    let track_ink=if inverted {t.on_select} else if on && allow {t.accent} else {t.muted}
+    let dot=if on && allow {if inverted {t.select} else {t.on_accent}} else {track_ink}
+    if on && allow {pill(s.paint,track,10.0,track_ink)} else {outline(s.paint,track,10.0,1.5,track_ink)}
+    circle(s.paint,x+if on {34.0f32} else {10.0f32},cy,6.4,dot)
+}
+priv fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs {Win,Com,std.Unsafe} {
+    let w=d.s.width-44.0
+    let last=if reset!="" {105.0f32} else {0.0f32}
+    let field=rect(22.0,y,w-126.0-last,36.0)
+    let min_y=if d.section is .Settings(_) {94.0f32} else {52.0f32}
+    if field.y>=min_y && bottom(field)<=d.s.height-58.0 {
+        edit_box(mut d.s,EDIT_FIELD,field,d.text,placeholder)
+    } else {
+        hit(mut d.s,EDIT_FIELD,field,placeholder,true)
+        pill(d.s.paint,field,6.0,d.s.palette.raised)
+        label(mut d.s,inset(field,6.0),d.text,13.0,d.s.palette.muted)
+    }
+    primary(mut d.s,APPLY,rect(right(field)+8.0,y,118.0,36.0),submit)
+    if reset!="" {button(mut d.s,RESET,rect(right(field)+134.0,y,97.0,36.0),reset,false)}
+}
+priv fn fps_index(fps:u64) -> u64 {match fps {30=>1,60=>2,120=>3,_=>0}}
+priv fn goal_index(goal:u64) -> u64 {match goal {0=>0,100=>1,300=>2,500=>3,_=>4}}
+priv fn input_number(raw: str, lo: u64, hi: u64) -> Option<u64> requires lo <= hi {
+    let s = raw.trim()
+    if !digits(s) { return .None }
+    let n = std.text.parse_u64(s) ?? return .None
+    if n < lo || n > hi { .None } else { .Some(n) }
+}
+priv fn options_height(tab: SettingsTab) -> f32 {
+    match tab { .General => 427.0, .Rates => 0.0, .Captions => 409.0, .Past => 419.0 }
+}
+priv fn scroll_content(mut d:Dialog,r:Rect,desired:f32) -> f32 needs {Com,std.Unsafe} {
+    d.scroll_max=maxf(0.0,desired-r.h+8.0).to_u64()
+    d.s.scroll=std.num.min(d.s.scroll,d.scroll_max)
+    if d.scroll_max!=0 {
+        let h=maxf(28.0,(r.h-10.0)*r.h/desired)
+        let top=r.y+5.0+(r.h-h-10.0)*d.s.scroll.to_f32()/d.scroll_max.to_f32()
+        pill(d.s.paint,rect(right(r)-8.0,top,4.0,h),2.0,d.s.palette.muted)
+        hit(mut d.s,DIALOG_CONTENT,rect(right(r)-14.0,r.y,14.0,r.h),"スクロール",false)
+    }
+    r.y-d.s.scroll.to_f32()+12.0
+}
+priv fn draw_settings(mut d: Dialog, app: App, body: Rect, tab: SettingsTab) needs {Win,Com,std.Unsafe} {
+    let c=app.m.config
+    let y=scroll_content(mut d,body,options_height(tab))
+    let w=body.w
+    let width=(w-52.0)/2.0
+    if tab == .General {
+        option_title(mut d.s,y,"外観")
+        choice_bar(mut d.s,y+31.0,["システム","ライト","ダーク"],THEME_ID,c.theme)
+        let tip=if d.s.palette.contrast {"Windows のコントラストテーマを使用中"} else if d.s.palette.still {"Windows の動きの軽減を反映中"} else {"システムでは Windows の配色とアクセントに合わせます"}
+        option_hint(mut d.s,y+68.0,tip)
+        switch_row(mut d.s,OFFLINE,y+97.0,"オフラインモード",c.offline,true)
+        option_title(mut d.s,y+144.0,"再生時の表示")
+        switch_row(mut d.s,HIDE_START,y+172.0,"再生開始時にライブラリを閉じる",c.close_start,!c.auto_full)
+        switch_row(mut d.s,SHOW_END,y+209.0,"最後まで再生したらライブラリを開く",c.open_end,!c.auto_full)
+        switch_row(mut d.s,AUTO_FULL,y+246.0,"再生中だけ自動で全画面にする",c.auto_full,!c.close_start && !c.open_end)
+        switch_row(mut d.s,RESUME,y+283.0,"次回起動時に前回の動画を続きから再生",c.resume,true)
+        option_title(mut d.s,y+330.0,"起動時の音量   0 ～ 100 %")
+        edit_line(mut d,y+364.0,"50","適用","既定値")
+    } else if tab == .Rates {
+        option_title(mut d.s,y,"再生速度   ${speed_text(c.speed)}×")
+        option_hint(mut d.s,y+27.0,"音程を保って再生します。0.5 ～ 2 倍を小数第 2 位まで指定できます")
+        edit_line(mut d,y+60.0,"例  1.15","追加して適用","標準に戻す")
+        let r=rect(20.0,y+112.0,w-40.0,maxf(38.0,body.h-184.0))
+        start_list(mut d,r,c.rates.len(),38.0)
+        for j in d.top..std.num.min(c.rates.len(),d.top+d.page) {
+            let rate=c.rates[j]
+            let b=list_item(mut d,r,j)
+            let active=rate==c.speed
+            let color=list_ink(d,j)
+            label(mut d.s,rect(b.x+12.0,b.y,b.w-116.0,b.h),"${speed_text(rate)}×",14.0,color)
+            if active {label(mut d.s,rect(right(b)-95.0,b.y,88.0,b.h),"再生速度",12.0,color)}
+        }
+        let by=bottom(body)-47.0
+        button(mut d.s,RATE_PICK,rect(w-251.0,by,145.0,34.0),"選択した速度に変更",false)
+        if c.rates.len()>1 {button(mut d.s,REMOVE,rect(w-98.0,by,78.0,34.0),"削除",false)}
+    } else if tab == .Captions {
+        switch_row(mut d.s,TOGGLE_COMMENTS,y,"弾幕を表示する",c.comments,true)
+        switch_row(mut d.s,DENSITY,y+39.0,"シークバーにコメント密度を表示",c.density,true)
+        switch_row(mut d.s,AVOID_OVERLAP,y+78.0,"重なる弾幕を省く（一覧と密度はそのまま）",c.avoid_overlap,true)
+        option_title(mut d.s,y+124.0,"文字サイズ   12 ～ 72")
+        edit_line(mut d,y+157.0,"26","適用","既定値")
+        option_hint(mut d.s,y+198.0,"映像の高さに合わせて拡大・縮小します")
+        option_title(mut d.s,y+237.0,"弾幕の描画周期")
+        choice_bar(mut d.s,y+271.0,["画面同期","30 fps","60 fps","120 fps"],FPS_ID,fps_index(c.fps))
+        option_hint(mut d.s,y+308.0,"映像のフレームレートと独立して更新します。実効値は描画環境によります")
+        button(mut d.s,COMMENT_LIST,rect(22.0,y+352.0,width,37.0),"一覧・NGユーザー",true)
+        button(mut d.s,FILTERS,rect(30.0+width,y+352.0,width,37.0),"本文フィルター",true)
+    } else {
+        option_title(mut d.s,y,"過去コメントの自動取得")
+        option_hint(mut d.s,y+29.0,"履歴にある過去分を含めた目標件数です。0 でオフ、上限 1,200 件")
+        choice_bar(mut d.s,y+61.0,["オフ","100 件","300 件","500 件"],GOAL_ID,goal_index(c.goal))
+        edit_line(mut d,y+105.0,"例  750","件数を適用","")
+        option_hint(mut d.s,y+149.0,"ファイル名の動画IDを使用。最大 3 ページ、取得間隔は 1 分以上です")
+        let status=rect(22.0,y+194.0,w-44.0,27.0)
+        fit_label(mut d.s,status,"ニコニコ   ·   ${app.m.login_status}",13.5,d.s.palette.text,true)
+        hit(mut d.s,997,status,app.m.login_status,false)
+        option_hint(mut d.s,y+226.0,"Windows の WebView2 で公式サイトにログインします")
+        if c.clear_login {
+            option_hint(mut d.s,y+266.0,"ログアウトが完了するまでログインと状態確認を停止します")
+        } else if !c.offline {
+            primary(mut d.s,LOGIN,rect(22.0,y+263.0,width,38.0),"ニコニコ公式ログイン")
+            button(mut d.s,CHECK_LOGIN,rect(30.0+width,y+263.0,width,38.0),"ログイン状態を再確認",false)
+        } else {option_hint(mut d.s,y+266.0,"オフライン中です。ログインと再確認は停止しています")}
+        if c.offline {option_hint(mut d.s,y+328.0,"ログアウトするにはオフラインを解除してください")}
+        else if clearing_account(app.web) {option_hint(mut d.s,y+328.0,"サイトデータの消去完了を待っています…")}
+        else if d.more {
+            option_hint(mut d.s,y+317.0,"このプロファイルのサイトデータを削除しますか？")
+            button(mut d.s,CANCEL,rect(22.0,y+347.0,width,36.0),"キャンセル",true)
+            button(mut d.s,LOGOUT_YES,rect(30.0+width,y+347.0,width,36.0),"ログアウトする",false)
+        } else {button(mut d.s,LOGOUT,rect(22.0,y+328.0,width,36.0),"ニコニコからログアウト",false)}
+    }
+}
+priv fn draw_id(mut d:Dialog,app:App,r:Rect) needs {Win,Com,std.Unsafe} {
+    option_title(mut d.s,r.y+20.0,"動画ID")
+    edit_line(mut d,r.y+62.0,"例  sm9","このIDを使用","")
+    option_hint(mut d.s,r.y+114.0,"sm・so・nm と数字だけを入力してください")
+    option_hint(mut d.s,r.y+145.0,if app.m.config.offline {"保存済みのコメントだけを読み込みます"} else {"現在の動画のコメント取得先が切り替わります"})
+}
+priv fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
+    if n!=app.m.config.goal || n==0 {cancel_past(mut app,true)}
+    app.m.config.goal=n
+    if n==0 && !clearing_account(app.web) {
+        app.m.config.restore_login=false
+        close_account(mut app,"セッションの自動再開はオフです",false)
+    } else if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request = .Account(.Restore)}
+    set_input(mut d,"$n",false)
+    say(mut d,if n==0 {"自動取得をオフにしました"} else {"取得目標を $n 件に変更しました"},false)
+    mark_dirty(mut app)
+}
+priv fn option_action(mut app: App, mut d: Dialog, id: u64, tab: SettingsTab) needs {Win,Callbacks,Com,std.Unsafe} {
+    if id>=THEME_ID && id<THEME_ID+3 {
+        app.m.config.theme=id-THEME_ID
+        update_palettes(mut app)
+        apply_theme(mut d.s,app.s.palette)
+        say(mut d,"外観   ${theme_label(appearance(app.m.config))}",false)
+    } else if id>=FPS_ID && id<FPS_ID+4 {
+        let rates:[u64;4]=[0,30,60,120]
+        app.m.config.fps=rates[id-FPS_ID]
+        app.p.overlay.due=0
+        say(mut d,"弾幕の描画周期を変更しました",false)
+    } else if id>=GOAL_ID && id<GOAL_ID+4 {
+        let goals:[u64;4]=[0,100,300,500]
+        apply_goal(mut app,mut d,goals[id-GOAL_ID])
+    } else if id==AVOID_OVERLAP {
+        app.m.config.avoid_overlap=!app.m.config.avoid_overlap
+        refresh_badge(mut app)
+        app.m.overlay_revision+=1
+        say(mut d,if app.m.config.avoid_overlap {"空きがない弾幕を映像上で省きます"} else {"映像上にすべての弾幕を表示します"},false)
+    } else if id==OFFLINE || id==DENSITY || id==TOGGLE_COMMENTS {
+        toggle_comments_setting(mut app,id)
+    } else if id==HIDE_START && !app.m.config.auto_full {app.m.config.close_start=!app.m.config.close_start}
+    else if id==SHOW_END && !app.m.config.auto_full {app.m.config.open_end=!app.m.config.open_end}
+    else if id==AUTO_FULL && !app.m.config.close_start && !app.m.config.open_end {app.m.config.auto_full=!app.m.config.auto_full}
+    else if id==RESUME {app.m.config.resume=!app.m.config.resume}
+    else if id==LOGOUT {d.more=true;d.s.focus=CANCEL}
+    else if id==CANCEL {d.more=false;d.s.focus=LOGOUT}
+    else if id==LOGIN || id==CHECK_LOGIN || id==LOGOUT_YES || id==COMMENT_LIST || id==FILTERS {
+        d.more=false
+        app.request = ui_request(id)
+        return
+    } else if id==APPLY || id==RESET {
+        if tab == .General {
+            let input = if id == RESET { Option.Some(50u64) } else { input_number(d.text, 0, 100) }
+            let .Some(n) = input else {say(mut d,"0 ～ 100 の整数を入力してください",true);return}
+            app.m.start_volume=n
+            set_input(mut d,"$n",false)
+            say(mut d,"次回起動時の音量を $n % にしました",false)
+        } else if tab == .Rates {
+            if id==RESET {
+                let normal=Settings {}
+                if normal.rates.contains(app.m.config.speed) {normal.speed=app.m.config.speed}
+                if !commit_rate(mut app,normal) {say(mut d,app.m.notice,true);return}
+            } else {
+                let .Some(v) = rate_percent(d.text) else {say(mut d,"0.5 ～ 2 の倍率を小数第 2 位までで指定してください",true);return}
+                if app.m.config.rates.contains(v) {say(mut d,"この速度はすでに登録されています",true);return}
+                if !set_rate(mut app,v) {say(mut d,app.m.notice,true);return}
+            }
+            change_tab(mut d, .Settings(.Rates), app.m)
+            say(mut d,"再生速度を設定しました",false)
+        } else if tab == .Captions {
+            let input = if id == RESET { Option.Some(26u64) } else { input_number(d.text, 12, 72) }
+            let .Some(size) = input else {say(mut d,"12 ～ 72 の整数を入力してください",true);return}
+            app.m.config.font=size
+            app.m.overlay_revision+=1
+            set_input(mut d,"$size",false)
+            say(mut d,"文字サイズを $size にしました",false)
+        } else {
+            let .Some(goal) = input_number(d.text, 0, 1200) else {say(mut d,"0 ～ 1200 の整数を入力してください",true);return}
+            apply_goal(mut app,mut d,goal)
+        }
+    } else if tab == .Rates && d.selected<app.m.config.rates.len() && (id==RATE_PICK || id==REMOVE) {
+        let .Some(rate) = SpeedPercent.check(app.m.config.rates[d.selected]) else { return }
+        if id==REMOVE {
+            let proposed=app.m.config.clone()
+            if !remove_preset(mut proposed,rate) {say(mut d,"最後の 1 件は削除できません",true);return}
+            if !commit_rate(mut app,proposed) {say(mut d,app.m.notice,true);return}
+        } else if !set_rate(mut app,rate) {say(mut d,app.m.notice,true);return}
+        change_tab(mut d, .Settings(.Rates), app.m)
+        say(mut d,if id==REMOVE {"速度を削除しました"} else {"再生速度を変更しました"},false)
+    } else {return}
+    mark_dirty(mut app)
+}
+test "settings numeric fields, FPS and goal ranges" {
+    assert input_number(" 12 ", 12, 72) is .Some(12)
+    assert input_number("1.0", 0, 100) is .None
+    assert input_number("０", 0, 1200) is .None
+    assert input_number("-1", 0, 1200) is .None
+    assert input_number("1200", 0, 1200) is .Some(1200)
+    assert input_number("1201", 0, 1200) is .None
+    assert input_number("18446744073709551616", 0, std.u64.MAX) is .None
+    assert goal_index(700)==4 && fps_index(120)==3
+}

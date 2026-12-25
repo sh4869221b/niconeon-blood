@@ -1,0 +1,102 @@
+namespace player
+
+/// An isolated, signed synthetic seed, no browser or network transport.
+/// Drive the production worker and UI, injecting a fixture only at the
+/// boundary where WebView2 would hand off its final page result.
+priv fn finish_past_worker(mut app:App,action:PastAction) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let thread = app.flow.past.job.thread
+    if !(app.flow.past.phase is .Working(step)) || step != action || thread==0 || Win.wait(thread,15000)!=0 {return false}
+    service_past(mut app)
+    true
+}
+priv fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.flow.job.thread!=0 || past_busy(app.flow) || app.web.view!=0 || app.m.lib.prefs.thumbs {return false}
+    end_lookup(mut app.flow)
+    app.m.video_id=video.clone()
+    app.flow.id_from_file=true
+    app.flow.auto=true
+    app.m.config.goal=goal
+    app.web=Browser {phase:WebPhase.Active,hidden:true}
+    let seed=Comment {body:"新着の試験コメント",ms:3600,origin:mac(s,"history/identity","seed-$video"),posted:1640995200,main:true}
+    let reply=CommentData {ok:true,complete:true,matched:true,rows:[seed]}
+    resolved_lookup(mut app, .Public, move reply)
+    if !(app.flow.past.phase is .Pending) || !(app.flow.intent is .None) {return false}
+    service_past(mut app)
+    if !finish_past_worker(mut app,.Base) {return false}
+    if app.saves.active.thread==0 || Win.wait(app.saves.active.thread,15000)!=0 {return false}
+    service_comments(mut app)
+    app.flow.job.thread==0 && app.saves.active.thread==0
+}
+priv fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !(app.flow.past.phase is .Delay) || app.web.view!=0 || app.flow.past.page>1 {return false}
+    let id=app.m.video_id.clone()
+    let first=app.flow.past.page==0
+    let cursor=if first {1640995201u64} else {1577836801u64}
+    if app.flow.past.before!=cursor {return false}
+    // Use a synthetic monotonic clock in this isolated transport test.
+    // The test never creates a browser or calls a network endpoint.
+    if first {app.past_guard=PastGuard {}}
+    let now=if first {Win.ticks()} else {app.past_guard.next}
+    if !first && reserve_past(mut app.past_guard,id,now-1,false)!=PAST_WAIT {return false}
+    if reserve_past(mut app.past_guard,id,now,first)!="" || app.past_guard.next!=now+PAGE_INTERVAL {return false}
+    let key=if first {"first-page"} else {"second-page"}
+    start_past_page(mut app.flow,key)
+    if accept_past_result(mut app.flow,id,if first {"old-request"} else {"first-page"},raw.clone()) ||
+       !accept_past_result(mut app.flow,id,key,raw.clone()) {return false}
+    service_past(mut app)
+    if raw.starts_with("{") {return finish_past_worker(mut app,.Page)}
+    true
+}
+priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !app.m.config.offline || app.p.t.state != .Paused || app.web.phase != WebPhase.Idle || app.windows.len()!=0 ||
+        app.m.config.restore_login || app.m.lib.prefs.thumbs {return false}
+    let time=app.p.t.media
+    let guard=std.mem.replace(mut app.past_guard,PastGuard {})
+    let old=app.m.config.clone()
+    let status=app.m.login_status.clone()
+    let unknown=app.m.login_unknown
+    defer {
+        app.m.config=move old
+        app.m.login_status=status
+        app.m.login_unknown=unknown
+        app.past_guard=move guard
+        app.m.notice=""
+        app.m.problem=false
+        release_browser(mut app.web)
+        mark_dirty(mut app)
+    }
+    // This permits exercising the signed-in state machine only. No live
+    // view exists. The fixture supplies the input before its next pump.
+    app.m.config.offline=false
+    let cancel_id="sm900900901"
+    if !seed_past_trial(mut app,s,cancel_id,7) || !supply_past_page(mut app,fake_page()) {return false}
+    if !(app.flow.past.phase is .Delay) || app.flow.past.staged!=2 || !app.flow.past_summary.contains("未保存 2") ||
+       app.flow.past.before!=1577836801 || !child_shortcut(mut app,76,COMMENT_LIST) || !test_list_snapshot(app,1,1,.Loaded(.Public)) {return false}
+    if !child_click(mut app,COMMENT_LIST,CANCEL_PAST) || past_busy(app.flow) || !app.flow.past_summary.contains("中止") ||
+       !test_list_snapshot(app,1,1,.Loaded(.Public)) || !cache_read(app.m.profile,cancel_id,true,s).data.missing {return false}
+    log("probe=staged-past-ui-cancel-ok")
+
+    let ok_id="sm900900902"
+    let older=fake_page().replace("2021-01","2019-01").replace("2020-01","2018-01").replace("new_","old_")
+    if !seed_past_trial(mut app,s,ok_id,3) || !supply_past_page(mut app,fake_page()) ||
+       !cache_read(app.m.profile,ok_id,true,s).data.missing || !supply_past_page(mut app,older) ||
+       !publishing_past(app.flow) || !finish_past_worker(mut app,.Publish) || !advance_test(mut app,90) {return false}
+    let i=child_index(app,COMMENT_LIST)
+    if past_busy(app.flow) || !app.flow.past_summary.contains("今回保存 3") || !test_list_snapshot(app,4,3,.Past) ||
+       !in_window(app.windows[i].s,HISTORY_REFRESH) || in_window(app.windows[i].s,CANCEL_PAST) ||
+       app.m.heat.counts[0]!=3 || app.m.heat.counts[3]!=1 || app.p.t.media!=time || app.p.t.state != .Paused {return false}
+    let published=cache_read(app.m.profile,ok_id,true,s)
+    if !published.data.ok || published.data.rows.len()!=4 || published.doc.raw.contains("11899172") {return false}
+    if !seed_past_trial(mut app,s,ok_id,3) || past_busy(app.flow) || !app.flow.past_summary.contains("保存済み 3") ||
+       !advance_test(mut app,90) || !test_list_snapshot(app,4,3,.Past) ||
+       cache_read(app.m.profile,ok_id,true,s).doc.raw!=published.doc.raw {return false}
+    log("probe=past-publish-cache-heatmap-ok")
+
+    let stop_id="sm900900903"
+    if !seed_past_trial(mut app,s,stop_id,5) || !supply_past_page(mut app,fake_page()) ||
+       !supply_past_page(mut app,r#""limit""#) || !advance_test(mut app,95) {return false}
+    if past_busy(app.flow) || !app.past_guard.stopped || app.flow.past_summary!=PAST_LIMIT || app.web.phase != WebPhase.Idle ||
+       !test_list_snapshot(app,1,1,.Loaded(.Public)) || !cache_read(app.m.profile,stop_id,true,s).data.missing {return false}
+    log("probe=past-limit-intact-ok")
+    close_child(mut app,COMMENT_LIST)
+}

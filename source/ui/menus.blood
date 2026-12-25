@@ -1,0 +1,306 @@
+namespace player
+
+priv fn item(mut list:Vec<Choice>,id:u64,title:str,hint:str,checked:bool,enabled:bool) {
+    list.push(Choice {id,title:title.clone(),suffix:hint.clone(),checked,disabled:!enabled,danger:id==PERMANENT || id==RECYCLE})
+}
+priv fn menu_page(id: u64) -> Option<MenuPage> {
+    match id {
+        MENU => .Some(.Main)
+        COMMENT_MENU => .Some(.Comments)
+        COLUMNS => .Some(.Columns)
+        SORT => .Some(.Sort)
+        RATE => .Some(.Rate)
+        _ => .None
+    }
+}
+
+priv fn menu_choices(m: Model, page: MenuPage) -> Vec<Choice> {
+    let menu: Vec<Choice> = []
+    let c = m.config
+    let ready = m.media != ""
+    match page {
+        .Main => {
+            item(mut menu,OPEN,"動画を開く","Ctrl+O",false,true)
+            if !ready { item(mut menu,DEMO,"同期デモ","",false,true) }
+            if ready { item(mut menu,STOP,"再生終了","Shift+S",false,true) }
+            item(mut menu,PANEL,"ライブラリ","Ctrl+B",m.lib.prefs.show,!m.full)
+            item(mut menu,FULLSCREEN,"全画面","F11",m.full,true)
+            item(mut menu,COMMENT_MENU,"コメントの取得・表示","›",false,true)
+            item(mut menu,COMMENT_LIST,"コメント一覧・NG","Ctrl+L",false,true)
+            item(mut menu,FILTERS,"本文フィルター","",false,true)
+            if m.undo!="" { item(mut menu,UNDO_NG,"NG登録を取り消す","Ctrl+Z",false,true) }
+            item(mut menu,OFFLINE,"オフラインモード","",c.offline,true)
+            if ready {item(mut menu,RATE_EDIT,"速度を編集","${speed_text(c.speed)}×",false,true)}
+            item(mut menu,SETTINGS,"設定","Ctrl+,",false,true)
+            item(mut menu,SHORTCUTS,"ショートカットキー","F1",false,true)
+            item(mut menu,ABOUT,"バージョン情報","",false,true)
+            item(mut menu,QUIT,"アプリを終了","Alt+F4",false,true)
+        }
+        .Comments => {
+            item(mut menu,MENU,"‹  メニューに戻る","",false,true)
+            item(mut menu,TOGGLE_COMMENTS,"弾幕を表示","C",c.comments,true)
+            item(mut menu,DENSITY,"コメント密度を表示","",c.density,true)
+            item(mut menu,FONT_EDIT,"文字サイズ","${c.font}",false,true)
+            item(mut menu,OPEN_COMMENTS,"コメントを開く","JSON",false,ready && !m.demo)
+            item(mut menu,CHANGE_ID,"動画IDを指定",m.video_id,false,ready && !m.demo)
+            item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
+            item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
+            item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
+            item(mut menu,LOGIN_PREFS,"過去・ログイン設定","",false,true)
+            item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline && !c.clear_login)
+        }
+        .Columns => {
+            item(mut menu,VIDEOS_ONLY,"動画とフォルダーだけ表示","",m.lib.prefs.videos_only,true)
+            for i in 0..5u64 { item(mut menu,COLUMN_ID+i,col_name(i),"",column_on(m.lib.prefs.columns,i),true) }
+            item(mut menu,DEFAULT_WIDTHS,"列幅を初期値に戻す","",false,true)
+            item(mut menu,THUMB,"サムネイル","",m.lib.prefs.thumbs,true)
+            for j in 0..3u64 {
+                let title=match j {0=>"サイズ   小",1=>"サイズ   中",_=>"サイズ   大"}
+                item(mut menu,SIZE_ID+j,title,"",m.lib.prefs.size==j,true)
+            }
+        }
+        .Sort => {
+            let current = sort_order(m.lib.prefs)
+            let columns: [SortColumn;3] = [.Name, .Modified, .Size]
+            for column in columns {
+                item(mut menu, SORT_ID + column_number(column), sort_text(column), "", current.column == column, true)
+            }
+        }
+        .Rate => {
+            for i in c.rates { item(mut menu,RATE_ID+i,"${speed_text(i)}×","",i==c.speed,true) }
+            item(mut menu,RATE_EDIT,"速度を編集","",false,true)
+        }
+    }
+    move menu
+}
+// Opening a context menu must not select a different row. The target
+// of an explicit command is the row under the pointer, or the existing
+// multi-selection when that row belongs to it.
+priv fn file_popup(m:Model,pos:u64,x:f32,y:f32) -> Popup {
+    let kind = PopupKind.Files { row: pos, selected: m.lib.count, revision: m.lib.revision }
+    let p = Popup { kind, x, y }
+    let here=pos<m.lib.visible.len()
+    let many=m.lib.count>1
+    let folder=here && at(m.lib,pos).dir
+    let outside=many && here && !at(m.lib,pos).selected
+    let open=here && !many && (folder || video_name(at(m.lib,pos).name))
+    let remove=here && !outside && m.pending==""
+    let files=here && !folder && (!many || files_only(m.lib))
+    let key=files && !outside && at(m.lib,pos).selected
+    let n=m.lib.count
+    p.detail=if !here {"操作する行を右クリックしてください"}
+        else if outside {"選択した $n 件の上で右クリックしてください"}
+        else if many && !files {"選択した $n 件（フォルダーを含む）"}
+        else if many {"選択した $n 件"}
+        else if folder {"フォルダー 1 件   ·   ${at(m.lib,pos).name}"}
+        else {"ファイル 1 件   ·   ${at(m.lib,pos).name}"}
+    item(mut p.items,PLAY_ROW,if folder {"フォルダーを開く"} else {"再生"},"Enter",false,open)
+    item(mut p.items,REFRESH,"更新","F5",false,true)
+    item(mut p.items,RECYCLE,"ごみ箱に移す",if key {"Delete"} else {""},false,remove)
+    if files {item(mut p.items,PERMANENT,"完全に削除",if key {"Shift+Delete"} else {""},false,remove)}
+    if !open {p.index=1}
+    move p
+}
+priv fn popup_capacity(s:Screen) -> u64 {
+    maxf(1.0,(s.height-30.0)/33.0).to_u64()
+}
+priv fn popup_scroll(mut p:Popup,capacity:u64) {
+    if p.index<p.top {p.top=p.index}
+    if p.index>=p.top+capacity {p.top=p.index+1-capacity}
+    p.top=std.num.min(p.top,last_top(p.items.len(),capacity))
+}
+priv fn popup_move(mut p:Popup,key:u64,cap:u64) {
+    let n=p.items.len()
+    if n==0 { return }
+    if key==36 {p.index=n-1}
+    if key==35 {p.index=0}
+    let step=if key==35 || key==38 {n-1} else {1u64}
+    for i in 0..n {
+        p.index=(p.index+step)%n
+        if !p.items[p.index].disabled {break}
+    }
+    popup_scroll(mut p,cap)
+}
+priv fn open_popup(mut m:Model,s:Screen,kind:MenuPage,x:f32,y:f32) {
+    let choices=menu_choices(m,kind)
+    if kind is .Main {for c in mut choices {if c.id==PANEL {c.checked=panel_open(m,s.width)}}}
+    let p = Popup { kind: .Page(kind), x, y, items: move choices }
+    if kind is .Rate | .Sort {
+        for j in 0..p.items.len() { if p.items[j].checked { p.index=j; break } }
+    }
+    popup_scroll(mut p,popup_capacity(s))
+    m.popup=move p
+}
+priv fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let max_rows=popup_capacity(s)
+    let count=std.num.min(menu.items.len(),max_rows)
+    let w=minf(s.width-16.0,if menu.kind is .Page(.Rate) {168.0f32} else {288.0f32})
+    let header=if menu.detail=="" {0.0f32} else {36.0f32}
+    let h=12.0+count.to_f32()*33.0+header
+    let x=boundf(menu.x,8.0,s.width-w-8.0)
+    let y=boundf(menu.y,8.0,s.height-h-8.0)
+    let r=rect(x,y,w,h)
+    if !t.opaque {shade(p,rect(x-4.0,y-1.0,w+8.0,h+9.0),12.0,0x000000,0.32)}
+    pill(p,r,10.0,t.bar)
+    outline(p,r,10.0,1.2,t.line)
+    hit(mut s,DIMMER,rect(0.0,0.0,s.width,s.height),"",false)
+    if header>0.0 {
+        let info=rect(x+14.0,y+3.0,w-28.0,header)
+        hit(mut s,FILE_HINT,info,menu.detail,false)
+        fit_label(mut s,info,menu.detail,12.0,t.muted,false)
+        line(p,x+9.0,bottom(info),x+w-9.0,bottom(info),1.0,t.line)
+    }
+    for i in menu.top..std.num.min(menu.items.len(),menu.top+count) {
+        let ch=menu.items[i]
+        let b=rect(x+5.0,y+6.0+header+(i-menu.top).to_f32()*33.0,w-10.0,33.0)
+        let selected=(i==menu.index) && !ch.disabled
+        if selected { pill(p,b,5.0,t.select) }
+        let c=if ch.disabled {t.muted} else if selected {t.on_select} else if ch.danger {t.danger} else {t.text}
+        if ch.checked {
+            line(p,x+13.0,cy(b),x+17.0,cy(b)+4.0,2.0,c)
+            line(p,x+17.0,cy(b)+4.0,x+24.0,cy(b)-4.0,2.0,c)
+        }
+        let room=if ch.suffix!="" {minf(w*0.33,text_glyph(mut s,ch.suffix,12.0,false).w+10.0)} else {0.0f32}
+        fit_label(mut s,rect(x+32.0,b.y,w-43.0-room,33.0),ch.title,13.0,c,false)
+        if ch.suffix!="" { draw_text(mut s,rect(x+w-room-15.0,b.y,room,33.0),ch.suffix,12.0,if selected {c} else {t.muted},2,false) }
+        hit(mut s,MENU_ID+i,b,"",false)
+    }
+    if count<menu.items.len() {
+        let scale=(h-14.0)/menu.items.len().to_f32()
+        pill(p,rect(x+w-5.0,y+7.0+scale*menu.top.to_f32(),3.0,scale*count.to_f32()),1.5,t.muted)
+    }
+}
+
+priv fn confirmation_rows(height:f32) -> u64 {maxf(1.0,(minf(380.0,height-22.0)-180.0)/24.0).to_u64()}
+priv fn review_scroll(top:u64,count:u64,page:u64,key:u64) -> u64 {
+    let last=last_top(count,page)
+    if key==36 {return 0}
+    if key==35 {return last}
+    let step=if key==33 || key==34 {page} else {1u64}
+    move_by(std.num.min(top,last),step,last,key==34 || key==40)
+}
+test "the full target and results lists are reachable without arming a confirmation" {
+    assert review_scroll(0,1000,8,35)==992
+    assert review_scroll(992,1000,8,33)==984
+    assert review_scroll(984,1000,8,36)==0
+    assert review_scroll(0,1000,8,34)==8
+    assert review_scroll(8,10,5,38)==4
+    assert review_scroll(0,1,3,40)==0
+}
+priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let permanent=m.removal.method is .Some(.DeleteFiles)
+    let b=m.removal
+    let running = b.phase is .Working | .Stopping
+    let done = b.phase is .Finished
+    let n=b.items.len()
+    let action=if permanent {"完全に削除"} else {"ごみ箱に移す"}
+    let title=if permanent {"完全に削除しますか？"} else {"ごみ箱に移しますか？"}
+    if running {title=if b.phase is .Stopping {"停止中…"} else {"処理中   ${b.index} / $n 件"}}
+    if done {title=if permanent {"完全削除の結果"} else {"ごみ箱への移動結果"}}
+    let w=minf(570.0,s.width-24.0)
+    let h=minf(minf(380.0,s.height-22.0),191.0+24.0*n.to_f32())
+    let r=rect((s.width-w)/2.0,(s.height-h)/2.0,w,h)
+    let x=r.x+18.0
+    let y=r.y+11.0
+    let avail=w-36.0
+    let stage=rect(0.0,0.0,s.width,s.height)
+    if t.opaque {box(p,stage,t.bg)} else {shade(p,stage,0.0,0x030509,0.7)}
+    hit(mut s,DIMMER,rect(0.0,0.0,s.width,s.height),"",false)
+    pill(p,r,12.0,t.bar)
+    outline(p,r,12.0,1.0,t.line)
+    draw_text(mut s,rect(x,y,avail,35.0),title,18.0,if permanent || b.failed>0 {t.danger} else {t.text},0,true)
+    let warning=if permanent {"元に戻せません。ごみ箱を経由しません。"} else {"移動できない場合も完全削除しません。"}
+    if b.folders>0 {warning="フォルダー ${b.folders} 件は中身ごと移動します。"}
+    if b.player {warning="対象の再生を終了します。$warning"}
+    if running {warning="停止すると、まだ処理を開始していない項目を残します。"}
+    if done {warning="成功  ${b.success} 件   失敗  ${b.failed} 件   キャンセル  ${b.cancelled} 件"}
+    let warning_box=rect(x,y+35.0,avail,22.0)
+    fit_label(mut s,warning_box,warning,13.0,t.text,false)
+    hit(mut s,RESULT_ITEM-1,warning_box,warning,false)
+    let folder=rect(x,y+57.0,avail,23.0)
+    fit_label(mut s,folder,m.lib.prefs.folder,12.0,t.muted,false)
+    hit(mut s,RESULT_ITEM-2,folder,m.lib.prefs.folder,false)
+    let rows=confirmation_rows(s.height)
+    let start=std.num.min(last_top(n,rows),m.removal.top)
+    let last=std.num.min(n,start+rows)
+    for j in start..last {
+        let item=b.items[j]
+        let line_r=rect(x,y+83.0+(j-start).to_f32()*24.0,avail,24.0)
+        let part=if done || running {avail*0.50} else {avail}
+        let label=if item.target.action is .RecycleFolder {"フォルダー   ·   ${item.target.name}"} else {item.target.name.clone()}
+        fit_label(mut s,rect(x,line_r.y,part,line_r.h),label,13.0,t.text,false)
+        if done || running {
+            let msg = match item.reply {
+                .Some(reply) => removal_message(reply)
+                .None => if j == b.index { "処理中…" } else { "待機中" }
+            }
+            let c = match item.reply {
+                .Some(.Completed(_)) => if t.contrast { t.text } else { t.accent }
+                .Some(.Failed(.Cancelled)) | .None => t.muted
+                .Some(.Failed(_)) => t.danger
+            }
+            fit_label(mut s,rect(x+part+10.0,line_r.y,avail-part-10.0,24.0),msg,12.0,c,false)
+            label="$label    $msg"
+        }
+        hit(mut s,RESULT_ITEM+j,line_r,label,false)
+    }
+    let by=bottom(r)-53.0
+    if n>rows {label(mut s,rect(x,by-22.0,avail,19.0),"${start+1}–$last / $n     ↑↓ ・ PageUp / PageDown で確認",11.0,t.muted)}
+    if done || running {
+        button(mut s,CANCEL,rect(right(r)-160.0,by,142.0,36.0),if done {"閉じる"} else if b.phase is .Stopping {"停止中…"} else {"残りを中止"},false)
+        return
+    }
+    let ok=minf(184.0,avail*0.56)
+    button(mut s,CANCEL,rect(x,by,minf(108.0,avail-ok-6.0),36.0),"キャンセル",false)
+    let accept=rect(right(r)-ok-18.0,by,ok,36.0)
+    hit(mut s,ACCEPT,accept,action,true)
+    outline(p,accept,7.0,1.5,t.danger)
+    draw_text(mut s,accept,"$n 件を$action",13.0,t.danger,1,true)
+    focus_ring(s,ACCEPT,accept)
+}
+
+test "file deletion confirmations and menu are separately gated" {
+    let m=Model {}
+    let choices=file_popup(m,0,0.0,0.0).items
+    assert choices[2].disabled && choices.len()==3
+    m.lib.rows.push(Entry {name:"movie.mp4",selected:true})
+    rebuild_library(mut m.lib,"","")
+    let list=file_popup(m,0,0.0,0.0).items
+    assert list[2].id==RECYCLE && !list[2].disabled
+    assert list[3].id==PERMANENT && !list[3].disabled
+    m.lib.rows.push(Entry {name:"folder",dir:true,selected:true})
+    rebuild_library(mut m.lib,"","")
+    let mixed=file_popup(m,0,0.0,0.0)
+    assert !mixed.items[2].disabled && mixed.items.len()==3 && mixed.items[2].suffix==""
+}
+
+test "a row context is independent of the selection until the user acts" {
+    let m=Model {}
+    for name in ["a.mp4","b.mp4","c.mp4"] {m.lib.rows.push(Entry {name:name.clone()})}
+    m.lib.rows.push(Entry {name:"sub",dir:true})
+    rebuild_library(mut m.lib,"","")
+    select_row(mut m.lib, 1, .Only)
+    let p=file_popup(m,2,0.0,0.0)
+    assert p.detail.contains("b.mp4") && !p.items[0].disabled && !p.items[2].disabled
+    let .Files { row, selected, revision } = p.kind else { assert false; return }
+    assert row == 2 && selected == 1 && revision == m.lib.revision
+    let target=context_remove(m.lib,row,.Recycle,Identity {})
+    assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
+    assert selected_pos(m.lib)==1 && m.lib.cursor==1
+    assert !file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[2].disabled
+    select_row(mut m.lib, 2, .Range)
+    let outside=file_popup(m,3,0.0,0.0)
+    assert outside.items[0].disabled && outside.items[2].disabled && outside.items[3].disabled
+    assert context_remove(m.lib,3,.DeleteFiles,Identity {}).items.len()==0
+    assert context_remove(m.lib,1,.DeleteFiles,Identity {}).items.len()==2
+    select_all(mut m.lib)
+    let mixed=context_remove(m.lib,1,.Recycle,Identity {})
+    assert mixed.items.len()==4 && mixed.folders==1 && mixed.items[0].target.action is .RecycleFolder
+    assert context_remove(m.lib,1,.DeleteFiles,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,.Recycle,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,.DeleteFiles,Identity {}).items.len()==0
+}
