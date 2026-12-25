@@ -172,12 +172,31 @@ test "open and speed are disjoint for all virtual keys" {
     assert key_action(27,false,false,false) == CANCEL
 }
 
+/// The same seven-size resource is used by Explorer and all app windows.
+/// Keep ownership of the two private HICONs and retire them on a DPI change.
+fn window_icons(mut s:Screen,dpi:u32) needs {Win} {
+    if s.hwnd==0 || s.icons_dpi==dpi || dpi==0 {return}
+    for i in 0..2u64 {
+        let metric=if i==0 {49i32} else {11i32}
+        let w=Win.metric_for_dpi(metric,dpi)
+        let h=Win.metric_for_dpi(metric+1,dpi)
+        if w<=0 || h<=0 {continue}
+        let handle=Win.load_icon(Win.module(0),1,1,w,h,0)
+        if handle==0 {continue}
+        let old=s.app_icons[i]
+        let _=Win.send_msg(s.hwnd,0x80,i,handle)
+        s.app_icons[i]=handle
+        if old!=0 {let _=Win.destroy_icon(old)}
+    }
+    s.icons_dpi=dpi
+}
 fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
     // SetWindowTheme synchronously broadcasts WM_THEMECHANGED. Reapplying
     // an unchanged native theme would continuously repost APP_THEME.
     let native=s.edit_brush==0 || s.palette.dark!=theme.dark || s.palette.contrast!=theme.contrast
     s.palette=theme
     let h=s.hwnd
+    window_icons(mut s,Win.dpi_for(h))
     if native {set_window_theme(h,theme)}
     if s.edit_brush!=0 { let _=Win.delete_gdi(s.edit_brush) }
     s.edit_brush=Win.brush_color(reverse_rgb(theme.raised))
@@ -193,6 +212,7 @@ fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe 
     let x=client[2].to_u32()
     let y=client[3].to_u32()
     let dpi=Win.dpi_for(s.hwnd)
+    window_icons(mut s,dpi)
     let scale=if dpi>=72 {dpi.to_f32()/96.0} else {1.0f32}
     let active=Win.foreground()==s.hwnd
     if active!=s.active || x!=g.px || y!=g.py || scale!=s.scale { s.dirty=true }
@@ -210,6 +230,7 @@ fn refresh_size(mut s:Screen,mut g:Graphics) -> bool needs { Win,Com,std.Unsafe 
 fn end_screen(mut s:Screen) needs { Win,Com,std.Unsafe } {
     clear_labels(mut s)
     if s.hwnd!=0 && Win.is_window(s.hwnd)!=0 { let _=Win.destroy(s.hwnd) }
+    for handle in s.app_icons {if handle!=0 {let _=Win.destroy_icon(handle)}}
     if s.edit_font!=0 { let _=Win.delete_gdi(s.edit_font) }
     if s.edit_brush!=0 { let _=Win.delete_gdi(s.edit_brush) }
     s=Screen {}

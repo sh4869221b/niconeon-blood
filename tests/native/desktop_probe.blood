@@ -128,6 +128,13 @@ fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win
     log("probe=repeated-drops-ok")
     true
 }
+fn test_icons(s:Screen) -> bool needs {Win} {
+    if s.icons_dpi==0 || s.icons_dpi!=Win.dpi_for(s.hwnd) {return false}
+    for i in 0..2u64 {
+        if s.app_icons[i]==0 || Win.send_msg(s.hwnd,0x7f,i,0)!=s.app_icons[i] {return false}
+    }
+    true
+}
 fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let video=read_bytes(q.media,MAX_SIDECAR,false)
     if !video.valid {return false}
@@ -146,6 +153,8 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !setup(mut app,launch) {log("probe=player-setup");return false}
     defer {cleanup(mut app)}
     if !settled(mut app) || !app.m.config.offline {return false}
+    if !test_icons(app.s) {log("probe=player-icons-failed");return false}
+    log("probe=main-icons-ok")
     if !test_switches(mut app,first,second,broken) {log("probe=player-switches");return false}
     if !test_small(mut app) {log("probe=player-controls");return false}
     if !probe_presentation(mut app,first) {log("probe=history-presentation-failed");return false}

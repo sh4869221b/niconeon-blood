@@ -24,6 +24,35 @@ if ((Get-Content -Raw (Join-Path $dest 'COMMIT.txt')).Trim() -ne (git rev-parse 
     throw 'Tests and EXE are from different commits.'
 }
 
+$binary = Join-Path $dest 'BloodNiconeon.exe'
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
+if ($version.ProductName -cne 'Niconeon Blood' -or $version.OriginalFilename -cne 'BloodNiconeon.exe' -or
+    $version.ProductVersion -cne ($version.FileVersion + '+' + (git rev-parse HEAD))) {
+    throw 'The Windows version resource does not identify this build.'
+}
+$icon = [Drawing.Icon]::ExtractAssociatedIcon($binary)
+if (-not $icon) { throw 'Explorer could not load the application icon.' }
+try {
+    $pixels = $icon.ToBitmap()
+    try {
+        $orange = 0
+        $white = 0
+        foreach ($x in 0..($pixels.Width-1)) {
+            foreach ($y in 0..($pixels.Height-1)) {
+                $c = $pixels.GetPixel($x, $y)
+                if ($c.A -gt 200 -and $c.R -gt 210) {
+                    if ($c.G -gt 225 -and $c.B -gt 220) { $white++ }
+                    if ($c.G -ge 65 -and $c.G -le 155 -and $c.B -lt 75) { $orange++ }
+                }
+            }
+        }
+        if ($orange -lt $pixels.Width*$pixels.Height/4 -or $white -lt 4) {
+            throw 'The Explorer icon does not show the application artwork.'
+        }
+    } finally { $pixels.Dispose() }
+} finally { $icon.Dispose() }
+Write-Output 'probe=packaged-icon-and-version-ok'
+
 function Invoke-PlayerTrial {
     param([string]$Movie, [string]$Speed, [int]$ExpectedCues, [string]$Name)
     $profile = Join-Path $trial $Name

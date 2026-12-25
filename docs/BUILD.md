@@ -9,7 +9,9 @@
 | pkg/regex | [Blood と同じタグの pkg/regex](https://github.com/anomalyco/blood/tree/0d07ddcf89721ce27cff19f8a346029fc0f28937/pkg/regex)。`source/package.lock` にコミットとハッシュを固定 |
 | 検査用 | Bash、Git、GNU コマンド、Python 3、Node.js 22 以降、PowerShell 7.2 以降。録音済み WAV の比較のみ NumPy が必要 |
 
-アプリ本体は Blood です。Windows API と COM は `source/win.blood`、`source/package.blood` を介して呼び出します。WebView2 上のページ内処理の出典は [NOTICES.md](../NOTICES.md) にあります。Zig は LLVM IR のコンパイルと、同梱の Windows 向けインポートライブラリを使うリンク工程に使います。独自の C・C++・Go ヘルパー、pkg/ui、外部の再生プロセスは使いません。
+アプリ本体は Blood です。Windows API と COM は `source/win.blood`、`source/package.blood` を介して呼び出します。WebView2 上のページ内処理の出典は [NOTICES.md](../NOTICES.md) にあります。Zig は LLVM IR のコンパイル、Windows リソースの作成、同梱の Windows 向けインポートライブラリを使うリンク工程に使います。独自の C・C++・Go ヘルパー、pkg/ui、外部の再生プロセスは使いません。
+
+`tools/win-resources.sh` は同じ版の Zig の `rc` で、元の 7 サイズのアプリアイコン、試用版の版番号、コミット、[アプリケーション マニフェスト](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests)をコンパイルします。DPI 変更時は [LoadImageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-loadimagew) と [WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon) を使い、ウィンドウごとに大小を更新します。OS が長いパスを許可している場合の宣言も含みます。外部コーデックやシェルを含む全経路での長いパスの扱いは未確認です。
 
 ## Linux で同じコミットから作る
 

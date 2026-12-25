@@ -22,6 +22,8 @@ struct Paint { rt:u64=0, ink:u64=0, font:u64=0, dw:u64=0 }
 struct Glyph { layout:u64=0,w:f32=0.0,h:f32=0.0 }
 struct Hit { id:u64, area:Rect, hint:str="", tab:bool=true }
 struct Screen {
+    app_icons:[u64;2]=[0,0]
+    icons_dpi:u32=0
     hwnd:u64=0
     paint:Paint=Paint {}
     palette:Theme=Theme {}

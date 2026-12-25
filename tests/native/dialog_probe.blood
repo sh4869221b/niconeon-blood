@@ -46,6 +46,8 @@ fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let i=child_index(app,SETTINGS)
     if i>=app.windows.len() {return false}
     let h=app.windows[i].s.hwnd
+    if !test_icons(app.windows[i].s) {log("probe=settings-icons-failed");return false}
+    log("probe=settings-icons-ok")
     let dpi=Win.dpi_for(h)
     log("probe=settings-dpi-$dpi")
     if !child_click(mut app,SETTINGS,THEME_ID+1) || app.m.config.theme!=1 {return false}

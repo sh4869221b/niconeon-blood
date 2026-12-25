@@ -43,7 +43,22 @@ FILES = (
 )
 
 
+def check_resources(blob):
+    """Require byte-for-byte original icon payloads at every display size."""
+    icon = (ROOT / "resources/niconeon.ico").read_bytes()
+    if hashlib.sha256(icon).hexdigest() != "02ca1472f766b1f7030c51e3e6710ad1f0b58c621ad797aa8ae98c0d4ae23dbc":
+        raise ValueError("Unexpected icon source")
+    for i, pixels in enumerate((16, 24, 32, 48, 64, 128, 256)):
+        width, height, size, offset = struct.unpack_from("<BB6xII", icon, 6 + 16*i)
+        if ((width or 256) != pixels or width != height or offset+size > len(icon) or
+                icon[offset:offset+size] not in blob):
+            raise ValueError(f"Missing icon resource at {pixels} px")
+    if b"PerMonitorV2" not in blob or b'level="asInvoker"' not in blob:
+        raise ValueError("Missing Windows application manifest")
+
+
 def check_pe(blob):
+    check_resources(blob)
     assert blob.startswith(b"MZ") and len(blob) >= 1024
     pe = struct.unpack_from("<I", blob, 0x3C)[0]
     assert blob[pe:pe+4] == b"PE\0\0"
@@ -84,7 +99,8 @@ def package(exe):
     files["sync.mp4"] = (ROOT / "testdata/sync.mp4").read_bytes()
     assert hashlib.sha256(files["sync.mp4"]).hexdigest() == "dc59e4145d7a69f5a7137904264b3e83e3eb6ab266948c7cb090b6ed7ae65d21"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
-    if len(commit) != 40 or commit.encode("ascii") not in files[APP]:
+    if (len(commit) != 40 or commit.encode("ascii") not in files[APP] or
+            ("+" + commit).encode("utf-16-le") not in files[APP]):
         raise ValueError("Build the executable again from this exact commit")
     files["COMMIT.txt"] = (commit + "\n").encode("ascii")
     files["SHA256SUMS.txt"] = "".join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n"

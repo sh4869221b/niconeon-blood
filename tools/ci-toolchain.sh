@@ -22,3 +22,5 @@ tar --extract --xz --file=zig.tar.xz --directory=zig --strip-components=1
 "$toolroot/blood/blood" --version
 "$toolroot/zig/zig" version
 printf 'BLOOD=%s\nZIG=%s\n' "$toolroot/blood/blood" "$toolroot/zig/zig" >>"$GITHUB_ENV"
+# Reuse this job's compiled resource compiler for the separate probe.
+printf 'ZIG_GLOBAL_CACHE_DIR=%s\n' "$toolroot/zig-global" >>"$GITHUB_ENV"

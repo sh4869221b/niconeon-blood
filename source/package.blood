@@ -3,6 +3,9 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "GetSystemMetricsForDpi",
+        "DestroyIcon",
+        "LoadImageW",
         "bn_directory",
         "GetFileInformationByHandleEx",
         "bn_remove",

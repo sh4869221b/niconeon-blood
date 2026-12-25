@@ -43,7 +43,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 同名・手動の yt-dlp JSON。`app_local_comments.go`、`local_comments*.go`、共有 bounded | `decode`、`style`、`jobs`、`comment_flow`。UTF-8/BOM、配列、ID 矛盾、破損、サイズと件数。自動でのオンライン代替を抑止 | VM と Windows。破損・空・ID・形式・表示状態を検査 |
 | 公開取得、キャッシュ、オフライン。`comments.go`、`comment_cache.go`、`app_offline_test.go`、共有 comment | `http`、`comments`、`cache`、`identity`、`comment_flow`。WinHTTP で応答の対象・範囲を検査。先に有効な保存分を表示し、失敗時も維持 | VM、Windows の合成コメント、キャッシュ破損・古い更新・競合。Wine で公開 API の取得・解析を 1 回確認 |
 | 追加・履歴表示・差分更新。`app_comment_history.go`、`comment_history.go` | `cache`、`identity`、`lists`、`comment_flow`。動画・スレッドと投稿の識別情報で重複を防ぎ、成功時に一覧と密度を更新 | VM、Windows の保存・読み戻し・取り消し。模擬応答で ID 入力、履歴追加・再表示・NG 後の密度、表示中の投稿者変更を検査。サービスとの一連の操作は未確認 |
-| 公式ログイン、再確認、ログアウト。`past_login*.go`、MyGo の WebView2 | `web_host`、`web_callbacks`、`web_session`、`account`。公式ページに限定した専用プロファイル。前回の結果と目標に従って再確認。消去未完了時は再開を抑止 | Windows のローカルページ、環境初期化、配色、消去。実認証・再起動後の再確認・ログアウトは未確認 |
+| 公式ログイン、再確認、ログアウト。`past_login*.go`、MyGo の WebView2 | `web_host`、`web_callbacks`、`web_session`、`account`。公式ページに限定した専用プロファイル。前回の結果と目標に従って再確認。消去未完了時は再開を抑止 | Windows で初期化・配色、ローカルページによる別プロセス間の保持・分離、設定からのログアウト確定直後の終了と消去を検査。実アカウントの認証・再起動後の再確認・ログアウトは未確認 |
 | 目標件数、取得停止と再開制限。`past_comments.go`、`past_page.js`、`past_pages_test.go` | `official_page`、`web_script`、`past_history`、`past_flow`。目標 0～1,200。1 分以上、最大 3 ページ、各 500 件まで。拒否・集中・重複・不正な範囲・取消で停止 | Node と VM の模擬応答、Windows の保存検査。本人のアカウントでの取得は未確認 |
 | 一覧と NG。`app_comment_window.go`、`poster*.go`、`text_filters.go` | `moderation`、`lists`、`dialog_events`、`pointer`。独立一覧、記録位置へ移動、ドラッグ登録、登録の取消、解除、本文正規表現の編集 | VM と Windows の一覧、NG、式、シーク。正規表現は Blood pkg/regex の範囲で、Go の全構文との互換性は保証しない |
 | 位置・色・サイズ・衝突。`native_danmaku*.go`、共有 commenttext / danmaku | `style`、`placement`、`overlay`、`caption_image`。DirectWrite の実測、上・下固定、移動と追い越し、余白を詰める順、混雑時の重なり量と負荷の制限 | VM と Wine の合成弾幕、Windows の同期デモ。空間が足りない場合は重なりが発生する |
@@ -55,6 +55,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 項目 | 対応・制約 |
 | --- | --- |
 | テーマ・拡大表示 | `mygo/internal/windows/system.go` と `mygo/ui/preferences.go` の設定項目を調査。`theme`、`paint`、`ui`、`dialogs`、`web_session` でシステム・ライト・ダーク、選択と非アクティブ、ヒント、スクロールバー、フォーカス、入力、DWM、コントラスト、動き・透明効果を扱う。[画面](UI.md) は Wine で 100% と 150%。Windows 実機での配色変更と DPI 移動は未確認 |
+| アプリアイコンと版 | `app_icon.go` の 7 サイズの画像を保持。EXE のアイコン・製品バージョン、各ウィンドウの大小アイコンを検査 |
 | 設定・診断とライセンス | `settings*.go`、`profile_windows.go`、`diagnostics.go`、`app_about_window.go` を参照。`storage`、`settings`、`info`、`license_view`。試用先の分離、破損時の保護、診断表示とコピー、ライセンス閲覧。Go 版のプロファイル、NG やログインを自動移行しない |
 | 性能最適化の範囲 | 共有版の先読みや配置再利用を調査。Blood 版では可視範囲のレイアウト保持、固定コメントの先読み、再構築開始点と混雑時の計算を制限。共有版のバックグラウンド区間計算や全ベンチマークの同等性は未検証 |
 | 移植先の範囲 | Go 版のフォルダーごみ箱操作は今回の「ファイルのみ」に合わせ除外。日時指定・全期間取得・代替ゲスト経路は参照版でも見送り。既存アプリ、Scoop、Renovate、共有リポジトリの設定に変更なし |
