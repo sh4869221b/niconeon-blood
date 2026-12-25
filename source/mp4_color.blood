@@ -24,7 +24,7 @@ priv fn movie_box(header: [u8], at: u64, end: u64) -> MovieBox fails { MovieIssu
     MovieBox { kind, body: at+prefix, end: at+total }
 }
 
-priv fn movie_slice(mut s: MovieScan, at: u64, end: u64, limit: u64) -> Vec<u8>
+priv fn MovieScan.read(mut s: MovieScan, at: u64, end: u64, limit: u64) -> Vec<u8>
     needs { Win } fails { MovieIssue }
 {
     if s.remaining == 0 { fail .Exhausted }
@@ -41,12 +41,12 @@ priv fn movie_slice(mut s: MovieScan, at: u64, end: u64, limit: u64) -> Vec<u8>
     move buf
 }
 
-priv fn first_box(mut s: MovieScan, root: MovieBox, kind: Option<u32>) -> MovieBox
+priv fn MovieScan.find(mut s: MovieScan, root: MovieBox, kind: Option<u32>) -> MovieBox
     needs { Win } fails { MovieIssue }
 {
     let at = root.body
     while at < root.end {
-        let head = movie_slice(mut s, at, root.end, 16)?
+        let head = s.read(at, root.end, 16)?
         let entry = movie_box(head, at, root.end)?
         if kind is .Some(wanted) && wanted != entry.kind {
             at = entry.end
@@ -70,17 +70,17 @@ priv fn colr_fields(bytes: [u8]) -> VideoColor {
     }
 }
 
-priv fn sample_color(mut s: MovieScan, mdia: MovieBox) -> VideoColor
+priv fn MovieScan.sample_color(mut s: MovieScan, mdia: MovieBox) -> VideoColor
     needs { Win } fails { MovieIssue }
 {
-    let minf = first_box(mut s, mdia, .Some(0x6d696e66))?
-    let stbl = first_box(mut s, minf, .Some(0x7374626c))?
-    let stsd = first_box(mut s, stbl, .Some(0x73747364))?
-    let desc = movie_slice(mut s, stsd.body, stsd.end, 8)?
+    let minf = s.find(mdia, .Some(0x6d696e66))?
+    let stbl = s.find(minf, .Some(0x7374626c))?
+    let stsd = s.find(stbl, .Some(0x73747364))?
+    let desc = s.read(stsd.body, stsd.end, 8)?
     if desc.len() != 8 || std.bytes.load_u32_be(desc, 0) != 0 || std.bytes.load_u32_be(desc, 4) != 1 {
         fail .Absent
     }
-    let entry = first_box(mut s, MovieBox { body: stsd.body+8, end: stsd.end }, .None)?
+    let entry = s.find(MovieBox { body: stsd.body+8, end: stsd.end }, .None)?
     let avc = match entry.kind {
         0x61766331 | 0x61766333 => true,
         0x68766331 | 0x68657631 | 0x61763031 | 0x76703039 => false,
@@ -91,14 +91,13 @@ priv fn sample_color(mut s: MovieScan, mdia: MovieBox) -> VideoColor
     if entry.end-entry.body < 78 { fail .Bounds }
     let extra = MovieBox { body: entry.body+78, end: entry.end }
     let color = VideoColor {}
-    if (try first_box(mut s, extra, .Some(0x636f6c72))) is .Ok(colr) {
-        let fields = movie_slice(mut s, colr.body, colr.end, 11) ?? []
-        color = colr_fields(fields)
+    if (try s.find(extra, .Some(0x636f6c72))) is .Ok(colr) {
+        if (try s.read(colr.body, colr.end, 11)) is .Ok(fields) { color = colr_fields(fields) }
     }
     if !avc || (color.matrix != 0 && color.range != 0) { return color }
-    let config = first_box(mut s, extra, .Some(0x61766343)) ?? return color
+    let config = s.find(extra, .Some(0x61766343)) ?? return color
     if config.end-config.body > 8192 { return color }
-    let data = movie_slice(mut s, config.body, config.end, 8192) ?? return color
+    let data = s.read(config.body, config.end, 8192) ?? return color
     fill_color(color, avcc_color(data))
 }
 
@@ -107,16 +106,16 @@ priv fn movie_color(file: u64, stop: u64, size: u64, path: str) -> VideoColor ne
     let missing = VideoColor {}
     if !name.ends_with(".mp4") && !name.ends_with(".mov") && !name.ends_with(".m4v") { return missing }
     let s = MovieScan { file, stop }
-    let moov = first_box(mut s, MovieBox { end: size }, .Some(0x6d6f6f76)) ?? return missing
+    let moov = s.find(MovieBox { end: size }, .Some(0x6d6f6f76)) ?? return missing
     let at = moov.body
     while at < moov.end {
-        let track = first_box(mut s, MovieBox { body: at, end: moov.end }, .Some(0x7472616b)) ?? break
+        let track = s.find(MovieBox { body: at, end: moov.end }, .Some(0x7472616b)) ?? break
         at = track.end
-        let mdia = first_box(mut s, track, .Some(0x6d646961)) ?? continue
-        let hdlr = first_box(mut s, mdia, .Some(0x68646c72)) ?? continue
-        let kind = movie_slice(mut s, hdlr.body, hdlr.end, 12) ?? continue
+        let mdia = s.find(track, .Some(0x6d646961)) ?? continue
+        let hdlr = s.find(mdia, .Some(0x68646c72)) ?? continue
+        let kind = s.read(hdlr.body, hdlr.end, 12) ?? continue
         if kind.len() == 12 && std.bytes.load_u32_be(kind, 8) == 0x76696465 {
-            return sample_color(mut s, mdia) ?? missing
+            return s.sample_color(mdia) ?? missing
         }
     }
     missing
