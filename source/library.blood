@@ -34,8 +34,7 @@ priv struct Library {
     restore: bool = false
     generation: u64 = 0
     fast: bool = false
-    ordered: u64 = 99
-    ordered_count: u64 = 0
+    ordered: Option<SortedRows> = .None
     retained: Map<str,PriorRow> = Map.new()
     retained_dir:Identity=Identity {}
     after_remove: bool = false
@@ -51,13 +50,48 @@ priv fn row_path(lib: Library, pos: u64) -> str {
     if pos>=lib.visible.len() { return "" }
     join_path(lib.prefs.folder,at(lib,pos).name)
 }
-priv fn compare_entry(a: Entry,b: Entry,key: u64,down: bool) -> Ordering {
-    if a.dir!=b.dir { return if a.dir { .Less } else { .Greater } }
-    let order = if key==1 { a.modified.cmp(b.modified) } else if key==2 { a.bytes.cmp(b.bytes) } else { a.folded.cmp(b.folded) }
-    order=order.then(a.folded.cmp(b.folded)).then(a.name.cmp(b.name))
-    if down { return order.reverse() }
-    order
+/// Only the v1 document and the menu use column numbers.
+@derive(Copy, Eq, std.Json)
+priv enum SortColumn { Name, Modified, Size }
+
+@derive(Copy, Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct SortOrder {
+    column: SortColumn
+    descending: bool
 }
+
+@derive(Copy, Eq)
+priv struct SortedRows { order: SortOrder, count: u64 }
+
+priv fn sort_column(value: u64) -> Option<SortColumn> {
+    match value { 0 => .Some(.Name), 1 => .Some(.Modified), 2 => .Some(.Size), _ => .None }
+}
+
+priv fn column_number(column: SortColumn) -> u64 {
+    match column { .Name => 0, .Modified => 1, .Size => 2 }
+}
+
+priv fn sort_order(prefs: PanelPrefs) -> SortOrder {
+    SortOrder { column: sort_column(prefs.sort).unwrap_or(.Name), descending: prefs.descending }
+}
+
+priv fn compare_entry(a: Entry, b: Entry, order: SortOrder) -> Ordering {
+    // Descending applies within each group. Directories always come first.
+    if a.dir != b.dir { return if a.dir { .Less } else { .Greater } }
+    let primary = match order.column {
+        .Name => a.folded.cmp(b.folded)
+        .Modified => a.modified.cmp(b.modified)
+        .Size => a.bytes.cmp(b.bytes)
+    }
+    let result = primary.then(a.folded.cmp(b.folded)).then(a.name.cmp(b.name))
+    if order.descending { result.reverse() } else { result }
+}
+
+priv fn sort_entries(mut rows: Vec<Entry>, order: SortOrder) {
+    rows.sort_by { a, b => compare_entry(a, b, order) }
+}
+
 priv fn last_top(n: u64, page: u64) -> u64 { if n>page { n-page } else { 0 } }
 priv fn clamp_top(mut lib: Library) {
     lib.top=std.num.min(lib.top,last_top(lib.visible.len(),lib.page))
@@ -77,14 +111,11 @@ priv fn resize_page(mut lib:Library,new_page:u64) {
     else {clamp_top(mut lib)}
 }
 priv fn rebuild_library(mut lib: Library, focus: str, first: str) {
-    let key = lib.prefs.sort
-    let down = lib.prefs.descending
     let filter = std.text.ascii_lower_str(trim_field(lib.filter).to_owned())
-    let code=sort_code(key,down)
-    if lib.ordered!=code || lib.ordered_count!=lib.rows.len() {
-        lib.rows.sort_by(|a: Entry, b: Entry| -> Ordering { compare_entry(a,b,key,down) })
-        lib.ordered=code
-        lib.ordered_count=lib.rows.len()
+    let current = SortedRows { order: sort_order(lib.prefs), count: lib.rows.len() }
+    if lib.ordered != .Some(current) {
+        sort_entries(mut lib.rows, current.order)
+        lib.ordered = .Some(current)
     }
     lib.visible.clear()
     lib.cursor=0
@@ -107,12 +138,12 @@ priv fn rebuild_library(mut lib: Library, focus: str, first: str) {
     clamp_top(mut lib)
     lib.revision+=1
 }
-priv fn sort_library(mut lib: Library, order: u64, desc: bool) {
+priv fn sort_library(mut lib: Library, order: SortOrder) {
     let focus = if lib.cursor<lib.visible.len() { at(lib,lib.cursor).name.clone() } else { "" }
     let first = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
     let together=lib.cursor>=lib.top && lib.cursor<lib.top+lib.page && lib.count>0
-    lib.prefs.sort=order
-    lib.prefs.descending=desc
+    lib.prefs.sort = column_number(order.column)
+    lib.prefs.descending = order.descending
     rebuild_library(mut lib,focus,first)
     if together {reveal(mut lib)}
 }
@@ -136,8 +167,6 @@ priv fn read_u32_at(data: [u16], pos: u64) -> u32 {
     data[pos].to_u32() | (data[pos+1].to_u32()<<16)
 }
 
-priv fn sort_code(key:u64,descending:bool) -> u64 {key+if descending {3u64} else {0u64}}
-
 priv fn read_folder(mut lib: Library, path: str, restore: bool) {
     lib.generation+=1
     lib.loading=true
@@ -155,6 +184,7 @@ priv fn read_folder(mut lib: Library, path: str, restore: bool) {
         lib.prefs.top_id=Identity {}
     }
     lib.dir_id=Identity {}
+    lib.ordered = .None
     lib.rows.clear()
     lib.visible.clear()
     lib.filter=""
@@ -214,17 +244,17 @@ priv fn restore_after_removal(mut lib:Library) {
     lib.retained=Map.new()
     lib.retained_dir=Identity {}
 }
-priv fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
+priv fn publish_directory(mut lib: Library, mut result: DirectoryData, order: SortOrder) {
     lib.loaded=true
     lib.loading=false
     lib.error=result.error.clone()
     if lib.error!="" {lib.retained=Map.new();return}
     lib.dir_id=result.dir
     lib.fast=result.fast
-    lib.ordered=order
     lib.rows=move result.rows
     result.rows=[]
-    lib.ordered_count=lib.rows.len()
+    // The user may have changed the order while the worker was reading.
+    lib.ordered = .Some(SortedRows { order, count: lib.rows.len() })
     let focus=""
     let first=""
     if lib.restore {

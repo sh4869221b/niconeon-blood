@@ -60,7 +60,11 @@ priv fn menu_choices(m: Model, page: MenuPage) -> Vec<Choice> {
             }
         }
         .Sort => {
-            for i in 0..3u64 { item(mut menu,SORT_ID+i,sort_text(i),"",m.lib.prefs.sort==i,true) }
+            let current = sort_order(m.lib.prefs)
+            let columns: [SortColumn;3] = [.Name, .Modified, .Size]
+            for column in columns {
+                item(mut menu, SORT_ID + column_number(column), sort_text(column), "", current.column == column, true)
+            }
         }
         .Rate => {
             for i in c.rates { item(mut menu,RATE_ID+i,"${speed_text(i)}×","",i==c.speed,true) }

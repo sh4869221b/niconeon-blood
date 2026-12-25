@@ -24,7 +24,7 @@ test "selection follows entries across sort, shift shrinks, ctrl moves, filterin
     assert lib.count==2 && !at(lib,3).selected
     select_row(mut lib, 1, .Toggle)
     assert lib.count==1 && at(lib,selected_pos(lib)).name=="b" && files_only(lib)
-    sort_library(mut lib,0,true)
+    sort_library(mut lib, SortOrder { column: .Name, descending: true })
     assert at(lib,0).dir && at(lib,lib.cursor).name=="a" && at(lib,selected_pos(lib)).name=="b"
     select_all(mut lib)
     assert !files_only(lib)
@@ -42,13 +42,13 @@ test "resizing and reversing keep visible selections in view and never pull back
     select_row(mut lib, 9, .Only)
     resize_page(mut lib,5)
     assert lib.top==5 && lib.cursor==9
-    sort_library(mut lib,0,true)
+    sort_library(mut lib, SortOrder { column: .Name, descending: true })
     assert at(lib,lib.cursor).name=="109" && lib.cursor>=lib.top && lib.cursor<lib.top+lib.page
     lib.top=2
     resize_page(mut lib,4)
     assert lib.top==2 && at(lib,lib.cursor).name=="109"
     let anchor=at(lib,lib.top).name.clone()
-    sort_library(mut lib,0,false)
+    sort_library(mut lib, SortOrder { column: .Name, descending: false })
     assert at(lib,lib.top).name==anchor || lib.top==last_top(lib.visible.len(),lib.page)
 }
 
@@ -159,4 +159,50 @@ test "cursor, range and toggle keep selection count and anchor consistent" (seed
     assert lib.count == 0 && lib.cursor == anchor
     select_row(mut lib, n, .Only)
     assert lib.count == 0 && lib.cursor == anchor
+}
+
+test "a late directory result keeps folders first and uses the current sort choice" {
+    let lib = Library {}
+    let first = sort_order(lib.prefs)
+    let data = DirectoryData { rows: [
+        Entry { name: "d", folded: "d", dir: true }
+        Entry { name: "a", folded: "a", bytes: 1, modified: 3 }
+        Entry { name: "B", folded: "b", bytes: 2, modified: 2 }
+        Entry { name: "b", folded: "b", bytes: 2, modified: 1 }
+    ] }
+    let current = SortOrder { column: .Size, descending: true }
+    sort_library(mut lib, current)
+    publish_directory(mut lib, mut data, first)
+    assert lib.ordered == .Some(SortedRows { order: current, count: 4 })
+    assert at(lib, 0).dir
+    assert at(lib, 1).name == "b"
+    assert at(lib, 2).name == "B"
+    assert at(lib, 3).name == "a"
+    sort_library(mut lib, SortOrder { column: .Modified, descending: false })
+    assert at(lib, 0).dir && at(lib, 1).modified == 1 && at(lib, 3).modified == 3
+    read_folder(mut lib, "new", false)
+    assert lib.ordered is .None
+}
+
+test "folder sort choices round trip through all six v1 combinations" {
+    for code in 0..3u64 {
+        for descending in [false, true] {
+            let prefs = std.json.decode<PanelPrefs>(r#"{"version":1,"sort":0}"#)?
+            prefs.sort = code
+            prefs.descending = descending
+            assert panel_valid(prefs)
+            let order = sort_order(prefs)
+            assert column_number(order.column) == code
+            assert order.descending == descending
+            let q = DirectoryRequest { path: "x", order }
+            assert std.json.decode<DirectoryRequest>(std.json.encode(q))?.order == order
+            let lib = Library {}
+            sort_library(mut lib, order)
+            let raw = std.json.encode(lib.prefs)
+            assert raw.contains("\"sort\":$code")
+            assert std.json.decode<PanelPrefs>(raw)?.descending == descending
+        }
+    }
+    assert !panel_valid(PanelPrefs { sort: 3 })
+    assert (try std.json.decode<DirectoryRequest>(r#"{"path":"x","sort":55}"#)) is .Err(_)
 }

@@ -157,8 +157,8 @@ priv fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing
     let info=rect(x,y+height,r.w-x-if row.dir {47.0f32} else {18.0f32},16.0)
     entry_details(mut s,info,modified,row.bytes,row.dir,if row.selected || t.contrast {foreground} else {t.muted})
 }
-priv fn sort_text(kind:u64) -> str {
-    match kind {1=>"更新日時",2=>"サイズ",_=>"ファイル名"}
+priv fn sort_text(column: SortColumn) -> str {
+    match column { .Name => "ファイル名", .Modified => "更新日時", .Size => "サイズ" }
 }
 priv fn draw_shade(mut s:Screen) needs {Com,std.Unsafe} {
     s.hits.clear()
@@ -199,7 +199,7 @@ priv fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,
     icon(p,rect(14.0,78.0,30.0,32.0),SEARCH,false,t.muted)
     edit_box(mut s,SEARCH,rect(39.0,78.0,r.w-80.0,32.0),lib.filter,"名前で検索   Ctrl+F")
     if lib.filter!="" { icon_button(mut s,CLEAR_SEARCH,rect(r.w-40.0,79.0,27.0,30.0),"検索をクリア",false) }
-    dropdown(mut s,SORT,rect(9.0,112.0,99.0,26.0),sort_text(lib.prefs.sort))
+    dropdown(mut s,SORT,rect(9.0,112.0,99.0,26.0),sort_text(sort_order(lib.prefs).column))
     icon_button(mut s,DIRECTION,rect(111.0,112.0,29.0,26.0),if lib.prefs.descending {"降順"} else {"昇順"},lib.prefs.descending)
     icon_button(mut s,COLUMNS,rect(r.w-42.0,112.0,30.0,26.0),"列・サムネイルの設定",false)
     draw_columns(mut s,lib.prefs,rect(0.0,140.0,r.w,28.0))

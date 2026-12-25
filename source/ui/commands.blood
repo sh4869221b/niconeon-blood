@@ -177,9 +177,13 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if id==DIRECTION || (id>=SORT_ID && id<SORT_ID+3) {
-        let key=if id==DIRECTION {app.m.lib.prefs.sort} else {id-SORT_ID}
-        let reverse=if id==DIRECTION {!app.m.lib.prefs.descending} else {app.m.lib.prefs.descending}
-        sort_library(mut app.m.lib,key,reverse)
+        let order = sort_order(app.m.lib.prefs)
+        if id == DIRECTION { order.descending = !order.descending }
+        else {
+            let .Some(column) = sort_column(id - SORT_ID) else { return }
+            order.column = column
+        }
+        sort_library(mut app.m.lib, order)
         mark_dirty(mut app)
         return
     }

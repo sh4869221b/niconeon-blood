@@ -61,7 +61,7 @@ priv fn settings_valid(s: Settings) -> bool {
     true
 }
 priv fn panel_valid(p: PanelPrefs) -> bool {
-    if p.version!=1 || p.width<210 || p.width>2400 || p.sort>2 || p.columns>=32 ||
+    if p.version!=1 || p.width<210 || p.width>2400 || sort_column(p.sort) is .None || p.columns>=32 ||
         p.weights.len()!=5 || p.size>2 || p.last_time>LIMIT ||
         (p.folder!="" && !local_absolute(p.folder)) || (p.last_path!="" && !local_absolute(p.last_path)) { return false }
     for w in p.weights { if w<1 || w>100000 { return false } }

@@ -49,9 +49,9 @@ priv fn probe_columns(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} 
 }
 priv fn restored_panel(mut lib:Library) needs {Win} {
     read_saved_library(mut lib,"")
-    let q=DirectoryRequest {path:lib.prefs.folder.clone(),sort:lib.prefs.sort,down:lib.prefs.descending}
+    let q = DirectoryRequest { path: lib.prefs.folder.clone(), order: sort_order(lib.prefs) }
     let data=scan_directory(q,0)
-    publish_directory(mut lib,mut data,sort_code(q.sort,q.down))
+    publish_directory(mut lib, mut data, q.order)
 }
 priv fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
     let d=open_doc(app.m.panel_store.path,131072)

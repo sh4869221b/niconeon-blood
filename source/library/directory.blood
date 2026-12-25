@@ -9,10 +9,10 @@ priv const FOLDER_CHANGED:str="フォルダーが変わりました。更新し�
 priv const FOLDER_HDR:u64=25
 priv const ENTRY_HDR:u64=39
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
 priv struct DirectoryRequest {
-    path:str
-    sort:u64=0
-    down:bool=false
+    path: str
+    order: SortOrder
 }
 priv struct DirectoryData {
     dir:Identity=Identity {}
@@ -28,8 +28,7 @@ priv struct DirectoryJob {
     packet:Vec<u8>=[]
     pos:u64=0
     partial:DirectoryData=DirectoryData {}
-    sort:u64=0
-    down:bool=false
+    order: SortOrder = SortOrder { column: .Name, descending: false }
 }
 priv fn list_name(name:str) -> bool {
     name!="" && name!="." && name!=".." && !name.contains("\\") && !name.contains("/") &&
@@ -123,9 +122,7 @@ priv fn scan_directory(q:DirectoryRequest,stop:u64) -> DirectoryData needs {Win}
     if cancelled(stop) {return DirectoryData {}}
     if result.error!="" {return DirectoryData {error:result.error.clone()}}
     if !same_id(parent,get_id(q.path,true)) {return DirectoryData {error:FOLDER_CHANGED}}
-    let col=q.sort
-    let desc=q.down
-    result.rows.sort_by(|a:Entry,b:Entry| -> Ordering {compare_entry(a,b,col,desc)})
+    sort_entries(mut result.rows, q.order)
     move result
 }
 
@@ -166,8 +163,8 @@ priv fn encode_directory(data:DirectoryData,stop:u64) -> Vec<u8> needs {Win} {
 pub fn directory_worker(block:u64) -> u32 {
     provide {std.Unsafe} {provide {Win} {
         let stop=std.ffi.Ptr.from_raw<u64>(block).read()
-        let q=std.json.decode_bytes<DirectoryRequest>(input_copy(block)) ?? DirectoryRequest {path:""}
-        if q.path=="" || q.sort>2 || cancelled(stop) {return 1u32}
+        let q = std.json.decode_bytes<DirectoryRequest>(input_copy(block)) ?? return 1u32
+        if q.path == "" || cancelled(stop) { return 1u32 }
         let data=scan_directory(q,stop)
         if !cancelled(stop) {publish_result(block,encode_directory(data,stop))}
         0u32
@@ -224,9 +221,9 @@ priv fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
             if !ready_job(app.directory.task) {return}
             let _=collect(mut app.directory.task, .Discard)
         }
-        let q=DirectoryRequest {path:app.m.lib.prefs.folder.clone(),sort:app.m.lib.prefs.sort,down:app.m.lib.prefs.descending}
-        let task=submit(Callbacks.directory_fn().raw(),std.json.encode(q))
-        app.directory=DirectoryJob {task,generation:app.m.lib.generation,sort:q.sort,down:q.down,since:Win.ticks()}
+        let q = DirectoryRequest { path: app.m.lib.prefs.folder.clone(), order: sort_order(app.m.lib.prefs) }
+        let task = submit(Callbacks.directory_fn().raw(), std.json.encode(q))
+        app.directory = DirectoryJob { task, generation: app.m.lib.generation, order: q.order, since: Win.ticks() }
         if app.directory.task.thread != 0 { return }
         app.directory.partial.error="フォルダーの読み込みを開始できませんでした"
     }
@@ -240,8 +237,8 @@ priv fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         let folder=app.m.lib.prefs.folder.clone()
         if !same_id(app.directory.partial.dir,get_id(folder,true)) {app.directory.partial.error=FOLDER_CHANGED}
     }
-    let order=sort_code(app.directory.sort,app.directory.down)
-    publish_directory(mut app.m.lib,mut app.directory.partial,order)
+    let order = app.directory.order
+    publish_directory(mut app.m.lib, mut app.directory.partial, order)
     if app.m.lib.enter_when_ready && app.s.focus==LIBRARY && app.m.removal.method is .None && app.m.lib.visible.len()>0 {
         select_row(mut app.m.lib, 0, .Only)
     }
@@ -308,6 +305,6 @@ test "partial folder records are never published or treated as a selected file" 
     read_folder(mut lib,"C:\\A",false)
     assert lib.generation!=gen && lib.loading && !lib.loaded && lib.visible.len()==0
     data.partial.error=FOLDER_CHANGED
-    publish_directory(mut lib,mut data.partial,0)
+    publish_directory(mut lib, mut data.partial, data.order)
     assert lib.error==FOLDER_CHANGED && lib.rows.len()==0 && !lib.loading
 }
