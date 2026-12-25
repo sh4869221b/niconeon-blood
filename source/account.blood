@@ -112,7 +112,7 @@ priv fn login_window(mut app: App, mode: AccountMode) needs {Win,Callbacks,Com,s
     if !logout && app.m.config.clear_login {account_status(mut app,WEB_PURGE_ERROR,true);return}
     if mode==AccountMode.Restore && !can_restore(app.m.config) {return}
     if !logout && app.past_guard.stopped {account_status(mut app,PAST_STOPPED,true);return}
-    if !logout && app.flow.past.phase!=0 {account_status(mut app,"過去コメントの取得完了後に再確認できます",false);return}
+    if !logout && past_busy(app.flow) {account_status(mut app,"過去コメントの取得完了後に再確認できます",false);return}
     if !logout && app.web.phase != WebPhase.Idle {
         if app.web.phase==WebPhase.Active {checking_login(mut app)}
         else if app.web.phase==WebPhase.History {account_status(mut app,"過去コメントの取得完了後に再確認できます",false)}
@@ -243,7 +243,7 @@ priv fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         .History => {
             let key = app.web.key.clone()
             if evaluate_progress(mut app.web, now) is .Some(raw) {
-                let _ = accept_past_result(mut app.flow, app.m.video_id, key, raw)
+                let _ = accept_past_result(mut app.flow, app.m.video_id, key, move raw)
                 abort_web_job(mut app.web)
             }
         }

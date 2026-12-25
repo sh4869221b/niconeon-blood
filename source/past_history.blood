@@ -9,12 +9,13 @@ priv const PAST_CURSOR:str="投稿時刻を安全にさかのぼれないため�
 priv const PAST_BUDGET:str="3 ページの上限に達しました"
 priv const PAST_PAGE_SIZE:str="1 ページの追加上限（500 件）に達しました"
 priv const PAST_CAPACITY:str="履歴の上限（15,000 件）に達しました"
-priv const PAST_PENDING:u64=1
-priv const PAST_BASE:u64=2
-priv const PAST_DELAY:u64=3
-priv const PAST_WEB:u64=4
-priv const PAST_PAGE:u64=5
-priv const PAST_PUBLISH:u64=6
+@derive(Copy, Eq, std.Json)
+priv enum PastAction { Base, Page, Publish }
+
+/// The private page key and the result never coexist. A reply consumes
+/// its key and the worker consumes the reply before another request starts.
+priv enum PastPhase { Idle, Pending, Delay, Awaiting(str), Received(str), Working(PastAction) }
+
 priv const PAGE_SIZE:u64=500
 priv const PAGE_LIMIT:u64=3
 priv const PAGE_INTERVAL:u64=60000
@@ -26,14 +27,13 @@ priv struct PastGuard {
     stopped:bool=false
 }
 priv struct PastFetch {
-    phase:u64=0
+    phase: PastPhase = .Idle
     id:str=""
     goal:u64=0
     page:u64=0
     before:u64=0
     cached:u64=0
     staged:u64=0
-    request:str=""
     tag:str=""
     reason:str=""
     rows:Vec<Comment>=[]
@@ -41,8 +41,9 @@ priv struct PastFetch {
     job:Job=Job {}
 }
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
 priv struct PastPayload {
-    action:u64
+    action: PastAction
     profile:str
     video:str
     rows:Vec<Comment>=[]
@@ -119,7 +120,8 @@ priv fn past_increment(old:[Comment],page:[Comment],before:u64,need:u64) -> Past
     extra.truncate(count)
     let combined=merge_history(old,extra)
     if !combined.ok {return PastResponse {error:combined.error.clone()}}
-    PastResponse {rows:combined.rows.clone(),count,reason:reason.clone(),next:if reason!="" || count==need {0u64} else {next}}
+    let cursor = if reason != "" || count == need { 0u64 } else { next }
+    PastResponse { rows: move combined.rows, count, reason, next: cursor }
 }
 priv fn fits_history(video:str,rows:Vec<Comment>) -> bool {
     let sample=Snapshot {version:1,history:true,video:video.clone(),rows:rows.clone(),tag:std.text.repeat("0",64)}
@@ -133,7 +135,7 @@ priv fn past_guarded(input:PastPayload,stop:u64,gate:u64) -> PastResponse needs 
     let s=signer(input.profile)
     defer {close_signer(mut s)}
     if s.provider==0 {return PastResponse {error:HISTORY_BAD}}
-    if input.action==PAST_PAGE {
+    if input.action is .Page {
         let batch=page_batch(input.page,input.video) ?? Batch {error:PAST_BAD}
         if !batch.complete || batch.error!="" {return PastResponse {error:PAST_BAD,block:true}}
         let data=bind_batch(mut batch,s,false)
@@ -145,7 +147,7 @@ priv fn past_guarded(input:PastPayload,stop:u64,gate:u64) -> PastResponse needs 
     let base=cache_read(input.profile,input.video,true,s)
     if !base.data.ok && !base.data.missing {return PastResponse {error:HISTORY_BAD}}
     let domain="history/before/${input.video}"
-    if input.action==PAST_BASE {
+    if input.action is .Base {
         let merged=past_union(base.data.rows,input.rows,input.need)
         if merged.error!="" {return merged}
         if !fits_history(input.video,merged.rows) {return PastResponse {error:HISTORY_FAILED}}
@@ -153,7 +155,7 @@ priv fn past_guarded(input:PastPayload,stop:u64,gate:u64) -> PastResponse needs 
         if !hash_string(merged.tag) {return PastResponse {error:HISTORY_BAD}}
         return merged
     }
-    if input.action!=PAST_PUBLISH || !authenticated(s,domain,base.doc.raw,input.tag) ||
+    if !(input.action is .Publish) || !authenticated(s,domain,base.doc.raw,input.tag) ||
        !cache_write(mut base,input.video,true,input.rows,s,CommitGuard {stop,gate}) {return PastResponse {error:HISTORY_FAILED}}
     PastResponse {count:input.rows.len()}
 }
@@ -161,8 +163,8 @@ priv fn past_guarded(input:PastPayload,stop:u64,gate:u64) -> PastResponse needs 
 pub fn past_worker(p:u64) -> u32 {
     provide {std.Unsafe} {provide {Win} {
         let stop=std.ffi.Ptr.from_raw<u64>(p).read()
-        let input=std.json.decode_bytes<PastPayload>(input_copy(p)) ?? PastPayload {action:0,profile:"",video:""}
-        if cancelled(stop) || input.action==0 {return 1u32}
+        let input = std.json.decode_bytes<PastPayload>(input_copy(p)) ?? return 1u32
+        if cancelled(stop) {return 1u32}
         let result=past_guarded(input,stop,p+COMMIT_LOCK)
         if !cancelled(stop) {publish_result(p,std.json.encode(result))}
         0u32
@@ -198,4 +200,15 @@ test "past pages overlap a second, remove repeated origins and choose newest uni
     assert past_increment(seed,[owner.clone()],1201,2).reason==PAST_EMPTY
     assert past_union([],[owner.clone()],1).error==PAST_BAD
     assert past_increment(seed,Vec.filled<Comment>(500,newest.clone()),1201,1).reason==PAST_SECOND
+}
+
+test "only three past actions can cross the worker boundary" {
+    for action in [PastAction.Base, PastAction.Page, PastAction.Publish] {
+        let payload = PastPayload { action, profile: "profile", video: "sm9" }
+        let raw = std.json.encode(payload)
+        assert std.json.decode<PastPayload>(raw)?.action == action
+        assert (try std.json.decode<PastPayload>(raw.replace("\"action\"", "\"unknown\""))) is .Err(_)
+    }
+    let invalid = r#"{"action":6,"profile":"profile","video":"sm9"}"#
+    assert (try std.json.decode<PastPayload>(invalid)) is .Err(_)
 }

@@ -17,7 +17,6 @@ priv struct CommentFlow {
     detail:str=""
     saved:str=""
     past:PastFetch=PastFetch {}
-    page_result:str=""
     past_summary:str=""
     warning:str=""
     revision:u64=0
@@ -296,7 +295,7 @@ priv fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
         refresh_badge(mut app)
         return
     }
-    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || lookup_busy(app.flow) || app.flow.past.phase!=0 {return}
+    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || lookup_busy(app.flow) || past_busy(app.flow) {return}
     let op: Lookup = match id {
         HISTORY_SHOW => .ShowHistory
         HISTORY_ADD => .AddHistory

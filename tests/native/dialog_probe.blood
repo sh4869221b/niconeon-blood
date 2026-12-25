@@ -106,7 +106,7 @@ priv fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe}
         app.windows[i].s.palette.contrast!=before.contrast || app.s.palette.dark!=before.dark {return false}
     log("probe=settings-system-color-reset-ok")
     if !child_click(mut app,SETTINGS,TAB_ID+3) || !child_type(mut app,SETTINGS,"750",true) || app.m.config.goal!=750 {return false}
-    if area_for(app.windows[i].s,LOGIN).w!=0.0 || app.flow.past.phase!=0 || app.web.pending!=0 {return false}
+    if area_for(app.windows[i].s,LOGIN).w!=0.0 || past_busy(app.flow) || app.web.pending!=0 {return false}
     if !child_click(mut app,SETTINGS,GOAL_ID) || app.m.config.goal!=0 {return false}
     if !test_showpoint(mut app,"settings-offline") {return false}
     log("probe=edit-theme-minimize-restore-ok")

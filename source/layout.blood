@@ -250,7 +250,7 @@ test "heatmap records actual time, excludes end, spans at least one second" {
 }
 
 priv fn density_status(m:Model,flow:CommentFlow,ms:u64) -> str {
-    let loading=lookup_busy(flow) || flow.past.phase!=0
+    let loading=lookup_busy(flow) || past_busy(flow)
     if flow.source is .Unread && m.all.len()==0 && !m.demo {
         let state=if loading {"取得中"} else {"未取得"}
         return "${time_text(ms)}   ·   コメント $state"
