@@ -33,6 +33,7 @@ struct Screen {
     active:bool=true
     dirty:bool=true
     labels:Map<str,Glyph>=Map.new()
+    fitted:Map<str,str>=Map.new()
     hits:Vec<Hit>=[]
     hot:u64=0
     key_hint:u64=0
@@ -56,6 +57,7 @@ fn clear_labels(mut s:Screen) needs { Com,std.Unsafe } {
         if s.labels.get_view(key) is .Some(g) { release(g.layout) }
     }
     s.labels=Map.new()
+    s.fitted=Map.new()
 }
 fn set_ink(p:Paint,color:u32,a:f32) needs { Com,std.Unsafe } {
     Com.color(slot(p.ink,8),p.ink,rgba(color,a))
@@ -145,19 +147,34 @@ fn label(mut s:Screen,r:Rect,text:str,size:f32,color:u32) needs { Com,std.Unsafe
 }
 fn fit_label(mut s:Screen,r:Rect,text:str,size:f32,color:u32,bold:bool) needs { Com,std.Unsafe } {
     if r.w<=0.0 { return }
-    if text_glyph(mut s,text,size,bold).w<=r.w {
+    let original=text_glyph(mut s,text,size,bold)
+    if original.w<=r.w {
         draw_text(mut s,r,text,size,color,0,bold)
         return
     }
+    let key="${original.layout}/${r.w.to_bits()}"
+    if s.fitted.get_view(key) is .Some(value) {
+        let cached=value.to_owned()
+        draw_text(mut s,r,cached,size,color,0,bold)
+        return
+    }
+    let tail=episode_tail(text)
     let lo=2u64
     let hi=text_width(text)
     let value="…"
     while lo<hi {
         let mid=(lo+hi+1)/2
-        let shorter=ellipsis(text,mid)
+        let shorter=ellipsis_for(text,mid,tail)
         if text_glyph(mut s,shorter,size,bold).w<=r.w {lo=mid;value=shorter}
         else {hi=mid-1}
     }
+    if tail<text.len() && !value.ends_with(text[tail..text.len()]) {
+        let head=std.text.next_grapheme_bytes(text,0)
+        let minimum="${text[0..head]}…${text[tail..text.len()]}"
+        if text_glyph(mut s,minimum,size,bold).w<=r.w {value=minimum}
+    }
+    if s.fitted.len()>=1024 {s.fitted=Map.new()}
+    s.fitted.insert(key,value.clone())
     draw_text(mut s,r,value,size,color,0,bold)
 }
 
@@ -262,11 +279,11 @@ fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
     while first<text.len() && lines.len()<room {
         let n=text.len()-first
         let end=first+std.num.min(n,600u64)
-        end=text.floor_char_boundary(end)
+        end=cluster_end(text,first,end)
         while end>first && text_glyph(mut s,text[first..end],13.0,false).w>width-16.0 {
             let size=text_glyph(mut s,text[first..end],13.0,false).w
             let len=std.num.min(end-first-1,((end-first).to_f32()*(width-16.0)/size).to_u64())
-            end=text.floor_char_boundary(first+len)
+            end=cluster_end(text,first,first+len)
         }
         if end<=first {break}
         lines.push(text[first..end].clone())

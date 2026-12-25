@@ -104,39 +104,70 @@ fn resize_columns(mut weights: Vec<u64>, left: u64, right: u64, pos: u64, span: 
     weights[right]=total-n
 }
 
-fn text_units(c: u32) -> u64 {
-    if c<128 { return 1 }
-    if (c>=0x300 && c<=0x36f) || (c>=0xfe00 && c<=0xfe0f) || c==0x200d { return 0 }
-    2
-}
-fn text_width(s: str) -> u64 {
-    let n: u64 = 0
-    for c in s.chars() { n+=text_units(c) }
-    n
-}
-fn ellipsis(s: str, units: u64) -> str {
-    if text_width(s)<=units { return s.clone() }
-    if units<=2 { return "…" }
-    let budget = units-2
-    let prefix = budget/2
-    for marker in ["Part ","part ","PART ","第"] {
-        let n = s.find(marker) ?? s.len()
-        if n==s.len() { continue }
-        let suffix = text_width(s[n..s.len()])
-        if suffix+2<=budget { prefix=std.num.min(prefix,budget-suffix) }
-    }
-    let a: u64 = 0
-    let used: u64 = 0
+// Use Blood's Unicode grapheme boundaries for both the direct and
+// inverse walk. A combining mark, flag or ZWJ family stays indivisible.
+// Width in cells is only a starting point. DirectWrite measures the fit.
+fn text_width(s:str) -> u64 {std.text.str_width(s)}
+fn episode_digits(s:str,full:bool) -> bool {
+    let n=0u64
     for c in s.chars() {
-        if used+text_units(c)>prefix { break }
-        used+=text_units(c)
-        a+=code_bytes(c)
+        if !((c>=48 && c<=57) || (full && c>=0xff10 && c<=0xff19)) {return false}
+        n+=1
+        if n>6 {return false}
+    }
+    n>0
+}
+fn episode_tail(s:str) -> u64 {
+    if !s.contains("第") && !s.contains("art") && !s.contains("ART") {return s.len()}
+    let base=if video_name(s) {stem(s)} else {s.clone()}
+    if base.ends_with("話") {
+        let at=std.text.rfind(base,"第") ?? base.len()
+        if at!=0 && at+6<base.len() && episode_digits(base[at+3..base.len()-3],true) {return at}
+    }
+    for code in ["Part","part","PART"] {
+        let at=std.text.rfind(base,code) ?? base.len()
+        if at==0 || at+4>=base.len() {continue}
+        let earlier=base[0..at]
+        if !earlier.ends_with(" ") && !earlier.ends_with("　") {continue}
+        let n=at+4
+        if base[n..base.len()].starts_with("　") {n+=3}
+        else if base.byte(n)==32 {n+=1}
+        if episode_digits(base[n..base.len()],false) {return at}
+    }
+    s.len()
+}
+fn cluster_end(s:str,first:u64,limit:u64) -> u64 {
+    let pos=first
+    while pos<s.len() && pos<limit {
+        let next=std.text.next_grapheme_bytes(s,pos)
+        if next>limit {break}
+        pos=next
+    }
+    pos
+}
+fn ellipsis_for(s:str,units:u64,tail:u64) -> str {
+    if text_width(s)<=units {return s.clone()}
+    if units<=2 {return "…"}
+    let budget=units-2
+    let prefix=budget/2
+    if tail<s.len() {
+        let suffix=text_width(s[tail..s.len()])
+        if suffix+2<=budget {prefix=std.num.min(prefix,budget-suffix)}
+    }
+    let a=0u64
+    let used=0u64
+    while a<s.len() {
+        let pos=std.text.next_grapheme_bytes(s,a)
+        let w=std.text.grapheme_width(s[a..pos])
+        if used+w>prefix {break}
+        used+=w
+        a=pos
     }
     let b=s.len()
     while b>a {
-        let pos = s.floor_char_boundary(b-1)
-        let w = text_width(s[pos..b])
-        if used+w>budget { break }
+        let pos=std.text.prev_grapheme_bytes(s,b)
+        let w=std.text.grapheme_width(s[pos..b])
+        if used+w>budget {break}
         used+=w
         b=pos
     }
@@ -144,6 +175,7 @@ fn ellipsis(s: str, units: u64) -> str {
     let right=s[b..s.len()].clone()
     "$left…$right"
 }
+fn ellipsis(s:str,units:u64) -> str {ellipsis_for(s,units,episode_tail(s))}
 
 test "first three and last fullwidth delimiters keep symbols inside Japanese titles" {
     let name = "20240229｜sm987｜ 星空制作部 ｜雲の旅｜後編｜第12話｜1-04-02.mp4"
@@ -188,4 +220,32 @@ test "Japanese full-width spaces and the original Windows and Shift-JIS display 
     for bad in ["3:6","4-2","1:07:7","14-60","0-72-3"] {assert !valid_duration(bad)}
     assert split_video("20240301｜sm123｜　｜山｜7.mp4").len()==0
     assert split_video("20240301übsm123üb作者übPartüb12üb7.mp4").len()==0
+}
+
+test "middle ellipsis and tooltips never split voiced kana, coupled emoji or flags" {
+    for cluster in ["が","👩‍🚀","🇯🇵","👍🏾","1️⃣","é"] {
+        let s=std.text.repeat(cluster,10)
+        let pos=0u64
+        for n in 0..s.len()+1 {
+            let b=cluster_end(s,0,n)
+            assert b%cluster.len()==0 && b>=pos && b<=n
+            pos=b
+        }
+        for width in 2..text_width(s) {
+            let out=ellipsis(s,width)
+            assert out.replace(cluster,"")=="…"
+        }
+    }
+}
+test "only a final marked episode number is reserved with its optional movie extension" {
+    for tail in ["Part 12","part　01","PART3.mkv","第１２３話.MP4","第11話"] {
+        let title="最初の第1話のあとで見直したい長い動画名 $tail"
+        let start=episode_tail(title)
+        assert title[start..title.len()]==tail
+        let clipped=ellipsis(title,text_width(tail)+4)
+        assert clipped.starts_with("最") && clipped.ends_with(tail)
+    }
+    for title in ["第1話の続き","A Part 1234567","本編 Part 1.5","本編Part2","再生 第1回","本編 第1234567話"] {
+        assert episode_tail(title)==title.len()
+    }
 }

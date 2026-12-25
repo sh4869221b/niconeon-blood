@@ -31,6 +31,8 @@
 | --- | --- | --- |
 | [![列のメニュー](screenshots/columns.png)](screenshots/columns.png) | [![中央省略と名前のヒント](screenshots/tooltip.png)](screenshots/tooltip.png) | [![画像上で拡大](screenshots/thumbnail.png)](screenshots/thumbnail.png) |
 
+中央省略とマウスを重ねたときの折り返しでは、結合濁点・国旗・絵文字の組み合わせを一文字として扱います。末尾が「第１２話」や「Part 12」なら、先頭と両方が収まる限り話数を残します。DirectWrite の実測で幅を決め、表示用の文字列だけを短くします。
+
 横幅は論理ピクセルで計算します。映像側が 610 未満なら下段を 2 行に、480 未満なら時刻の表示を小さくします。全体が 545 未満なら一覧を映像の手前に一時表示します。幅を元に戻すまで通常のパネル幅を保ちます。
 
 | 414 × 336 の再生画面 | 同じ幅で左側を開いた状態 |
