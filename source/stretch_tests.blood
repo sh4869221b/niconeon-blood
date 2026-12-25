@@ -2,7 +2,8 @@ namespace player
 
 test "PCM integers round trip through 8, 16, 24 and 32 bit containers" {
     let bytes: [u8;4] = [0;4]
-    for width in 1..5u64 {
+    for n in 1..5u64 {
+        let width = PcmBytes.check(n).get()?
         let edge = 1i64 << (width*8-1).to_i64()
         for value in [-edge,-1i64,0i64,1i64,edge-1] {
             pack_pcm(mut bytes,0,width,value)
@@ -144,4 +145,32 @@ test "all 151 rates preserve frame accounting through split packets and a final 
         }
         assert a.submitted==(stop*100+speed-1)/speed
     }
+}
+
+test "validated PCM widths round trip without touching adjacent channels" (seed: u64, mut t: std.Tape) {
+    let offset = seed % 4 + 1
+    for n in 1..5u64 {
+        let width = PcmBytes.check(n).get()?
+        let edge = 1i64 << (width * 8 - 1).to_i64()
+        let sample = t.int_span(-edge, edge-1)
+        let frame: [u8;9] = [0xa5;9]
+        pack_pcm(mut frame, offset, width, sample)
+        assert frame[offset-1] == 0xa5 && frame[offset+width] == 0xa5
+        assert unpack_pcm(frame[0..offset+width], offset, width) == sample
+        let channels = t.uint_span(1, 16)
+        let layout = pcm_layout(48000, channels, channels * n, 8*n).get()?
+        assert layout.width == width && layout.channels == channels
+        assert pcm_layout(48000, channels, channels * n, 8*n + 1) is .None
+    }
+}
+
+test "unusable PCM formats are rejected before a voice is created" {
+    assert pcm_layout(44100, 0, 4, 16) is .None
+    assert pcm_layout(44100, 2, 0, 0) is .None
+    assert pcm_layout(44100, 2, 5, 16) is .None
+    assert pcm_layout(44100, 2, 10, 40) is .None
+    assert pcm_layout(7999, 2, 4, 16) is .None
+    assert pcm_layout(192001, 2, 4, 16) is .None
+    assert pcm_layout(96000, 17, 68, 32) is .None
+    assert pcm_layout(192000, 16, 64, 32) is .Some(_)
 }

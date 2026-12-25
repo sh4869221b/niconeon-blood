@@ -82,29 +82,47 @@ priv fn open_voice(mut a: Audio, time: u64, speed: SpeedPercent) -> bool needs {
     a.epochs += 1
     true
 }
+@derive(Copy)
+priv struct PcmLayout { rate: u64, channels: u64, stride: u64, width: PcmBytes }
+
+priv fn pcm_layout(rate: u64, channels: u64, stride: u64, bits: u64) -> Option<PcmLayout> {
+    if rate < 8000 || rate > 192000 || channels == 0 || stride > 64 || stride % channels != 0 {
+        return .None
+    }
+    let width = PcmBytes.check(stride / channels).get() ?? return .None
+    if bits != 8 * width { return .None }
+    .Some(PcmLayout { rate, channels, stride, width })
+}
+
+// The wave blob stays owned by the caller. The reader and format-change
+// paths validate the same WAVEFORMATEX fields before using any sample.
+priv fn wave_layout(p: u64, size: u32) -> Option<PcmLayout> needs { std.Unsafe } {
+    if p == 0 || size < 16 { return .None }
+    pcm_layout(std.ffi.Ptr.from_raw<u32>(p+4).read().to_u64(),
+               std.ffi.Ptr.from_raw<u16>(p+2).read().to_u64(),
+               std.ffi.Ptr.from_raw<u16>(p+12).read().to_u64(),
+               std.ffi.Ptr.from_raw<u16>(p+14).read().to_u64())
+}
+
 priv fn audio_init(mut a: Audio, path: str, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
     if a.reader==0 { a.reader = reader_for(path, 0, .Audio) ?? 0 }
     if a.reader == 0 { log("audio=no-readable-track"); return false }
     let p: [u64;1] = [0]
-    if Com.out_index(slot(a.reader,6),a.reader,AUDIO,mut p) < 0 { return false }
+    if Com.out_index(slot(a.reader,6),a.reader,AUDIO,mut p) < 0 || p[0] == 0 { return false }
     let t = p[0]
     defer { release(t) }
     let size: [u32;1] = [0]
     if failed(Win.wave(t,mut p,mut size,0),"PCM-format") { return false }
     a.wave = p[0]
-    if size[0] < 16 { return false }
-    a.rate = std.ffi.Ptr.from_raw<u32>(a.wave+4).read().to_u64()
-    a.align = std.ffi.Ptr.from_raw<u16>(a.wave+12).read().to_u64()
-    if a.rate < 8000 || a.rate > 192000 || a.align == 0 || a.align > 64 { return false }
-    let channels = std.ffi.Ptr.from_raw<u16>(a.wave+2).read().to_u64()
-    let bits = std.ffi.Ptr.from_raw<u16>(a.wave+14).read().to_u64()
-    if channels == 0 || a.align%channels != 0 || a.align/channels > 4 || bits != 8*(a.align/channels) { return false }
-    a.fmt = shape(a.rate,a.align,a.align/channels)
+    let layout = wave_layout(a.wave, size[0]).get() ?? return false
+    a.rate = layout.rate
+    a.align = layout.stride
+    a.fmt = shape(layout.rate, layout.stride, layout.width)
     if failed(Win.create_audio(mut p,0,0xffffffff),"XAudio2") { return false }
     a.engine = p[0]
     if failed(Com.master(slot(a.engine,7),a.engine,mut p,0,0,0,0,0,6),"master-voice") { return false }
     a.master = p[0]
-    log("audio=PCM hz=${a.rate} align=${a.align} bits=$bits channels=$channels hop=${a.fmt.hop} mode=WSOLA2")
+    log("audio=PCM hz=${a.rate} align=${a.align} bits=${8 * layout.width} channels=${layout.channels} hop=${a.fmt.hop} mode=WSOLA2")
     new_voice(mut a,0,speed)
 }
 
@@ -324,10 +342,8 @@ priv fn same_audio_format(a: Audio) -> bool needs { Win, Com, std.Unsafe } {
     if Win.wave(t, mut wave, mut size, 0) < 0 || wave[0] == 0 { return false }
     let format = wave[0]
     defer { Win.free_wave(format) }
-    size[0] >= 16 && std.ffi.Ptr.from_raw<u32>(format+4).read().to_u64() == a.rate &&
-        std.ffi.Ptr.from_raw<u16>(format+12).read().to_u64() == a.align &&
-        std.ffi.Ptr.from_raw<u16>(format+2).read().to_u64() == a.align / a.fmt.bytes &&
-        std.ffi.Ptr.from_raw<u16>(format+14).read().to_u64() == 8 * a.fmt.bytes
+    let layout = wave_layout(format, size[0]).get() ?? return false
+    layout.rate == a.rate && layout.stride == a.align && layout.width == a.fmt.bytes
 }
 
 priv fn fill_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
