@@ -448,8 +448,17 @@ fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe}
     if app.m.done {return 1u8}
     let now=Win.ticks()
     if app.m.timeout>0 && app.m.timeout<=3600 {
-        if (app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000) ||
-           (app.p.stats.started==0 && now-began>=app.m.timeout*1000+5000) {return 1u8}
+        if app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000 {return 1u8}
+        // A short measurement is a playback duration. Do not discard an
+        // active Media Foundation cold start before its own open timeout.
+        if idle_measurement(app.m,app.p.stats.started,app.start_pending,now-began) {
+            let stage=app.m.diagnostics.stage
+            if stage==OPEN_FAILED || stage==OPEN_TIMEOUT || stage==OPEN_THREAD || stage==OPEN_PATH {
+                log("startup=failed stage=$stage")
+                return 4u8
+            }
+            return 1u8
+        }
     }
     service_open(mut app)
     service_remove(mut app)
@@ -486,6 +495,17 @@ fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe}
     start_playback(mut app)
     app.p.dirty=false
     0u8
+}
+fn idle_measurement(m:Model,started:u64,priming:bool,elapsed:u64) -> bool {
+    started==0 && !priming && m.pending=="" && elapsed>=m.timeout*1000+5000
+}
+test "four-second measurements wait for cold open and first presentation" {
+    let m=Model {timeout:4,pending:"synthetic.mp4"}
+    assert !idle_measurement(m,0,false,9001)
+    m.pending=""
+    assert !idle_measurement(m,0,true,9801)
+    assert !idle_measurement(m,12000,false,30000)
+    assert idle_measurement(m,0,false,9450)
 }
 pub fn main() -> u8 {
     provide { std.Unsafe } { provide { Win,Callbacks,Com } { run() } }

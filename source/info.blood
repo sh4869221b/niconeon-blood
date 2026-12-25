@@ -27,6 +27,7 @@ struct Diagnosis {
 fn mark_open(mut m:Model,stage:u64) needs {Win} {
     m.diagnostics.stage=stage
     m.diagnostics.elapsed=Win.ticks()-m.diagnostics.since
+    if env("BLOOD_TRACE")=="1" {log("startup=stage route=${m.diagnostics.route} stage=$stage elapsed_ms=${m.diagnostics.elapsed}")}
 }
 fn route_text(route:u64) -> str {
     match route {
