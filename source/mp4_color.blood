@@ -5,105 +5,134 @@ namespace player
 // file in the open worker. No raw responses, paths or payloads are logged.
 // Skip media data by offset, never allocate according to a box length.
 @derive(Copy)
-priv struct MovieBox {kind:u32=0,body:u64=0,end:u64=0}
-priv struct MovieScan {file:u64,stop:u64,remaining:u64=192}
-priv fn movie_word(p:[u8],i:u64) -> u32 {
-    (p[i].to_u32()<<24) | (p[i+1].to_u32()<<16) | (p[i+2].to_u32()<<8) | p[i+3].to_u32()
+priv struct MovieBox { kind: u32 = 0, body: u64 = 0, end: u64 }
+priv struct MovieScan { file: u64, stop: u64, remaining: u64 = 192 }
+priv enum MovieIssue { Bounds, Exhausted, Cancelled, Read, Absent }
+
+priv fn movie_box(header: [u8], at: u64, end: u64) -> MovieBox fails { MovieIssue } {
+    if at > end || end-at < 8 || header.len() < 8 { fail .Bounds }
+    let total = std.bytes.load_u32_be(header, 0).to_u64()
+    let prefix = 8u64
+    if total == 1 {
+        if header.len() < 16 || end-at < 16 { fail .Bounds }
+        total = std.bytes.load_u64_be(header, 8)
+        prefix = 16
+    } else if total == 0 { total = end-at }
+    let kind = std.bytes.load_u32_be(header, 4)
+    if kind == 0 || total < prefix || total > end-at { fail .Bounds }
+    MovieBox { kind, body: at+prefix, end: at+total }
 }
-priv fn movie_box(header:[u8],at:u64,end:u64) -> MovieBox {
-    let blank=MovieBox {}
-    if at>end || end-at<8 || header.len()<8 {return blank}
-    let total=movie_word(header,0).to_u64()
-    let prefix=8u64
-    if total==1 {
-        if header.len()<16 || end-at<16 {return blank}
-        total=pair(movie_word(header,12),movie_word(header,8))
-        prefix=16
-    } else if total==0 {total=end-at}
-    if total<prefix || total>end-at {return blank}
-    MovieBox {kind:movie_word(header,4),body:at+prefix,end:at+total}
-}
-priv fn movie_slice(mut s:MovieScan,at:u64,end:u64,limit:u64) -> Vec<u8> needs {Win} {
-    if s.remaining==0 || at>=end || end>0x7fffffffffffffff || limit==0 || limit>8192 {return []}
-    if s.stop!=0 && Win.wait(s.stop,0)!=258 {return []}
-    s.remaining-=1
-    let n=std.num.min(end-at,limit)
-    let buf=Vec.filled<u8>(n,0)
-    let read:[u32;1]=[0]
-    if Win.set_position(s.file,at.to_i64(),0,0)==0 ||
-        Win.file_read(s.file,mut buf,n.to_u32(),mut read,0)==0 || read[0].to_u64()!=n {return []}
+
+priv fn movie_slice(mut s: MovieScan, at: u64, end: u64, limit: u64) -> Vec<u8>
+    needs { Win } fails { MovieIssue }
+{
+    if s.remaining == 0 { fail .Exhausted }
+    if at >= end || end > 0x7fffffffffffffff || limit == 0 || limit > 8192 { fail .Bounds }
+    if s.stop != 0 && Win.wait(s.stop, 0) != 258 { fail .Cancelled }
+    s.remaining -= 1
+    let n = std.num.min(end-at, limit)
+    let buf = Vec.filled<u8>(n, 0)
+    let read: [u32;1] = [0]
+    if Win.set_position(s.file, at.to_i64(), 0, 0) == 0 ||
+        Win.file_read(s.file, mut buf, n.to_u32(), mut read, 0) == 0 || read[0].to_u64() != n {
+        fail .Read
+    }
     move buf
 }
-priv fn first_box(mut s:MovieScan,root:MovieBox,kind:u32) -> MovieBox needs {Win} {
-    let at=root.body
-    while at<root.end && s.remaining>0 {
-        let head=movie_slice(mut s,at,root.end,16)
-        let entry=movie_box(head,at,root.end)
-        if entry.kind==0 || entry.end<=at {break}
-        if entry.kind==kind || kind==0 {return entry}
-        at=entry.end
+
+priv fn first_box(mut s: MovieScan, root: MovieBox, kind: Option<u32>) -> MovieBox
+    needs { Win } fails { MovieIssue }
+{
+    let at = root.body
+    while at < root.end {
+        let head = movie_slice(mut s, at, root.end, 16)?
+        let entry = movie_box(head, at, root.end)?
+        if kind is .Some(wanted) && wanted != entry.kind {
+            at = entry.end
+            continue
+        }
+        return entry
     }
-    MovieBox {}
+    fail .Absent
 }
-priv fn colr_fields(bytes:[u8]) -> VideoColor {
-    if bytes.len()<10 {return VideoColor {}}
-    let kind=movie_word(bytes,0)
-    if kind!=0x6e636c63 && kind!=0x6e636c78 {return VideoColor {}} // nclc, nclx
-    let matrix=avc_matrix(bytes[8].to_u64()*256+bytes[9].to_u64())
-    if kind==0x6e636c63 {return VideoColor {matrix}}
-    if bytes.len()<11 {return VideoColor {}}
-    VideoColor {matrix,range:if (bytes[10]&0x80)!=0 {1u32} else {2u32}}
+
+priv fn colr_fields(bytes: [u8]) -> VideoColor {
+    if bytes.len() < 10 { return VideoColor {} }
+    let matrix = avc_matrix(std.bytes.load_u16_be(bytes, 8).to_u64())
+    match std.bytes.load_u32_be(bytes, 0) {
+        0x6e636c63 => VideoColor { matrix }, // nclc
+        0x6e636c78 => { // nclx
+            if bytes.len() < 11 { return VideoColor {} }
+            VideoColor { matrix, range: if (bytes[10]&0x80) != 0 { 1u32 } else { 2u32 } }
+        },
+        _ => VideoColor {}
+    }
 }
-priv fn sample_color(mut s:MovieScan,mdia:MovieBox) -> VideoColor needs {Win} {
-    let missing=VideoColor {}
-    let minf=first_box(mut s,mdia,0x6d696e66)
-    let stbl=first_box(mut s,minf,0x7374626c)
-    let stsd=first_box(mut s,stbl,0x73747364)
-    let desc=movie_slice(mut s,stsd.body,stsd.end,8)
-    if desc.len()!=8 || movie_word(desc,0)!=0 || movie_word(desc,4)!=1 {return missing}
-    let entry=first_box(mut s,MovieBox {body:stsd.body+8,end:stsd.end},0)
-    let kind=entry.kind
-    let avc=kind==0x61766331 || kind==0x61766333
-    // VisualSampleEntry fixed fields following its box header (78 bytes).
-    if (!avc && kind!=0x68766331 && kind!=0x68657631 && kind!=0x61763031 && kind!=0x76703039) ||
-       entry.end-entry.body<78 {return missing}
-    let extra=MovieBox {body:entry.body+78,end:entry.end}
-    let colr=first_box(mut s,extra,0x636f6c72)
-    let color=colr_fields(movie_slice(mut s,colr.body,colr.end,11))
-    if !avc || (color.matrix!=0 && color.range!=0) {return color}
-    let config=first_box(mut s,extra,0x61766343)
-    if config.end-config.body>8192 {return color}
-    fill_color(color,avcc_color(movie_slice(mut s,config.body,config.end,8192)))
+
+priv fn sample_color(mut s: MovieScan, mdia: MovieBox) -> VideoColor
+    needs { Win } fails { MovieIssue }
+{
+    let minf = first_box(mut s, mdia, .Some(0x6d696e66))?
+    let stbl = first_box(mut s, minf, .Some(0x7374626c))?
+    let stsd = first_box(mut s, stbl, .Some(0x73747364))?
+    let desc = movie_slice(mut s, stsd.body, stsd.end, 8)?
+    if desc.len() != 8 || std.bytes.load_u32_be(desc, 0) != 0 || std.bytes.load_u32_be(desc, 4) != 1 {
+        fail .Absent
+    }
+    let entry = first_box(mut s, MovieBox { body: stsd.body+8, end: stsd.end }, .None)?
+    let avc = match entry.kind {
+        0x61766331 | 0x61766333 => true,
+        0x68766331 | 0x68657631 | 0x61763031 | 0x76703039 => false,
+        _ => fail .Absent
+    }
+    // VisualSampleEntry has 78 fixed bytes. colr is optional. An AVC
+    // stream may supply either missing field from the SPS in avcC.
+    if entry.end-entry.body < 78 { fail .Bounds }
+    let extra = MovieBox { body: entry.body+78, end: entry.end }
+    let color = VideoColor {}
+    if (try first_box(mut s, extra, .Some(0x636f6c72))) is .Ok(colr) {
+        let fields = movie_slice(mut s, colr.body, colr.end, 11) ?? []
+        color = colr_fields(fields)
+    }
+    if !avc || (color.matrix != 0 && color.range != 0) { return color }
+    let config = first_box(mut s, extra, .Some(0x61766343)) ?? return color
+    if config.end-config.body > 8192 { return color }
+    let data = movie_slice(mut s, config.body, config.end, 8192) ?? return color
+    fill_color(color, avcc_color(data))
 }
-priv fn movie_color(file:u64,stop:u64,size:u64,path:str) -> VideoColor needs {Win} {
-    let name=std.text.ascii_lower_str(basename(path).to_owned())
-    let missing=VideoColor {}
-    if !name.ends_with(".mp4") && !name.ends_with(".mov") && !name.ends_with(".m4v") {return missing}
-    let s=MovieScan {file,stop}
-    let moov=first_box(mut s,MovieBox {end:size},0x6d6f6f76)
-    let at=moov.body
-    while at<moov.end && s.remaining>0 {
-        let track=first_box(mut s,MovieBox {body:at,end:moov.end},0x7472616b)
-        if track.end<=at {break}
-        at=track.end
-        let mdia=first_box(mut s,track,0x6d646961)
-        let hdlr=first_box(mut s,mdia,0x68646c72)
-        let kind=movie_slice(mut s,hdlr.body,hdlr.end,12)
-        if kind.len()==12 && movie_word(kind,8)==0x76696465 {return sample_color(mut s,mdia)}
+
+priv fn movie_color(file: u64, stop: u64, size: u64, path: str) -> VideoColor needs { Win } {
+    let name = std.text.ascii_lower_str(basename(path).to_owned())
+    let missing = VideoColor {}
+    if !name.ends_with(".mp4") && !name.ends_with(".mov") && !name.ends_with(".m4v") { return missing }
+    let s = MovieScan { file, stop }
+    let moov = first_box(mut s, MovieBox { end: size }, .Some(0x6d6f6f76)) ?? return missing
+    let at = moov.body
+    while at < moov.end {
+        let track = first_box(mut s, MovieBox { body: at, end: moov.end }, .Some(0x7472616b)) ?? break
+        at = track.end
+        let mdia = first_box(mut s, track, .Some(0x6d646961)) ?? continue
+        let hdlr = first_box(mut s, mdia, .Some(0x68646c72)) ?? continue
+        let kind = movie_slice(mut s, hdlr.body, hdlr.end, 12) ?? continue
+        if kind.len() == 12 && std.bytes.load_u32_be(kind, 8) == 0x76696465 {
+            return sample_color(mut s, mdia) ?? missing
+        }
     }
     missing
 }
+
 test "bounded movie atoms never cross the enclosing box, including extended sizes" {
-    let data:[u8;16]=[0,0,0,1,109,111,111,118,0,0,0,1,0,0,0,16]
-    assert movie_box(data,4,20).kind==0
-    let b=movie_box(data,4,0x100000014)
-    assert b.kind==0x6d6f6f76 && b.body==20 && b.end==0x100000014
-    assert movie_box(data,4,0x100000013).kind==0
-    assert movie_box(data[0..8],4,1234).kind==0
-    assert movie_box([0,0,0,7,1,0,0,0],0,100).kind==0
-    assert movie_box([0,0,0,0,1,0,0,0],17,100).end==100
-    assert movie_box(data,50,34).kind==0
+    let data: [u8;16] = [0,0,0,1,109,111,111,118,0,0,0,1,0,0,0,16]
+    assert (try movie_box(data, 4, 20)) is .Err(.Bounds)
+    let b = movie_box(data, 4, 0x100000014)?
+    assert b.kind == 0x6d6f6f76 && b.body == 20 && b.end == 0x100000014
+    assert (try movie_box(data, 4, 0x100000013)) is .Err(.Bounds)
+    assert (try movie_box(data[0..8], 4, 1234)) is .Err(.Bounds)
+    assert (try movie_box([0,0,0,7,1,0,0,0], 0, 100)) is .Err(.Bounds)
+    assert movie_box([0,0,0,0,1,0,0,0], 17, 100)?.end == 100
+    assert (try movie_box(data, 50, 34)) is .Err(.Bounds)
 }
+
 test "nclc and nclx matrices do not conflate range with the color standard" {
     let nclc=colr_fields([110,99,108,99,0,1,0,1,0,6])
     assert nclc.matrix==2 && nclc.range==0
