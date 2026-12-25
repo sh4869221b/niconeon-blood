@@ -9,6 +9,8 @@
 | pkg/regex | [Blood と同じタグの pkg/regex](https://github.com/anomalyco/blood/tree/0d07ddcf89721ce27cff19f8a346029fc0f28937/pkg/regex)。`source/package.lock` にコミットとハッシュを固定 |
 | 検査用 | Bash、Git、GNU コマンド、Python 3、Node.js 22 以降、PowerShell 7.2 以降。録音済み WAV の比較のみ NumPy が必要 |
 
+[Blood での設計判断と全ファイルの確認表](BLOOD.md) に、入力検査、所有権、サービスの境界、公式版の参照箇所をまとめました。
+
 アプリ本体は Blood です。Windows API と COM は `source/win.blood`、`source/package.blood` を介して呼び出します。WebView2 上のページ内処理の出典は [NOTICES.md](../NOTICES.md) にあります。Zig は LLVM IR のコンパイル、Windows リソースの作成、同梱の Windows 向けインポートライブラリを使うリンク工程に使います。独自の C・C++・Go ヘルパー、pkg/ui、外部の再生プロセスは使いません。
 
 `tools/win-resources.sh` は同じ版の Zig の `rc` で、元の 7 サイズのアプリアイコン、試用版の版番号、コミット、[アプリケーション マニフェスト](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests)をコンパイルします。DPI 変更時は [LoadImageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-loadimagew) と [WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon) を使い、ウィンドウごとに大小を更新します。OS が長いパスを許可している場合の宣言も含みます。外部コーデックやシェルを含む全経路での長いパスの扱いは未確認です。
@@ -38,11 +40,21 @@ sha256sum dist/NiconeonProbe.exe
 (cd dist && sha256sum -c SHA256SUMS.txt)
 ```
 
-ビルドごとに `rebuild-XXXXXX` が作られます。以前の成果物が残っている場合は `*` の代わりに今回出力されたディレクトリを指定します。`./build.sh` はソースを作業ディレクトリにコピーし、`blood pkg fetch`、`blood check`、`blood test --engine vm`、リリース用 IR の生成、x64 向けリンクを順に実行します。x64 は rc2 と同じ Haswell 向け命令を使用します。VM テストだけを行う場合は以下でも実行できます。
+ビルドごとに `rebuild-XXXXXX` が作られます。以前の成果物が残っている場合は `*` の代わりに今回出力されたディレクトリを指定します。`./build.sh` はソースを作業ディレクトリにコピーし、`blood pkg fetch`、`blood check`、`blood lint`、VM 全件、7 系統のプロパティテストを各 32 シード、リリース用 IR の生成、x64 向けリンクを順に実行します。x64 は rc2 と同じ Haswell 向け命令を使用します。リンクを行わず型検査と VM テストを実行する手順は次のとおりです。
 
 ```bash
-(cd source && "$BLOOD" pkg fetch && "$BLOOD" check && "$BLOOD" test --engine vm)
+(
+  set -eu
+  cd source
+  "$BLOOD" pkg fetch
+  "$BLOOD" check
+  "$BLOOD" lint
+  "$BLOOD" test --engine vm
+  "$BLOOD" test --engine vm --seeds 32
+)
 ```
+
+`--seeds 32` はシードを受け取るテストだけが対象です。通常テストを含む直前のコマンドも実行します。ホストを使う `GuestApi` の模擬応答は `--probe` でビルドして Windows 上で確認します。
 
 `dist/Niconeon-Blood-win-x64.zip` には PE32+ GUI の x64 実行ファイル、合成の同期デモ、測定スクリプト、文書、出典と照合用ファイルを収録します。`tools/package.py` は対象を明示して列挙し、実行ファイルのアーキテクチャ・必要な DLL 名・埋め込まれた Git SHA と同期デモのハッシュを検査します。ZIP 内 `COMMIT.txt` の値と `git rev-parse HEAD` を比較してください。ハッシュの一致は署名の代わりにはなりません。
 

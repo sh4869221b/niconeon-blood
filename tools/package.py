@@ -17,7 +17,7 @@ FILES = (
     "README.md", "NOTICES.md", "Measure.ps1", "notices/LICENSE",
     "notices/THIRD-PARTY-NOTICES.md", "notices/UNICODE-LICENSE.txt",
     "notices/MyGo-LICENSE",
-    "docs/BUILD.md", "docs/NUCBOX.md", "docs/PARITY.md", "docs/UI.md",
+    "docs/BUILD.md", "docs/BLOOD.md", "docs/NUCBOX.md", "docs/PARITY.md", "docs/UI.md",
     "docs/ISSUES.md", "docs/VERIFICATION.md",
     "docs/screenshots/accessibility.png",
     "docs/screenshots/bad-sidecar.png",

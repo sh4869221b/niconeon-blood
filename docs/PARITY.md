@@ -1,6 +1,6 @@
 # 機能と検証の対応表
 
-[操作説明](../README.md) ・ [UI 設計と画面](UI.md) ・ [検証記録](VERIFICATION.md) ・ [NUCBOX 実機確認票](NUCBOX.md)
+[操作説明](../README.md) ・ [Blood の設計と全ソース](BLOOD.md) ・ [UI 設計と画面](UI.md) ・ [検証記録](VERIFICATION.md) ・ [NUCBOX 実機確認票](NUCBOX.md)
 
 ## 比較した版
 
@@ -18,13 +18,13 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 
 | 操作・参照元 | Blood の対応 | 検証・残る確認 |
 | --- | --- | --- |
-| 引数、Ctrl+O、単独ドロップ、空状態。`input.go`、`app_player_window.go` | `ui`、`events`、`storage`、`picker`。Unicode のパス、ファイル選択、ドロップ、起動時の明示指定を優先 | Windows と Wine で引数・HDROP、3 種の選択画面を開いたままの再生・取消・終了。Wine で Ctrl+O にパスを入力して別の動画に切り替え。Windows の IME は実機待ち |
-| 高速切替、失敗した候補の破棄。`switch*_windows_test.go` | `switch`、`jobs`、`main`。準備中は元の再生を保持し、選択世代と初画面を検査。中止した 1 件の完了前でも次の 1 件を開始。待機・変換の再試行を合わせて 30 秒を限度に受付。Esc で中止 | Windows と Wine で連続・複数・破損・成功と失敗の交互指定。ドライバー固有のタイムアウトは実機待ち |
+| 引数、Ctrl+O、単独ドロップ、空状態。`input.go`、`app_player_window.go` | `launch`、`ui`、`events`、`storage`、`picker`。Unicode のパス、ファイル選択、ドロップ、起動時の明示指定を優先 | Windows と Wine で引数・HDROP、3 種の選択画面を開いたままの再生・取消・終了。Wine で Ctrl+O にパスを入力して別の動画に切り替え。Windows の IME は実機待ち |
+| 高速切替、失敗した候補の破棄。`switch*_windows_test.go` | `switch`、`worker`、`session`。準備中は元の再生を保持し、選択世代と初画面を検査。中止した 1 件の完了前でも次の 1 件を開始。待機・変換の再試行を合わせて 30 秒を限度に受付。Esc で中止 | Windows と Wine で連続・複数・破損・成功と失敗の交互指定。ドライバー固有のタイムアウトは実機待ち |
 | 映像と音声。`playback.go`、共有 playback | `media`、`aperture`、`graphics`、`color`、`mp4_color`、`avc_color`、`fallback`、`audio`、`stretch`。MF SourceReader、D3D11、CPU 変換、有効範囲と画素比、SDR の BT.601 / BT.709 と範囲、XAudio2、Blood の WSOLA | VM、Windows の 28 色と音声出力前の同期音 112 回、Wine の 28 色と音声出力。NUCBOX では前の候補で GPU と音声キューを確認。今回の版の実出力・聴感は実機待ち |
-| 先頭、±5 秒、再生・一時停止、シーク、終了、再再生、ミュート、音量。`app_player_icons.go` | `controls`、`icons`、`pointer`、`commands`。通常画面と全画面で同じ配置。シークのプレビューと確定を分離 | VM、Windows、Wine。先頭・戻る・進む・再生終了・途中変更・終端を検査 |
+| 先頭、±5 秒、再生・一時停止、シーク、終了、再再生、ミュート、音量。`app_player_icons.go` | `controls`、`icons`、`pointer`、`commands`、`transport`。通常画面と全画面で同じ配置。シークのプレビューと確定を分離 | VM、Windows、Wine。先頭・戻る・進む・再生終了・途中変更・終端を検査 |
 | 速度変更と再開。`app_rates.go`、`rates.go`、`playback_clock_test.go` | `rates`、`clock`、`options`。0.50～2.00 倍を 0.01 単位で登録。切り替え時に速度を維持。前回位置からの再開は任意 | VM、Windows の設定・プロセス再起動、Wine の速度と音程・シーク。各素材での遅延は実機待ち |
-| 自動開閉、全画面、日付。`app_playback_lifecycle.go`、`app_playback_visibility.go`、`app_clock.go` | `main`、`commands`、`controls`。手動と自動の全画面を区別。一時停止では維持し、再生終了と自然終了、終端への移動を区別 | Windows と Wine。パネルとフォーカス復帰、自動の再突入防止、日付更新 |
-| キーと右クリック。`app_menu.go`、`app_shortcut_window.go` | `menus`、`events`、`dialog_events`、`info`。入力欄・一覧・音量・シーク・映像の対象を分け、F1 で一覧。Ctrl+Space の選択切替、メニューを開いたまま別窓へ移ったときの解除と復帰 | VM、Windows、Wine。日本語 IME の確定キーと実キーボードは実機待ち |
+| 自動開閉、全画面、日付。`app_playback_lifecycle.go`、`app_playback_visibility.go`、`app_clock.go` | `session`、`player_view`、`commands`、`controls`。手動と自動の全画面を区別。一時停止では維持し、再生終了と自然終了、終端への移動を区別 | Windows と Wine。パネルとフォーカス復帰、自動の再突入防止、日付更新 |
+| キーと右クリック。`app_menu.go`、`app_shortcut_window.go` | `menus`、`events`、`keyboard`、`dialog_events`、`navigation`、`info`。入力欄・一覧・音量・シーク・映像の対象を分け、F1 で一覧。Ctrl+Space の選択切替、メニューを開いたまま別窓へ移ったときの解除と復帰 | VM、Windows、Wine。日本語 IME の確定キーと実キーボードは実機待ち |
 
 ## 一覧・ファイル保護
 
@@ -48,7 +48,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 目標件数、取得停止と再開制限。`past_comments.go`、`past_page.js`、`past_pages_test.go` | `official_page`、`web_script`、`past_history`、`past_flow`。目標 0～1,200。1 分以上、最大 3 ページ、各 500 件まで。拒否・集中・重複・不正な範囲・取消で停止 | Node と VM の模擬応答、Windows の保存検査。ページごとの要求と応答の一致、未保存と保存済みの別表示、中止、模擬の取得制限を検査。本人のアカウントでの取得は未確認 |
 | 一覧と NG。`app_comment_window.go`、`poster*.go`、`text_filters.go` | `moderation`、`lists`、`dialog_events`、`pointer`。独立一覧、記録位置へ移動、ドラッグ登録、登録の取消、解除、本文正規表現の編集 | VM と Windows の一覧、NG、式、シーク。`filter_syntax` で [Go の式](https://pkg.go.dev/regexp/syntax) に合わせて `\w`、`\d`、`\s`、単語境界、引用と繰り返し上限を処理。保存時は原文を維持。Blood pkg/regex で未検査の構文と Unicode 版の差までは保証しない |
 | 位置・色・サイズ・衝突。`native_danmaku*.go`、共有 commenttext / danmaku | `style`、`placement`、`overlay`、`caption_image`。DirectWrite の実測、上・下固定、移動と追い越し、余白を詰める順、混雑時の重なり量と負荷の制限、映像だけで空きがない分を省く任意設定 | VM と Wine の合成弾幕、Windows の同期デモ。空間が足りない場合は重なりが発生する |
-| 表示周期とシーク。`danmaku_clock_test.go`、`danmaku_frames_windows_test.go` | `clock`、`overlay`、`main`。音声またはメディア時計で位置を決め、画面同期か 30 / 60 / 120 fps の周期で更新。後方移動やフィルター変更で再構築 | VM、Windows、Wine。2 倍速を含めて基準時刻とサンプル間隔を比較。高リフレッシュレートでの滑らかさは実機待ち |
+| 表示周期とシーク。`danmaku_clock_test.go`、`danmaku_frames_windows_test.go` | `clock`、`overlay`、`playback`、`player_view`。音声またはメディア時計で位置を決め、画面同期か 30 / 60 / 120 fps の周期で更新。後方移動やフィルター変更で再構築 | VM、Windows、Wine。2 倍速を含めて基準時刻とサンプル間隔を比較。高リフレッシュレートでの滑らかさは実機待ち |
 | ヒートマップ。`comment_density.go`、共有 density | `comment_flow`、`controls`、`layout`。記録時刻を幅と動画長から集計。NG 後に再集計し、読み込み中・未取得・0 件・保存履歴を区別 | VM、Windows の同名コメント、Wine で区間表示とクリック。実サービスの差分更新は実機待ち |
 
 ## MyGo と運用上の違い

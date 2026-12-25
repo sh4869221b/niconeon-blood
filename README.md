@@ -105,6 +105,6 @@
 
 ## 開発と検証
 
-[ビルド・再現手順](docs/BUILD.md) · [機能と検証の対応表](docs/PARITY.md) · [UI と実画面](docs/UI.md) · [実機確認票](docs/NUCBOX.md) · [出典とライセンス](NOTICES.md)
+[ビルド・再現手順](docs/BUILD.md) · [Blood の設計と全ソース](docs/BLOOD.md) · [機能と検証の対応表](docs/PARITY.md) · [UI と実画面](docs/UI.md) · [実機確認票](docs/NUCBOX.md) · [出典とライセンス](NOTICES.md)
 
 Windows x64 の候補版です。ARM64 はリンクまでの確認に限定しています。実アカウントでのログイン、セッション再開、実サービスの過去分取得、NUCBOX の GPU・実音声出力は実機確認票で別途扱います。公開リリースは行っていません。
