@@ -6,11 +6,21 @@ fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
     value-amount
 }
 fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
-    if app.m.media=="" || app.p.t.length==0 {return}
+    let _=attempt_seek(mut app,requested)
+}
+// Return whether the reader accepted the new timeline. A rejected
+// operation must not stop, unmute, re-time, or tear down current playback.
+fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
+    if app.m.media=="" || app.p.t.length==0 {return false}
     let ended=app.p.t.ended
     let end=app.p.t.length
     let target=std.num.min(requested,end-std.num.min(end,SECOND/10))
-    if !seek(mut app.p,mut app.g,target) {
+    if !video_seek(mut app.p.v,target) {
+        tell(mut app.m,"位置を変更できません。元の位置を維持します",true)
+        app.s.dirty=true
+        return false
+    }
+    if !prime_seek(mut app.p,mut app.g,target) {
         app.p.t.paused=true
         app.p.t.by_audio=false
         after_play(mut app,false)
@@ -21,6 +31,7 @@ fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
     }
     app.m.overlay_revision+=1
     mark_dirty(mut app)
+    true
 }
 fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
     let n=std.num.min(value,100u64)

@@ -105,10 +105,33 @@ fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=fullscreen-focus-ok")
     true
 }
+fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
+    let reader=app.p.v.reader
+    let next=app.p.v.pending
+    let picture=app.g.picture
+    let overlay=app.m.overlay_revision
+    let media=app.p.t.media
+    let paused=app.p.t.paused
+    let ready=app.p.v.ready
+    let eof=app.p.v.eof
+    if reader==0 || picture==0 || !ready {return false}
+    // Simulate a reader which cannot accept the command. Restore the
+    // real reader immediately. The next real seek still has to work.
+    app.p.v.reader=0
+    user_seek(mut app,SECOND*8)
+    app.p.v.reader=reader
+    if !app.m.problem || app.p.v.pending!=next || app.g.picture!=picture || app.m.overlay_revision!=overlay ||
+       app.p.t.media!=media || app.p.t.paused!=paused || app.p.v.ready!=ready || app.p.v.eof!=eof {return false}
+    app.m.problem=false
+    app.m.notice=""
+    log("probe=refused-seek-preserves-frame")
+    true
+}
 fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if app.m.media!=first || app.m.rows.len()!=2 || app.m.heat.max==0 {log("probe=missing-sidecar");return false}
     if !test_click(mut app,PAUSE) || !app.p.t.paused {log("probe=pause");return false}
+    if !probe_refused_seek(mut app) {return false}
     if !test_click(mut app,START) || !test_click(mut app,FORWARD) || app.p.t.media!=5*SECOND {log("probe=seek");return false}
     if !test_click(mut app,BACK) || app.p.t.media!=0 || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
     if !probe_tiles(mut app) {log("probe=caption-images-failed");return false}

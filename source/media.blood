@@ -95,11 +95,14 @@ fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.Unsafe
     processor(mut g,w,h,area)
 }
 fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+    // A refused seek must leave the future sample, last picture and voice
+    // available at the old position. Only reset after the reader accepts it.
+    if v.reader==0 || !seek_reader(v.reader,target) {return false}
     release(v.pending)
     v.pending = 0
     v.eof = false
     v.ready = false
-    seek_reader(v.reader,target)
+    true
 }
 
 // A slow presentation can span more than twelve 30 fps input frames

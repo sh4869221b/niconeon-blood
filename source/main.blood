@@ -109,9 +109,8 @@ fn change_rate(mut p: Playback, speed: u64) -> bool needs { Win, Com, std.Unsafe
     true
 }
 
-fn seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com, std.Unsafe } {
+fn prime_seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com, std.Unsafe } {
     if p.audio_ok { drop_voice(mut p.a) }
-    if !video_seek(mut p.v,target) { return false }
     p.t.ended = false
     p.dirty = true
     p.stats.last = 0
@@ -313,8 +312,8 @@ fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
     app.p.stats.last=0
     let pos=app.restart_at
     app.restart_at=0
-    if pos>0 && pos+SECOND<app.p.t.length {
-        user_seek(mut app,pos)
+    // If the input cannot seek, start normally from the first picture.
+    if pos>0 && pos+SECOND<app.p.t.length && attempt_seek(mut app,pos) {
         update_title(app.p)
         report(app.p,"start")
         return

@@ -61,7 +61,8 @@ try {
     }
     if ($trace -match 'probe=voice-endpoint-unavailable') {
         Write-Warning 'No XAudio2 device for real voice handoff. The detached-control path is checked independently.'
-    } elseif ($trace -notmatch 'probe=voice-switch-and-rollback-ok') {
+    } elseif ($trace -notmatch 'probe=voice-switch-and-rollback-ok' -or
+              $trace -notmatch 'probe=refused-seek-kept-audio') {
         throw 'The XAudio2 queue test did not complete.'
     }
     if ($trace -match 'probe=recycle-unavailable-original-intact') {
@@ -70,7 +71,7 @@ try {
     if ($trace -notmatch 'probe=edit-theme-minimize-restore-ok' -or $trace -notmatch 'probe=diagnostics-and-licenses-ok') {
         throw 'The secondary window checks did not finish.'
     }
-    foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok',
+    foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok','refused-seek-preserves-frame',
                           'main-loading','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok','readable-toggle-heatmap-and-seek-ok',
                           'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
                           'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok',

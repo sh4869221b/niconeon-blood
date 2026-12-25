@@ -30,6 +30,18 @@ fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
         p.t.speed!=200 || p.a.speed!=200 || p.a.epochs!=2 || p.a.decoded!=decoded {return false}
     pause(mut p,false)
     if !wait_for_voice(mut p) {log("probe=voice-start-failed");return false}
+    let scratch=App {}
+    scratch.p=move p
+    scratch.m.media="sync.mp4"
+    scratch.p.t.length=16*SECOND
+    let playing=scratch.p.a.voice
+    let old_count=scratch.p.a.count
+    let mark=scratch.p.t.media
+    user_seek(mut scratch,SECOND*7)
+    p=move scratch.p
+    if !scratch.m.problem || !p.t.by_audio || p.t.paused || !p.a.running || p.a.voice!=playing ||
+        p.a.count!=old_count || p.t.media!=mark || !wait_for_voice(mut p) {return false}
+    log("probe=refused-seek-kept-audio")
     let active=p.a.voice
     let epoch=p.a.epochs
     let pos=p.t.media
