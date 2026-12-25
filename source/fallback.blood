@@ -1,9 +1,10 @@
 namespace player
 
-/// Contiguous NV12, limited-range BT.709. Only selected if hardware
+/// Contiguous NV12 with the decoder's SDR color information. Only selected if hardware
 /// processing is unavailable or explicitly disabled for diagnostics.
 struct Software {
     enabled: bool = false
+    coeff:Coefficients=Coefficients {}
     width: u64 = 0
     height: u64 = 0
     stride: u64 = 0
@@ -54,13 +55,8 @@ fn convert_nv12(mut s: Software) {
         for x in 0..s.out_w {
             let col = s.x[x]
             let uv = chroma + (col/2)*2
-            let c = (s.source[luma+col].to_i32()-16)*298+128
-            let u = s.source[uv].to_i32()-128
-            let v = s.source[uv+1].to_i32()-128
-            let r = byte_channel(c+459*v)
-            let g = byte_channel(c-55*u-136*v)
-            let b = byte_channel(c+541*u)
-            s.bgra[y*s.out_w+x] = 0xff000000u32 | (r << 16) | (g << 8) | b
+            s.bgra[y*s.out_w+x]=bgra_word(s.coeff,s.source[luma+col].to_i32(),
+                s.source[uv].to_i32(),s.source[uv+1].to_i32())
         }
     }
 }

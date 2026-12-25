@@ -29,6 +29,7 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn set_position(arg0: u64, arg1: i64, arg2: u64, arg3: u32) -> i32 = "SetFilePointerEx"
     fn thread_ui(arg0: u32, @ptr mut arg1: [u64]) -> i32 = "GetGUIThreadInfo"
     fn active_popup(arg0: u64) -> u64 = "GetLastActivePopup"
     fn get_window(arg0: u64, arg1: u32) -> u64 = "GetWindow"
@@ -197,6 +198,8 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn output_color(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u32])
+    @indirect fn stream_color(arg0: u64, arg1: u64, arg2: u64, arg3: u32, @ptr arg4: [u32])
     @indirect fn native_type(arg0: u64, arg1: u64, arg2: u32, arg3: u32, @ptr mut arg4: [u64]) -> i32
     @indirect fn attr_blob(arg0: u64, arg1: u64, arg2: Guid, @ptr mut arg3: [u32], arg4: u32, @ptr mut arg5: [u32]) -> i32
     @indirect fn picker_types(arg0: u64, arg1: u64, arg2: u32, @ptr arg3: [u64]) -> i32

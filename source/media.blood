@@ -65,6 +65,8 @@ fn read_sample(r: u64, stream: u32) -> Sample needs { Win, Com, std.Unsafe } {
 struct Video {
     cpu: Software = Software {}
     view: VideoArea = VideoArea {}
+    color:VideoColor=VideoColor {}
+    fallback_color:VideoColor=VideoColor {}
     reader: u64 = 0
     pending: u64 = 0
     changed: bool = false
@@ -94,8 +96,14 @@ fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.Unsafe
     let size=output_raster(area,v.cpu.enabled)
     if !allocate_picture(mut g,size) {return false}
     v.view=area
-    if v.cpu.enabled { return configure_software(mut v.cpu,t,w,h,area) }
-    g.shared && processor(mut g,w,h,area)
+    v.color=fill_color(video_color(r,t),v.fallback_color)
+    if v.cpu.enabled {
+        v.cpu.coeff=coefficients(v.color)
+        return configure_software(mut v.cpu,t,w,h,area)
+    }
+    if !g.shared || !processor(mut g,w,h,area) {return false}
+    set_video_color(g,v.color)
+    true
 }
 fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } {
     // A refused seek must leave the future sample, last picture and voice

@@ -3,6 +3,7 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "SetFilePointerEx",
         "bn_picker",
         "GetGUIThreadInfo",
         "GetLastActivePopup",

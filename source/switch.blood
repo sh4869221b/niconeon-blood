@@ -16,6 +16,7 @@ struct OpenPacket {
     audio:u64=0
     length:u64=0
     id:Identity=Identity {}
+    fallback_color:VideoColor=VideoColor {}
 }
 struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false }
 fn drop_packet(q:OpenPacket) needs { Win,Com,std.Unsafe } {
@@ -46,6 +47,8 @@ fn read_first(mut q:OpenPacket,path:str) -> bool needs { Win,Com,std.Unsafe } {
     }
     if q.first==0 || Win.wait(q.stop,0)!=258 { return false }
     q.length=duration(q.reader)
+    q.fallback_color=movie_color(q.pin,q.stop,pair(info[9],info[8]),path)
+    if Win.wait(q.stop,0)!=258 {return false}
     q.audio=reader_for(path,0,AUDIO)
     true
 }
@@ -142,6 +145,7 @@ fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.
     defer { release(q.first) }
     let next=Playback {hw:app.s.hwnd,pin:q.pin}
     next.v.reader=q.reader
+    next.v.fallback_color=q.fallback_color
     next.a.reader=q.audio
     let temporary=Graphics {}
     if !stage_picture(app.g,mut temporary,mut next.v,q.first,gpu) {
@@ -173,7 +177,7 @@ fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.
     app.p=move next
     app.m.active_id=q.id
     log(if gpu {"video=GPU"} else {"video=CPU"})
-    log("picture=staged width=${app.g.raster.w} height=${app.g.raster.h}")
+    log("picture=staged width=${app.g.raster.w} height=${app.g.raster.h} matrix=${app.p.v.color.matrix} range=${app.p.v.color.range}")
     true
 }
 
