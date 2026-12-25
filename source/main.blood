@@ -391,7 +391,10 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     draw_library(mut app.s,app.m,f.library,app.images)
     if f.floating {draw_drawer_edge(mut app.s,f.library,app.m)}
     if app.m.modal!=0 {draw_confirmation(mut app.s,app.m);tooltip(mut app.s,now)}
-    else if app.m.popup.kind!=0 { draw_popup(mut app.s,app.m.popup) }
+    else if app.m.popup.kind!=0 {
+        draw_popup(mut app.s,app.m.popup)
+        if app.s.hot==FILE_HINT {tooltip(mut app.s,now)}
+    }
     else if app.s.hot>=THUMB_ID && app.s.hot<LIST_ID {hover_image(app.s,app.m.lib,app.images)}
     else if app.s.hot!=SEEK {tooltip(mut app.s,now)}
     if !finish_screen(mut app.s,app.g) {return false}

@@ -123,7 +123,8 @@ fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Cal
     if cmd==SHOW_MENU {
         let list=app.s.focus==LIBRARY || app.s.focus==FOLDER_ENTER
         let r=area_for(app.s,if list {ROW_ID+app.m.lib.cursor} else {MENU})
-        context_command(mut app,if list {LIBRARY} else {MENU},if list {20.0f32} else {r.x},bottom(r)+4.0)
+        let trigger=if !list {MENU} else if app.m.lib.cursor<app.m.lib.visible.len() {ROW_ID+app.m.lib.cursor} else {LIBRARY}
+        context_command(mut app,trigger,if list {20.0f32} else {r.x},bottom(r)+4.0)
         return
     }
     if cmd==NAV_LIST {

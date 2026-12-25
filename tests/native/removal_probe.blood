@@ -4,6 +4,40 @@ fn pos_of(lib:Library,name:str) -> u64 {
     for i in 0..lib.visible.len() {if at(lib,i).name==name {return i}}
     lib.visible.len()
 }
+fn right_click_row(mut app:App,pos:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let r=area_for(app.s,ROW_ID+pos)
+    if r.h<=0.0 {return false}
+    let pt=local_point(app.s,cx(r),cy(r))
+    if Win.post(app.s.hwnd,0x204,2,pt)==0 || Win.post(app.s.hwnd,0x205,0,pt)==0 {return false}
+    advance_test(mut app,90) && app.m.popup.kind==LIBRARY && app.m.popup.row==pos
+}
+fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let movie=app.m.media.clone()
+    if !test_click(mut app,ROW_ID+1) || !right_click_row(mut app,2) ||
+        selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 || !app.m.popup.detail.contains("b.txt") ||
+        !test_showpoint(mut app,"row-context") || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 {return false}
+    for index in [2u64,3u64] {
+        if !right_click_row(mut app,2) || !test_click(mut app,MENU_ID+index) ||
+            app.m.modal!=if index==2 {RECYCLE} else {PERMANENT} {return false}
+        if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!="b.txt" ||
+            app.s.focus!=CANCEL || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 {return false}
+    }
+    key_main(mut app,40,false,true,false)
+    if !advance_test(mut app,65) || app.m.lib.count!=2 || !right_click_row(mut app,3) ||
+        !app.m.popup.items[2].disabled || !app.m.popup.items[3].disabled || !test_key(mut app,h,27) {return false}
+    key_main(mut app,121,false,true,false)
+    if !advance_test(mut app,75) || app.m.popup.kind!=LIBRARY || app.m.popup.row!=2 || !app.m.popup.detail.contains("2 件") ||
+        !test_click(mut app,MENU_ID+2) || app.m.removal.items.len()!=2 || !test_key(mut app,h,27) {return false}
+    if !right_click_row(mut app,1) {return false}
+    // The same names in a freshly rebuilt list must not inherit a click.
+    rebuild_library(mut app.m.lib,"b.txt","")
+    if !test_click(mut app,MENU_ID+3) || app.m.modal!=0 || app.m.popup.kind!=0 || !app.m.problem ||
+        app.m.lib.count!=2 || movie!=app.m.media {return false}
+    tell(mut app.m,"",false)
+    log("probe=context-row-preserved-selection-and-generation-ok")
+    true
+}
 fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let pos=pos_of(app.m.lib,name)
     if pos>=app.m.lib.visible.len() || !test_click(mut app,ROW_ID+pos) {return false}
@@ -33,6 +67,7 @@ fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let current=app.m.media.clone()
     let h=app.s.hwnd
     if !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
+    if !probe_menu_targets(mut app) {log("probe=context-target-failed");return false}
     if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
     key_main(mut app,46,false,true,false)
     key_main(mut app,65,true,false,false)

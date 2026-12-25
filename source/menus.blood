@@ -46,19 +46,35 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         }
     } else if kind==SORT {
         for i in 0..3u64 { item(mut menu,SORT_ID+i,sort_text(i),"",m.lib.prefs.sort==i,true) }
-    } else if kind==LIBRARY {
-        let pos=selected_pos(m.lib)
-        let single=pos<m.lib.visible.len()
-        let folder=single && at(m.lib,pos).dir
-        item(mut menu,PLAY_ROW,if folder {"フォルダーを開く"} else {"再生"},"Enter",false,single && (folder || video_name(at(m.lib,pos).name)))
-        item(mut menu,REFRESH,"更新","F5",false,true)
-        item(mut menu,RECYCLE,"ごみ箱に移す","Delete",false,m.pending=="" && files_only(m.lib))
-        item(mut menu,PERMANENT,"完全に削除","Shift+Delete",false,m.pending=="" && files_only(m.lib))
     } else if kind==RATE {
         for i in c.rates { item(mut menu,RATE_ID+i,"${speed_text(i)}×","",i==c.speed,true) }
         item(mut menu,RATE_EDIT,"速度を編集","",false,true)
     }
     move menu
+}
+// Opening a context menu must not select a different row. The target
+// of an explicit command is the row under the pointer, or the existing
+// multi-selection when that row belongs to it.
+fn file_popup(m:Model,pos:u64,x:f32,y:f32) -> Popup {
+    let p=Popup {kind:LIBRARY,row:pos,selected:m.lib.count,revision:m.lib.revision,x,y}
+    let here=pos<m.lib.visible.len()
+    let many=m.lib.count>1
+    let folder=here && at(m.lib,pos).dir
+    let outside=many && here && !at(m.lib,pos).selected
+    let open=here && !many && (folder || video_name(at(m.lib,pos).name))
+    let remove=here && !outside && !folder && m.pending=="" && (!many || files_only(m.lib))
+    let n=m.lib.count
+    p.detail=if !here {"操作する行を右クリックしてください"}
+        else if outside {"選択した $n 件の上で右クリックしてください"}
+        else if many {"選択した $n 件"}
+        else if folder {"フォルダー   ·   ${at(m.lib,pos).name}"}
+        else {"ファイル 1 件   ·   ${at(m.lib,pos).name}"}
+    item(mut p.items,PLAY_ROW,if folder {"フォルダーを開く"} else {"再生"},"Enter",false,open)
+    item(mut p.items,REFRESH,"更新","F5",false,true)
+    item(mut p.items,RECYCLE,"ごみ箱に移す","Delete",false,remove)
+    item(mut p.items,PERMANENT,"完全に削除","Shift+Delete",false,remove)
+    if !open {p.index=1}
+    move p
 }
 fn popup_capacity(s:Screen) -> u64 {
     maxf(1.0,(s.height-30.0)/33.0).to_u64()
@@ -96,7 +112,8 @@ fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
     let max_rows=popup_capacity(s)
     let count=std.num.min(menu.items.len(),max_rows)
     let w=minf(s.width-16.0,if menu.kind==RATE {168.0f32} else {288.0f32})
-    let h=12.0+count.to_f32()*33.0
+    let header=if menu.detail=="" {0.0f32} else {36.0f32}
+    let h=12.0+count.to_f32()*33.0+header
     let x=boundf(menu.x,8.0,s.width-w-8.0)
     let y=boundf(menu.y,8.0,s.height-h-8.0)
     let r=rect(x,y,w,h)
@@ -104,9 +121,15 @@ fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
     pill(p,r,10.0,t.bar)
     outline(p,r,10.0,1.2,t.line)
     hit(mut s,DIMMER,rect(0.0,0.0,s.width,s.height),"",false)
+    if header>0.0 {
+        let info=rect(x+14.0,y+3.0,w-28.0,header)
+        hit(mut s,FILE_HINT,info,menu.detail,false)
+        fit_label(mut s,info,menu.detail,12.0,t.muted,false)
+        line(p,x+9.0,bottom(info),x+w-9.0,bottom(info),1.0,t.line)
+    }
     for i in menu.top..std.num.min(menu.items.len(),menu.top+count) {
         let ch=menu.items[i]
-        let b=rect(x+5.0,y+6.0+(i-menu.top).to_f32()*33.0,w-10.0,33.0)
+        let b=rect(x+5.0,y+6.0+header+(i-menu.top).to_f32()*33.0,w-10.0,33.0)
         let selected=(i==menu.index) && !ch.disabled
         if selected { pill(p,b,5.0,t.select) }
         let c=if ch.disabled {t.muted} else if selected {t.on_select} else if ch.danger {t.danger} else {t.text}
@@ -194,14 +217,35 @@ fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
 
 test "file deletion confirmations and menu are separately gated" {
     let m=Model {}
-    let choices=menu_choices(m,LIBRARY)
+    let choices=file_popup(m,0,0.0,0.0).items
     assert choices[2].disabled && choices[3].disabled
     m.lib.rows.push(Entry {name:"movie.mp4",selected:true})
     rebuild_library(mut m.lib,"","")
-    let list=menu_choices(m,LIBRARY)
+    let list=file_popup(m,0,0.0,0.0).items
     assert list[2].id==RECYCLE && !list[2].disabled
     assert list[3].id==PERMANENT && !list[3].disabled
     m.lib.rows.push(Entry {name:"folder",dir:true,selected:true})
     rebuild_library(mut m.lib,"","")
-    assert menu_choices(m,LIBRARY)[2].disabled
+    assert file_popup(m,0,0.0,0.0).items[2].disabled
+}
+
+test "a row context is independent of the selection until the user acts" {
+    let m=Model {}
+    for name in ["a.mp4","b.mp4","c.mp4"] {m.lib.rows.push(Entry {name:name.clone()})}
+    m.lib.rows.push(Entry {name:"sub",dir:true})
+    rebuild_library(mut m.lib,"","")
+    select_row(mut m.lib,1,false,false,false)
+    let p=file_popup(m,2,0.0,0.0)
+    assert p.detail.contains("b.mp4") && !p.items[0].disabled && !p.items[2].disabled
+    let target=context_remove(m.lib,p.row,RECYCLE,Identity {})
+    assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
+    assert selected_pos(m.lib)==1 && m.lib.cursor==1
+    assert file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[3].disabled
+    select_row(mut m.lib,2,true,false,false)
+    let outside=file_popup(m,3,0.0,0.0)
+    assert outside.items[0].disabled && outside.items[2].disabled && outside.items[3].disabled
+    assert context_remove(m.lib,3,PERMANENT,Identity {}).items.len()==0
+    assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==2
+    select_all(mut m.lib)
+    assert context_remove(m.lib,1,RECYCLE,Identity {}).items.len()==0
 }

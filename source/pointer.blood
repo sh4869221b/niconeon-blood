@@ -162,17 +162,10 @@ fn context_command(mut app:App,id:u64,x:f32,y:f32) needs {Win} {
     if app.m.popup.kind!=0 {app.m.popup=Popup {};app.s.dirty=true;return}
     if id==COLUMNS || divider_target(id) {focus_player(mut app,0);menu_at(mut app,COLUMNS,x,y);return}
     if id==LIBRARY || row_target(id) || folder_button(id) || id==FOLDER_ENTER {
-        let outside=false
-        if row_target(id) || folder_button(id) {
-            if app.s.rows_drawn!=app.m.lib.revision {return}
-            let pos=id%ROW_ID
-            if pos>=app.m.lib.visible.len() {return}
-            if app.m.lib.count<=1 && !at(app.m.lib,pos).selected {select_at(mut app,pos,false,false,false)}
-            else if !at(app.m.lib,pos).selected {outside=true}
-        }
+        if app.s.rows_drawn!=app.m.lib.revision {return}
+        let pos=if id==LIBRARY {app.m.lib.visible.len()} else if id==FOLDER_ENTER {app.m.lib.cursor} else {id%ROW_ID}
         focus_player(mut app,LIBRARY)
-        menu_at(mut app,LIBRARY,x,y)
-        if outside {for ch in mut app.m.popup.items {if ch.danger {ch.disabled=true}}}
+        app.m.popup=file_popup(app.m,pos,x,y)
         return
     }
     if app.s.focus==SEARCH {focus_player(mut app,0)}

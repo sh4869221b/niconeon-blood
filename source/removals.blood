@@ -40,6 +40,12 @@ struct Removal {
 @derive(std.Json)
 struct RemoveReply {reason:str=REMOVE_UNKNOWN}
 
+fn collect_file(mut batch:Removal,lib:Library,item:Entry,method:u64,playing:Identity) {
+    let target=RemovalTarget {dir:lib.prefs.folder.clone(),folder:lib.dir_id,name:item.name.clone(),
+        id:item.id,bytes:item.bytes,modified:item.modified,method}
+    if same_id(playing,item.id) {batch.player=true}
+    batch.items.push(RemovalCase {target:move target})
+}
 fn materialize_remove(lib:Library,method:u64,playing:Identity) -> Removal {
     let batch=Removal {}
     if (method!=RECYCLE && method!=PERMANENT) || !files_only(lib) {return batch}
@@ -47,11 +53,18 @@ fn materialize_remove(lib:Library,method:u64,playing:Identity) -> Removal {
         if !lib.rows[index].selected {continue}
         let item=lib.rows[index]
         if item.dir {return Removal {}}
-        let target=RemovalTarget {dir:lib.prefs.folder.clone(),folder:lib.dir_id,name:item.name.clone(),
-            id:item.id,bytes:item.bytes,modified:item.modified,method}
-        if same_id(playing,item.id) {batch.player=true}
-        batch.items.push(RemovalCase {target:move target})
+        collect_file(mut batch,lib,item,method,playing)
     }
+    move batch
+}
+fn context_remove(lib:Library,pos:u64,method:u64,playing:Identity) -> Removal {
+    if (method!=RECYCLE && method!=PERMANENT) || pos>=lib.visible.len() || at(lib,pos).dir {return Removal {}}
+    if lib.count>1 {
+        if !at(lib,pos).selected {return Removal {}}
+        return materialize_remove(lib,method,playing)
+    }
+    let batch=Removal {}
+    collect_file(mut batch,lib,at(lib,pos),method,playing)
     move batch
 }
 fn target_entry(item:RemovalTarget) -> Entry {
@@ -102,8 +115,11 @@ fn record_remove(mut batch:Removal,reason:str,stopped:bool) {
     batch.index+=1
 }
 fn begin_remove(mut app:App,id:u64) needs {Win} {
-    if app.s.focus!=LIBRARY || app.m.pending!="" || app.m.modal!=0 {return}
     let batch=materialize_remove(app.m.lib,id,app.m.active_id)
+    review_removal(mut app,id,move batch)
+}
+fn review_removal(mut app:App,id:u64,move batch:Removal) needs {Win} {
+    if app.s.focus!=LIBRARY || app.m.pending!="" || app.m.modal!=0 {return}
     if batch.items.len()==0 {return}
     app.m.removal=move batch
     app.m.modal=id
