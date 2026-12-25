@@ -3,6 +3,8 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "bn_thumbnail",
+        "SHCreateMemStream",
         "RegisterClipboardFormatW",
         "IsWow64Process2",
         "GetCurrentProcess",

@@ -248,7 +248,11 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         set_rate(mut app,v)
         return
     } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
-    else if id==OFFLINE {app.m.config.offline=!app.m.config.offline;online_changed(mut app)}
+    else if id==OFFLINE {
+        app.m.config.offline=!app.m.config.offline
+        update_visible(mut app.images,[],app.m.config.offline)
+        online_changed(mut app)
+    }
     else if id==DENSITY {app.m.config.density=!app.m.config.density}
     else if id==901 {app.m.notice="";return}
     else {app.request=id;return}

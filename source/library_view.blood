@@ -7,7 +7,14 @@ struct Thumb {
     height:u64=0
     failed:bool=false
 }
-struct Images { cache:Map<str,Thumb>=Map.new(), epoch:u64=0 }
+struct Images {
+    cache:Map<str,Thumb>=Map.new()
+    epoch:u64=0
+    wanted:Vec<str>=[]
+    active:Vec<ImageJob>=[]
+    stale:Vec<Job>=[]
+    offline:bool=false
+}
 fn clear_images(mut images:Images) needs { Com,std.Unsafe } {
     for k in images.cache.keys_view() {
         if images.cache.get_view(k) is .Some(t) { release(t.bitmap) }
@@ -32,7 +39,7 @@ fn render_thumb(s:Screen,row:Rect,prefs:PanelPrefs,e:Entry,images:Images) needs 
     else { outline(s.paint,rect(cx(r)-5.0,cy(r)-6.0,10.0,12.0),1.5,1.3,t.muted) }
 }
 fn hover_image(s:Screen,lib:Library,images:Images) needs { Com,std.Unsafe } {
-    if !lib.prefs.thumbs || s.hot<THUMB_ID || s.hot>=THUMB_ID+lib.visible.len() { return }
+    if !s.active || !lib.prefs.thumbs || s.hot<THUMB_ID || s.hot>=THUMB_ID+lib.visible.len() { return }
     let row=at(lib,s.hot-THUMB_ID)
     if images.cache.get_view(row.video) is .Some(pic) && pic.bitmap!=0 {
         let w=minf(360.0,s.width-50.0)

@@ -6,6 +6,11 @@ fn alnum(n: u8) -> bool { digit(n) || (n >= 97 && n <= 122) }
 fn video_id(path:str) -> str {
     let result=filename_id(path)
     if result=="!" {return ""}
+    let fields=split_video(basename(path))
+    if fields.len()==5 {
+        if result!="" && result!=fields[1] {return ""}
+        return fields[1].clone()
+    }
     result
 }
 fn filename_id(path: str) -> str {

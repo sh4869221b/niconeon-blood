@@ -29,6 +29,7 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn mem_stream(@ptr arg0: [u8], arg1: u32) -> u64 = "SHCreateMemStream"
     fn clip_format(@ptr arg0: [u16]) -> u32 = "RegisterClipboardFormatW"
     fn machine(arg0: u64, @ptr mut arg1: [u16], @ptr mut arg2: [u16]) -> i32 = "IsWow64Process2"
     fn get_pid() -> u64 = "GetCurrentProcess"
@@ -178,6 +179,12 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn image_bytes(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u8], arg4: u32, @ptr arg5: [u32], @ptr mut arg6: [u64]) -> i32
+    @indirect fn wic_pixels(arg0: u64, arg1: u64, arg2: u64, arg3: u32, arg4: u32, @ptr mut arg5: [u8]) -> i32
+    @indirect fn wic_resize(arg0: u64, arg1: u64, arg2: u64, arg3: u32, arg4: u32, arg5: u32) -> i32
+    @indirect fn wic_convert(arg0: u64, arg1: u64, arg2: u64, arg3: Guid, arg4: u32, arg5: u64, arg6: f64, arg7: u32) -> i32
+    @indirect fn wic_size(arg0: u64, arg1: u64, @ptr mut arg2: [u32], @ptr mut arg3: [u32]) -> i32
+    @indirect fn wic_decoder(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u32, @ptr mut arg5: [u64]) -> i32
     @indirect fn bold(arg0: u64, arg1: u64, arg2: u32, arg3: u64) -> i32
     @indirect fn rt_resize(arg0: u64, arg1: u64, @ptr arg2: [u32]) -> i32
     @indirect fn rt_hwnd(arg0: u64, arg1: u64, @ptr arg2: [u32], @ptr arg3: [u64], @ptr mut arg4: [u64]) -> i32
@@ -249,6 +256,7 @@ extern service Com {
     @indirect fn present(fp: u64, p: u64, arg0: u32, arg1: u32) -> i32
 }
 extern service Callbacks {
+    @c_symbol("bn_thumbnail") fn thumbnail_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_open") fn open_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_window") fn window_fn() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
     @c_symbol("bn_fetch") fn worker_fn() -> std.ffi.CFn<fn(u64) -> u32>

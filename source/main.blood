@@ -295,6 +295,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         app.m.lib.page=page_count(f.library,app.m.lib.prefs)
         clamp_top(mut app.m.lib)
     }
+    update_visible(mut app.images,visible_ids(app.m.lib,f.library.w>0.0),app.m.config.offline)
     if ready && !app.g.shared && (app.g.picture==0 || app.last_picture!=app.p.v.uploaded) {
         if !standalone_bitmap(mut app.g,app.p.v.cpu.bgra) {return false}
     }
@@ -334,7 +335,7 @@ fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
     drop_packet(finish_open(mut app.opening))
     save_state(mut app)
     release_session(mut app.p)
-    clear_images(mut app.images)
+    stop_thumbnails(mut app.images)
     release_graphics(mut app.g)
     end_screen(mut app.s)
 }
@@ -412,12 +413,13 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
         if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
         if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}
         if app.m.config.resume && now>app.m.last_save+12000 && app.m.media!="" {save_state(mut app)}
-        if Win.minimized(app.s.hwnd)!=0 {start_playback(mut app);Win.sleep(10);continue}
+        if Win.minimized(app.s.hwnd)!=0 {pause_thumbnails(mut app.images);start_playback(mut app);Win.sleep(10);continue}
         if app.s.dirty || app.p.dirty {
             let before=app.g.rt
             if !refresh_size(mut app.s,mut app.g) {return 3u8}
             if before!=app.g.rt {clear_images(mut app.images)}
         }
+        if poll_images(mut app.images,app.g.rt,app.m.profile) {app.s.dirty=true}
         if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
         let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
         if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}
