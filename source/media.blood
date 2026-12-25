@@ -158,7 +158,7 @@ priv fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.U
         v.cpu.coeff=coefficients(v.color)
         return configure_software(mut v.cpu,t,w,h,area)
     }
-    if !g.shared || !processor(mut g,w,h,area) {return false}
+    if !(g.surface.bitmap is .Shared(_)) || !processor(mut g,w,h,area) {return false}
     set_video_color(g,v.color)
     true
 }

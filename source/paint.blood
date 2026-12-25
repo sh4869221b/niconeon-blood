@@ -195,7 +195,7 @@ priv fn finish_screen(mut s:Screen,g:Graphics) -> bool needs { Win,Com,std.Unsaf
     if s.edit!=0 && !s.edit_used { let _=Win.show(s.edit,0) }
     s.dirty=false
     if failed(Com.end_draw(slot(g.rt,49),g.rt,0,0),"EndDraw") { return false }
-    if g.auxiliary { return true }
+    if !(g.target is .SwapChain) { return true }
     let hr=Com.present(slot(g.swap,8),g.swap,1,0)
     if hr==0x087a0001 { Win.sleep(25) }
     !failed(hr,"Present")

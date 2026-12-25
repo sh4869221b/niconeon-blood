@@ -31,7 +31,7 @@ priv fn probe_visibility(mut app:App,first:str,broken:str) -> bool needs {Win,Ca
     }
     if !test_click(mut app,PAUSE) || app.p.t.ended || !finish_in_test(mut app,false) || !app.m.lib.prefs.show || app.s.focus!=LIBRARY {return false}
     if !test_click(mut app,PAUSE) || app.m.lib.prefs.show || app.p.t.ended {log("probe=replay-panel");return false}
-    if !click_option(mut app,MENU,STOP) || app.m.media!="" || app.p.pin!=0 || app.g.picture!=0 || app.m.lib.prefs.show {return false}
+    if !click_option(mut app,MENU,STOP) || app.m.media!="" || app.p.pin!=0 || picture_handle(app.g)!=0 || app.m.lib.prefs.show {return false}
     if source_status(app.m,false)!="オフライン" || !test_showpoint(mut app,"main-idle") {return false}
     if !play_in_test(mut app,first) || !test_key(mut app,h,122) || !finish_in_test(mut app,false) ||
        !app.m.full || app.m.lib.prefs.show || !click_option(mut app,MENU,STOP) || !app.m.full || !test_key(mut app,h,27) {return false}

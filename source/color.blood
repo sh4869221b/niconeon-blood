@@ -74,8 +74,8 @@ priv fn d3d_color(color: VideoColor) -> u32 {
     }
 }
 priv fn set_video_color(g:Graphics,color:VideoColor) needs {Com,std.Unsafe} {
-    Com.stream_color(slot(g.vc,28),g.vc,g.processor,0,[d3d_color(color)])
-    Com.output_color(slot(g.vc,15),g.vc,g.processor,[32])
+    Com.stream_color(slot(g.vc,28),g.vc,g.surface.processor,0,[d3d_color(color)])
+    Com.output_color(slot(g.vc,15),g.vc,g.surface.processor,[32])
 }
 test "the same MF range and matrix drive BGRA conversion and the video processor" {
     for matrix in [1u32,2u32] {

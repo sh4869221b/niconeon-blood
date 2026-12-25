@@ -79,10 +79,10 @@ priv fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs 
     copy_nv12(mut s.source, sample) && upload_nv12(mut s, g)
 }
 priv fn upload_nv12(mut s:Software,g:Graphics) -> bool needs {Com,std.Unsafe} {
-    if g.video==0 || g.raster.w.to_u64()!=s.out_w || g.raster.h.to_u64()!=s.out_h ||
+    if g.surface.texture==0 || g.surface.raster.w.to_u64()!=s.out_w || g.surface.raster.h.to_u64()!=s.out_h ||
         s.bgra.len()!=s.out_w*s.out_h {return false}
     convert_nv12(mut s)
-    Com.update(slot(g.ctx,48),g.ctx,g.video,0,0,s.bgra,g.raster.w*4,0)
+    Com.update(slot(g.ctx,48),g.ctx,g.surface.texture,0,0,s.bgra,g.surface.raster.w*4,0)
     true
 }
 

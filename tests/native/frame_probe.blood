@@ -33,12 +33,12 @@ priv fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     move data
 }
 priv fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
-    if app.g.auxiliary || !app.m.config.offline || app.web.view!=0 || !app.p.t.paused {return []}
+    if !(app.g.target is .SwapChain) || !app.m.config.offline || app.web.view!=0 || !app.p.t.paused {return []}
     // Skip only the final buffer flip. draw_main still uses the original
     // swap-chain texture, DirectWrite layouts and Direct2D target.
-    app.g.auxiliary=true
+    app.g.target = .Readback
     let ok=draw_main(mut app,Win.ticks())
-    app.g.auxiliary=false
+    app.g.target = .SwapChain
     if !ok {return []}
     read_frame(app.g)
 }
@@ -152,11 +152,11 @@ priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std
     user_seek(mut app,5*SECOND)
     if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*SECOND {return false}
     let a=app.p.v.view
-    let w=if app.p.v.path is .Software {app.p.v.cpu.width} else {app.g.width.to_u64()}
-    let h=if app.p.v.path is .Software {app.p.v.cpu.height} else {app.g.height.to_u64()}
+    let w=if app.p.v.path is .Software {app.p.v.cpu.width} else {app.g.surface.width.to_u64()}
+    let h=if app.p.v.path is .Software {app.p.v.cpu.height} else {app.g.surface.height.to_u64()}
     log("probe=coded-${w}x$h-visible-${a.w}x${a.h}-aspect-${a.pixel_x}x${a.pixel_y}")
     if a.w!=480 || a.h!=270 || a.pixel_x!=a.pixel_y ||
-       app.g.raster.w!=a.w || app.g.raster.h!=a.h || !probe_full_hd(app.g) {return false}
+       app.g.surface.raster.w!=a.w || app.g.surface.raster.h!=a.h || !probe_full_hd(app.g) {return false}
     let scale=app.s.scale
     let theme=app.s.palette.clone()
     let path=app.m.lib.prefs.folder.clone()
@@ -198,7 +198,7 @@ priv fn probe_full_hd(device:Graphics) -> bool needs {Win,Com,FrameRead,std.Unsa
         for x in 0..1920u64 {s.source[y*1920+x]=if x%2==0 {16u8} else {235u8}}
     }
     if !upload_nv12(mut s,g) {return false}
-    let frame=read_frame(Graphics {dev:g.dev,ctx:g.ctx,px:1920,py:1080,back:g.video})
+    let frame=read_frame(Graphics {dev:g.dev,ctx:g.ctx,px:1920,py:1080,back:g.surface.texture})
     if frame.len()!=1920*1080*4 {return false}
     for y in [0u64,539u64,1079u64] {
         for x in 0..1920u64 {

@@ -33,7 +33,7 @@ priv fn probe_pause_exit(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} 
     if (try setup(mut app, q)) is .Err(_) {return false}
     defer {cleanup(mut app)}
     let h=app.s.hwnd
-    if !settled(mut app) || app.p.v.reader==0 || app.g.video==0 || app.p.v.uploaded==0 ||
+    if !settled(mut app) || app.p.v.reader==0 || app.g.surface.texture==0 || app.p.v.uploaded==0 ||
        !app.m.config.offline || !advance_test(mut app,90) || !test_key(mut app,h,32) ||
        !app.p.t.paused || app.p.t.ended {return false}
     let position=app.p.t.media

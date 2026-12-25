@@ -363,7 +363,7 @@ priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         materialize_view(mut app.m.lib)
     }
     update_visible(mut app.images,visible_ids(app.m.lib,f.library.w>0.0),app.m.config.offline || app.m.demo || app.m.pending_demo)
-    if ready && !app.g.shared && (app.g.picture==0 || app.last_picture!=app.p.v.uploaded) {
+    if ready && !(app.g.surface.bitmap is .Shared(_)) && (app.g.surface.bitmap is .Empty || app.last_picture!=app.p.v.uploaded) {
         if !standalone_bitmap(mut app.g,app.p.v.cpu.bgra) {return false}
     }
     app.last_picture=app.p.v.uploaded
@@ -373,7 +373,7 @@ priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     hit(mut app.s,VIDEO_FACE,f.viewport,"",false)
     if ready {
         let area=fit_video(f.viewport,app.p.v.view)
-        image(app.s.paint,app.g.picture,area)
+        image(app.s.paint,picture_handle(app.g),area)
         let plane=comment_window(f,area)
         paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,area.h,app.p.t.media,
             app.p.t.paused || app.p.t.ended || app.p.dirty,std.perf.now_ns(),app.s.scale)

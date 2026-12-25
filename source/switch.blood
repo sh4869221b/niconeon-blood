@@ -113,15 +113,7 @@ priv fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
     p=Playback {}
     p.stats.trace=env("BLOOD_TRACE")=="1"
 }
-priv fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
-    release_processor(mut g)
-    release(g.picture)
-    release(g.video)
-    g.picture=0
-    g.video=0
-    g.raster=Raster {}
-    g.shared=false
-}
+
 priv fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,method:DecodePath) -> bool needs { Win,Com,std.Unsafe } {
     dest.dev=src.dev
     dest.ctx=src.ctx
@@ -130,21 +122,9 @@ priv fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,meth
     dest.vd=src.vd
     v.path = method
     if !format_video(mut v,mut dest) {return false}
-    if method is .Hardware { return dest.shared && upload(dest,sample) }
+    if method is .Hardware { return dest.surface.bitmap is .Shared(_) && upload(dest, sample) }
     if !software_frame(mut v.cpu,dest,sample) {return false}
-    dest.shared || standalone_bitmap(mut dest,v.cpu.bgra)
-}
-priv fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe } {
-    release_picture(mut dest)
-    dest.video=src.video
-    dest.raster=src.raster
-    dest.shared=src.shared
-    dest.picture=src.picture
-    dest.output=src.output
-    dest.processor=src.processor
-    dest.enumerator=src.enumerator
-    dest.width=src.width
-    dest.height=src.height
+    dest.surface.bitmap is .Shared(_) || standalone_bitmap(mut dest,v.cpu.bgra)
 }
 
 @derive(Copy)
@@ -166,10 +146,10 @@ priv fn stage_session(mut app: App, move candidate: OpenCandidate, method: Decod
     next.v.fallback_color = data.fallback_color
     next.a.reader = data.audio
     let temporary = Graphics {}
-    errdefer {
-        release_session(mut next)
-        release_picture(mut temporary)
-    }
+    // temporary borrows the device. It owns only the staged surface.
+    // After publication it owns the previous one instead.
+    defer { release_picture(mut temporary) }
+    errdefer { release_session(mut next) }
     let .Some(speed) = SpeedPercent.check(app.m.config.speed) else { fail .Speed }
     if !stage_picture(app.g, mut temporary, mut next.v, data.first, method) { fail .Picture }
     next.t.length = data.length
@@ -187,11 +167,11 @@ priv fn stage_session(mut app: App, move candidate: OpenCandidate, method: Decod
     } else { close_audio(mut next.a) }
     if Win.user_get(app.s.hwnd, -21) != 0 { fail .Superseded }
     release_session(mut app.p)
-    publish_picture(mut app.g, temporary)
+    std.mem.swap(mut app.g.surface, mut temporary.surface)
     app.p = move next
     app.m.active_id = data.id
     log(match method { .Hardware => "video=GPU", .Software => "video=CPU" })
-    log("picture=staged width=${app.g.raster.w} height=${app.g.raster.h} matrix=${app.p.v.color.matrix} range=${app.p.v.color.range}")
+    log("picture=staged width=${app.g.surface.raster.w} height=${app.g.surface.raster.h} matrix=${app.p.v.color.matrix} range=${app.p.v.color.range}")
 }
 
 priv fn cancel_open(mut app:App) needs { Win } {

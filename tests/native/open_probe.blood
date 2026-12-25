@@ -29,10 +29,10 @@ priv fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool nee
         advance_test(mut app,0) && app.retiring.task.thread==hold && Win.wait(stop,0)==0 &&
         app.opening.task.thread!=0 && app.m.pending==second && settled_with_retiring(mut app,false) &&
         app.m.media==second && app.retiring.task.thread==hold
-    let frame=app.g.picture
+    let frame=picture_handle(app.g)
     let _=Win.signal(hold)
     service_open(mut app)
-    if !ok || app.retiring.task.thread!=0 || app.m.media!=second || app.g.picture!=frame {return false}
+    if !ok || app.retiring.task.thread!=0 || app.m.media!=second || picture_handle(app.g)!=frame {return false}
     log("probe=late-first-frame-discarded")
     true
 }
@@ -43,7 +43,7 @@ priv fn probe_superseded_open(mut app: App, replacement: str, broken: str) -> bo
     needs { Win, Callbacks, Com, std.Unsafe }
 {
     let original = app.m.media.clone()
-    let picture = app.g.picture
+    let picture = picture_handle(app.g)
     let pos = app.p.t.media
     let pin = app.p.pin
     let reader = app.p.v.reader
@@ -64,7 +64,7 @@ priv fn probe_superseded_open(mut app: App, replacement: str, broken: str) -> bo
     if !(staged is .Err(.Superseded)) { return false }
     drop_media(mut app)
     if app.m.pending != broken || !settled(mut app) || !app.m.problem { return false }
-    if app.m.media != original || app.p.pin != pin || app.g.picture != picture ||
+    if app.m.media != original || app.p.pin != pin || picture_handle(app.g) != picture ||
        app.p.v.reader != reader || app.p.a.voice != voice || !app.p.t.paused ||
        app.p.t.media != pos || app.m.rows.len() != 2 { return false }
     log("probe=staged-rollback-preserved-session")

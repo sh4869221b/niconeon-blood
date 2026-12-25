@@ -7,16 +7,31 @@ priv fn failed(code: i32, step: str) -> bool needs { Win } {
     false
 }
 
+// A Direct2D bitmap is either a view of the video texture or an
+// independent CPU upload. Device resources outlive this entire group.
+priv enum VideoBitmap { Empty, Shared(u64), Standalone(u64) }
+
+priv struct VideoSurface {
+    texture: u64 = 0
+    raster: Raster = Raster {}
+    bitmap: VideoBitmap = .Empty
+    enumerator: u64 = 0
+    processor: u64 = 0
+    output: u64 = 0
+    width: u32 = 0
+    height: u32 = 0
+}
+
+@derive(Copy)
+priv enum DrawTarget { SwapChain, Dialog, Readback }
+
 priv struct Graphics {
     dev: u64 = 0
     ctx: u64 = 0
     swap: u64 = 0
     back: u64 = 0
-    video: u64 = 0
-    raster: Raster = Raster {}
-    picture: u64 = 0
-    shared: bool = false
-    auxiliary: bool = false
+    surface: VideoSurface = VideoSurface {}
+    target: DrawTarget = .SwapChain
     px: u32 = 1280
     py: u32 = 720
     d2d: u64 = 0
@@ -28,20 +43,29 @@ priv struct Graphics {
     manager: u64 = 0
     vd: u64 = 0
     vc: u64 = 0
-    enumerator: u64 = 0
-    processor: u64 = 0
-    output: u64 = 0
-    width: u32 = 0
-    height: u32 = 0
+}
+
+priv fn picture_handle(g: Graphics) -> u64 {
+    match g.surface.bitmap {
+        .Empty => 0,
+        .Shared(p) | .Standalone(p) => p
+    }
+}
+
+priv fn release_picture(mut g: Graphics) needs { Com, std.Unsafe } {
+    release_processor(mut g)
+    release(picture_handle(g))
+    release(g.surface.texture)
+    g.surface = VideoSurface {}
 }
 
 priv fn release_processor(mut g: Graphics) needs { Com, std.Unsafe } {
-    release(g.output)
-    release(g.processor)
-    release(g.enumerator)
-    g.output = 0
-    g.processor = 0
-    g.enumerator = 0
+    release(g.surface.output)
+    release(g.surface.processor)
+    release(g.surface.enumerator)
+    g.surface.output = 0
+    g.surface.processor = 0
+    g.surface.enumerator = 0
 }
 priv fn release_graphics(mut g: Graphics) needs { Com, std.Unsafe } {
     release_processor(mut g)
@@ -52,10 +76,10 @@ priv fn release_graphics(mut g: Graphics) needs { Com, std.Unsafe } {
     release(g.dw)
     release(g.shadow)
     release(g.ink)
-    release(g.picture)
+    release(picture_handle(g))
     release(g.rt)
     release(g.d2d)
-    release(g.video)
+    release(g.surface.texture)
     release(g.back)
     release(g.swap)
     release(g.ctx)
@@ -108,13 +132,13 @@ priv fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsaf
 
 priv fn allocate_picture(mut g:Graphics,size:Raster) -> bool needs {Win,Com,std.Unsafe} {
     if size.w==0 || size.h==0 {return false}
-    if g.video!=0 && g.raster.w==size.w && g.raster.h==size.h {return true}
+    if g.surface.texture!=0 && g.surface.raster.w==size.w && g.surface.raster.h==size.h {return true}
     let td:[u32;11]=[size.w,size.h,1,1,87,1,0,0,40,0,0]
     let ptr:[u64;1]=[0]
     if failed(Com.texture(slot(g.dev,5),g.dev,td,0,mut ptr),"texture") {return false}
     release_picture(mut g)
-    g.video=ptr[0]
-    g.raster=size
+    g.surface.texture=ptr[0]
+    g.surface.raster=size
     let _=share_picture(mut g)
     true
 }
@@ -122,26 +146,26 @@ priv fn allocate_picture(mut g:Graphics,size:Raster) -> bool needs {Win,Com,std.
 priv fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool needs { Win, Com, std.Unsafe } {
     if width == 0 || height == 0 { return false }
     let source:[u32;4]=[area.x,area.y,area.x+area.w,area.y+area.h]
-    if g.processor!=0 && g.width==width && g.height==height {
-        Com.stream_rect(slot(g.vc,30),g.vc,g.processor,0,1,source)
+    if g.surface.processor!=0 && g.surface.width==width && g.surface.height==height {
+        Com.stream_rect(slot(g.vc,30),g.vc,g.surface.processor,0,1,source)
         return true
     }
     release_processor(mut g)
-    let desc: [u32;10] = [0,60,1,width,height,60,1,g.raster.w,g.raster.h,0]
+    let desc: [u32;10] = [0,60,1,width,height,60,1,g.surface.raster.w,g.surface.raster.h,0]
     let p: [u64;1] = [0]
     if failed(Com.enum_video(slot(g.vd,10),g.vd,desc,mut p),"VP-enum") { return false }
-    g.enumerator = p[0]
-    if failed(Com.processor(slot(g.vd,4),g.vd,g.enumerator,0,mut p),"VP") { return false }
-    g.processor = p[0]
-    if failed(Com.view_tex(slot(g.vd,9),g.vd,g.video,g.enumerator,[1,0,0,0],mut p),"output-view") { return false }
-    g.output = p[0]
+    g.surface.enumerator = p[0]
+    if failed(Com.processor(slot(g.vd,4),g.vd,g.surface.enumerator,0,mut p),"VP") { return false }
+    g.surface.processor = p[0]
+    if failed(Com.view_tex(slot(g.vd,9),g.vd,g.surface.texture,g.surface.enumerator,[1,0,0,0],mut p),"output-view") { return false }
+    g.surface.output = p[0]
     let v = g.vc
-    Com.stream_format(slot(v,27),v,g.processor,0,0)
-    Com.stream_rect(slot(v,30),v,g.processor,0,1,source)
-    Com.stream_rect(slot(v,31),v,g.processor,0,1,[0,0,g.raster.w,g.raster.h])
-    Com.target_rect(slot(v,13),v,g.processor,1,[0,0,g.raster.w,g.raster.h])
-    g.width = width
-    g.height = height
+    Com.stream_format(slot(v,27),v,g.surface.processor,0,0)
+    Com.stream_rect(slot(v,30),v,g.surface.processor,0,1,source)
+    Com.stream_rect(slot(v,31),v,g.surface.processor,0,1,[0,0,g.surface.raster.w,g.surface.raster.h])
+    Com.target_rect(slot(v,13),v,g.surface.processor,1,[0,0,g.surface.raster.w,g.surface.raster.h])
+    g.surface.width = width
+    g.surface.height = height
     true
 }
 
@@ -158,11 +182,11 @@ priv fn upload(g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } 
     defer { release(surface) }
     let sub: [u32;1] = [0]
     if Com.index(slot(dx,4),dx,mut sub) < 0 { return false }
-    if failed(Com.view_tex(slot(g.vd,8),g.vd,surface,g.enumerator,[0,1,0,sub[0]],mut p),"input-view") { return false }
+    if failed(Com.view_tex(slot(g.vd,8),g.vd,surface,g.surface.enumerator,[0,1,0,sub[0]],mut p),"input-view") { return false }
     let input = p[0]
     defer { release(input) }
     let stream: [u64;9] = [1,0,0,0,input,0,0,0,0]
-    !failed(Com.blit(slot(g.vc,53),g.vc,g.processor,g.output,0,1,stream),"NV12-blit")
+    !failed(Com.blit(slot(g.vc,53),g.vc,g.surface.processor,g.surface.output,0,1,stream),"NV12-blit")
 }
 
 priv fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
@@ -181,45 +205,49 @@ priv fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
 priv const BITMAP_PROPS: [u32;4] = [87,3,0x42c00000,0x42c00000]
 
 priv fn share_picture(mut g: Graphics) -> bool needs { Com,std.Unsafe } {
-    g.shared=false
-    let surface=query(g.video,IID_IDXGISurface)
+    if !(g.surface.bitmap is .Empty) { return false }
+    let surface=query(g.surface.texture,IID_IDXGISurface)
     if surface==0 { return false }
     defer { release(surface) }
     let p: [u64;1]=[0]
     if Com.shared_bitmap(slot(g.rt,6),g.rt,IID_IDXGISurface,surface,BITMAP_PROPS,mut p)<0 { return false }
-    g.picture=p[0]
-    g.shared=true
+    if p[0] == 0 { return false }
+    g.surface.bitmap = .Shared(p[0])
     true
 }
 
 priv fn standalone_bitmap(mut g: Graphics, bgra: [u32]) -> bool needs { Com,std.Unsafe } {
-    let size=g.raster
+    let size=g.surface.raster
     if size.w==0 || size.h==0 || bgra.len()!=size.w.to_u64()*size.h.to_u64() {return false}
-    if g.picture==0 {
-        let out: [u64;1]=[0]
-        if Com.image_data(slot(g.rt,4),g.rt,pair(size.w,size.h),bgra,size.w*4,BITMAP_PROPS,mut out)<0 { return false }
-        g.picture=out[0]
-        return true
+    match g.surface.bitmap {
+        .Shared(_) => false,
+        .Standalone(p) => Com.upload_data(slot(p,10), p, 0, bgra, size.w*4) >= 0,
+        .Empty => {
+            let out: [u64;1] = [0]
+            if Com.image_data(slot(g.rt,4), g.rt, pair(size.w,size.h), bgra, size.w*4, BITMAP_PROPS, mut out) < 0 ||
+                out[0] == 0 { return false }
+            g.surface.bitmap = .Standalone(out[0])
+            true
+        }
     }
-    Com.upload_data(slot(g.picture,10),g.picture,0,bgra,size.w*4)>=0
 }
 
 priv fn resize_graphics(mut g: Graphics, width: u32, height: u32) -> bool needs { Win,Com,std.Unsafe } {
     if width==0 || height==0 || (width==g.px && height==g.py) { return true }
     g.px=width
     g.py=height
-    if g.auxiliary {
+    if g.target is .Dialog {
         return !failed(Com.rt_resize(slot(g.rt,58),g.rt,[width,height]),"resize-dialog")
     }
     release(g.shadow)
     release(g.ink)
-    release(g.picture)
+    release(picture_handle(g))
     release(g.rt)
     release(g.back)
     g.shadow=0
     g.ink=0
     g.rt=0
-    g.picture=0
+    g.surface.bitmap = .Empty
     g.back=0
     if failed(Com.resized(slot(g.swap,13),g.swap,0,width,height,0,0),"ResizeBuffers") { return false }
     let p: [u64;1]=[0]
@@ -242,7 +270,7 @@ priv fn resize_graphics(mut g: Graphics, width: u32, height: u32) -> bool needs 
 /// Secondary windows own a simple D2D HWND target. They allocate no
 /// player, video decoder, swap chain or audio voice.
 priv fn dialog_graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win,Com,std.Unsafe } {
-    g.auxiliary=true
+    g.target = .Dialog
     let p: [u64;1]=[0]
     if Win.d2d(0,IID_ID2D1Factory,0,mut p)<0 { return false }
     g.d2d=p[0]

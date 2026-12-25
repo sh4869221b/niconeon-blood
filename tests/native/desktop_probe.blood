@@ -133,7 +133,7 @@ priv fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
 priv fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
     let reader=app.p.v.reader
     let next=app.p.v.pending
-    let picture=app.g.picture
+    let picture=picture_handle(app.g)
     let overlay=app.m.overlay_revision
     let media=app.p.t.media
     let paused=app.p.t.paused
@@ -145,7 +145,7 @@ priv fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
     app.p.v.reader=0
     user_seek(mut app,SECOND*8)
     app.p.v.reader=reader
-    if !app.m.problem || app.p.v.pending!=next || app.g.picture!=picture || app.m.overlay_revision!=overlay ||
+    if !app.m.problem || app.p.v.pending!=next || picture_handle(app.g)!=picture || app.m.overlay_revision!=overlay ||
        app.p.t.media!=media || app.p.t.paused!=paused || app.p.v.ready!=ready || app.p.v.eof!=eof {return false}
     app.m.problem=false
     app.m.notice=""
@@ -160,18 +160,18 @@ priv fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs
     if !test_click(mut app,START) || !test_click(mut app,FORWARD) || app.p.t.media!=5*SECOND {log("probe=seek");return false}
     if !test_click(mut app,BACK) || app.p.t.media!=0 || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
     if !probe_tiles(mut app) {log("probe=caption-images-failed");return false}
-    let frame=app.g.picture
+    let frame=picture_handle(app.g)
     let pos=app.p.t.media
     if !probe_drop(h,second,true) || !advance_test(mut app,100) || app.m.media!=first || app.m.pending!="" {return false}
     // The first service pass only starts the worker. Its result must not
     // displace the displayed frame or cues while the next open is pending.
     if !probe_drop(h,broken,false) || !advance_test(mut app,0) || app.m.pending!=broken ||
-       app.m.media!=first || app.g.picture!=frame || app.m.rows.len()!=2 || app.p.t.media!=pos {return false}
+       app.m.media!=first || picture_handle(app.g)!=frame || app.m.rows.len()!=2 || app.p.t.media!=pos {return false}
     log("probe=main-loading")
     let hold=std.text.parse_u64(env("PROBE_HOLD_MS")) ?? 0u64
     if hold>0 {Win.sleep(std.num.min(hold,1000u64).to_u32())}
     if !settled(mut app) || app.m.media!=first || !app.m.problem ||
-       app.g.picture!=frame || app.p.t.media!=pos || !app.p.t.paused || app.m.rows.len()!=2 {return false}
+       picture_handle(app.g)!=frame || app.p.t.media!=pos || !app.p.t.paused || app.m.rows.len()!=2 {return false}
     if !test_showpoint(mut app,"failed-replacement-kept-old") {return false}
     for n in 0..3u64 {
         if !probe_drop(h,second,false) || !advance_test(mut app,0) || !probe_drop(h,broken,false) || !settled(mut app) {return false}

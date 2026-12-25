@@ -18,11 +18,11 @@ priv fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u
     let g=Graphics {}
     defer {release_picture(mut g)}
     if !stage_picture(device,mut g,mut v,packet.first, .Software) || !(v.path is .Software) ||
-       g.raster.w!=w || g.raster.h!=h || v.view.w!=w || v.view.h!=h {
-        log("probe=stage-color-failed-$w-${g.raster.w}-${g.raster.h}")
+       g.surface.raster.w!=w || g.surface.raster.h!=h || v.view.w!=w || v.view.h!=h {
+        log("probe=stage-color-failed-$w-${g.surface.raster.w}-${g.surface.raster.h}")
         return false
     }
-    let pixels=read_frame(Graphics {dev:g.dev,ctx:g.ctx,px:w,py:h,back:g.video})
+    let pixels=read_frame(Graphics {dev:g.dev,ctx:g.ctx,px:w,py:h,back:g.surface.texture})
     let width=w.to_u64()
     let height=h.to_u64()
     if pixels.len()!=width*height*4 {return false}
