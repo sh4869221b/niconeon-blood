@@ -9,9 +9,6 @@ priv fn stopped(cancel: u64, start: u64) -> bool needs { Win } {
 
 /// Synchronous WinHTTP on one background thread. No redirects, cookies,
 /// automatic authentication, certificate overrides, or file/URL arguments.
-priv fn request(session:u64,host:str,path:str,body:str,cancel:u64,start:u64) -> Vec<u8> needs {Win} {
-    request_bytes(session,host,path,body,cancel,start,MAX_REPLY,true)
-}
 priv fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u64,limit:u64,utf8:bool) -> Vec<u8> needs {Win} {
     if stopped(cancel,start) { return [] }
     let conn = Win.connect(session,wide(host),443,0)
@@ -55,23 +52,54 @@ priv fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u6
     move result
 }
 
-priv fn guest_batch(id:str,cancel:u64) -> Batch needs { Win } {
-    let bad=Batch {error:"公開コメントを取得できませんでした"}
-    if id == "" || id != video_id(id) { return bad }
+/// Only these operations can contact a public comment server. The
+/// decoder and the request sequence need neither Win nor a raw handle.
+priv enum GuestFailure { Transport, InvalidWatch, InvalidThreads }
+
+priv service GuestApi {
+    fn watch(id: str) -> Vec<u8> fails { GuestFailure }
+    fn threads(host: ThreadHost, body: str) -> Vec<u8> fails { GuestFailure }
+}
+
+priv layer GuestApi.Windows(session: u64, cancel: u64, start: u64): GuestApi needs { Win } {
+    fn watch(id: str) -> Vec<u8> fails { GuestFailure } {
+        let wall: [u64;1] = [0]
+        Win.wall(mut wall)
+        let ms = wall[0] / 10000 - 11644473600000u64
+        let path = "/api/watch/v3_guest/$id?actionTrackId=AAAAAAAAAA_$ms"
+        let reply = request_bytes(session, "www.nicovideo.jp", path, "", cancel, start, MAX_REPLY, true)
+        if reply.len() == 0 { fail .Transport }
+        move reply
+    }
+
+    fn threads(host: ThreadHost, body: str) -> Vec<u8> fails { GuestFailure } {
+        let reply = request_bytes(session, host_name(host), "/v1/threads", body, cancel, start, MAX_REPLY, true)
+        if reply.len() == 0 { fail .Transport }
+        move reply
+    }
+}
+
+priv fn fetch_guest(id: str) -> Batch needs { GuestApi } fails { GuestFailure } {
+    if !valid_id(id) { fail .InvalidWatch }
+    let watch = GuestApi.watch(id)?
+    let .Some(plan) = (plan_for(watch, id) ?? .None) else { fail .InvalidWatch }
+    let reply = GuestApi.threads(plan.host, plan.body)?
+    response_batch(reply, id, mut plan.targets) ?? fail .InvalidThreads
+}
+
+priv fn guest_batch(id: str, cancel: u64) -> Batch needs { Win } {
+    let bad = Batch { error: "公開コメントを取得できませんでした" }
+    if !valid_id(id) { return bad }
     let start = Win.ticks()
-    let session = Win.open(wide("BloodNiconeon/local-player"),0,0,0,0)
+    let session = Win.open(wide("BloodNiconeon/local-player"), 0, 0, 0, 0)
     if session == 0 { return bad }
     defer { let _ = Win.close(session) }
-    if Win.timeouts(session,3000,4000,5000,6000) == 0 { return bad }
-    let wall: [u64;1] = [0]
-    Win.wall(mut wall)
-    let ms = wall[0]/10000 - 11644473600000u64
-    let path = "/api/watch/v3_guest/$id?actionTrackId=AAAAAAAAAA_$ms"
-    let watch = request(session,"www.nicovideo.jp",path,"",cancel,start)
-    if watch.len() == 0 { return bad }
-    let plan = plan_for(watch,id) ?? Plan {}
-    if plan.host == "" || stopped(cancel,start) { log("http=watch-invalid"); return bad }
-    let reply = request(session,plan.host,"/v1/threads",plan.body,cancel,start)
-    if reply.len() == 0 { return bad }
-    try { response_batch(reply,id,mut plan.targets)? } catch { std.json.Bad { .. } => { log("http=thread-json"); bad } }
+    if Win.timeouts(session, 3000, 4000, 5000, 6000) == 0 { return bad }
+    provide { GuestApi.Windows(session, cancel, start) } {
+        try { fetch_guest(id)? } catch {
+            GuestFailure.Transport => bad
+            GuestFailure.InvalidWatch => { log("http=watch-invalid"); bad }
+            GuestFailure.InvalidThreads => { log("http=thread-json"); bad }
+        }
+    }
 }

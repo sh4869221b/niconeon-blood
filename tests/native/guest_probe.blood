@@ -1,0 +1,64 @@
+namespace player
+
+priv const FIXTURE_WATCH: str = r#"{"meta":{"status":200},"data":{"video":{"id":"sm9"},"comment":{"nvComment":{"server":"https://public.nvcomment.nicovideo.jp/","threadKey":"fixture","params":{"language":"en-us","targets":[{"id":"1","fork":"main"}]}}}}}"#
+
+/// Exercise the same request sequence, allow-list, parser and limits as the
+/// worker. A rejected watch must never reach the second operation.
+priv layer GuestApi.Fixture(metadata: str, response: str): GuestApi {
+    fn watch(id: str) -> Vec<u8> fails { GuestFailure } {
+        if id != "sm9" { fail .Transport }
+        std.bytes.of_str(metadata)
+    }
+
+    fn threads(host: ThreadHost, body: str) -> Vec<u8> fails { GuestFailure } {
+        if !(host is .Public) || response == "" { fail .Transport }
+        let root = std.json.Cursor.new(body)
+        let params = root.field("params") ?? fail .Transport
+        let language = params.field("language") ?? fail .Transport
+        let key = root.field("threadKey") ?? fail .Transport
+        if (language.as_str() ?? "") != "ja-jp" || (key.as_str() ?? "") != "fixture" { fail .Transport }
+        std.bytes.of_str(response)
+    }
+}
+
+priv fn probe_guest_errors() -> bool {
+    let bad_video = FIXTURE_WATCH.replace("sm9", "sm10")
+    let bad_host = FIXTURE_WATCH.replace(".jp/", ".jp.invalid/")
+    let duplicate = FIXTURE_WATCH.replace(r#"{"id":"1","fork":"main"}"#, r#"{"id":"1","fork":"main"},{"id":"1","fork":"main"}"#)
+    for input in [bad_video, bad_host, duplicate, "{", "$FIXTURE_WATCH []"] {
+        provide { GuestApi.Fixture(input, "") } {
+            let .Err(.InvalidWatch) = try fetch_guest("sm9") else { return false }
+        }
+    }
+    provide { GuestApi.Fixture(FIXTURE_WATCH, "") } {
+        let .Err(.Transport) = try fetch_guest("sm9") else { return false }
+        let .Err(.InvalidWatch) = try fetch_guest("sm0") else { return false }
+    }
+    provide { GuestApi.Fixture(FIXTURE_WATCH, "{") } {
+        let .Err(.InvalidThreads) = try fetch_guest("sm9") else { return false }
+    }
+    true
+}
+
+priv fn probe_guest_responses() -> bool {
+    let response = r#"{"meta":{"status":200},"data":{"threads":[{"id":"1","fork":"main","comments":[{"vposMs":1000,"body":"日本語","commands":["ue","red"]},{"vposMs":0,"body":" 最初\nだ "},{"vposMs":1,"body":"ignored","commands":["invisible"]}]}]}}"#
+    provide { GuestApi.Fixture(FIXTURE_WATCH, response) } {
+        let batch = fetch_guest("sm9") ?? return false
+        if !batch.complete || batch.rows.len() != 3 { return false }
+        if !batch.rows[2].row.invisible { return false }
+        let rows = [item.row.clone() for item in batch.rows if !item.row.invisible]
+        sort_rows(mut rows)
+        if rows.len() != 2 { return false }
+        if rows[0].body != " 最初\nだ " { return false }
+        if rows[1].ms != 1000 || rows[1].mode != 1 || rows[1].rgb != 0xff0000 { return false }
+    }
+    let duplicate = r#"{"meta":{"status":200},"data":{"threads":[{"id":"1","fork":"main","comments":[]},{"id":"1","fork":"main","comments":[]}]}}"#
+    let wrong = r#"{"meta":{"status":200},"data":{"threads":[{"id":"2","fork":"main","comments":[]}]}}"#
+    for reply in [duplicate, wrong] {
+        provide { GuestApi.Fixture(FIXTURE_WATCH, reply) } {
+            let batch = fetch_guest("sm9") ?? return false
+            if batch.error != BAD_REMOTE { return false }
+        }
+    }
+    true
+}

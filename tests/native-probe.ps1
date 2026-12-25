@@ -55,6 +55,9 @@ try {
     if ($p.ExitCode -ne 0 -or $trace -notmatch 'probe=complete' -or $trace -notmatch 'probe=fullscreen-focus-ok') {
         throw "Native integration failed, exit code $($p.ExitCode)"
     }
+    if ($trace -notmatch 'probe=guest-layer-ok') {
+        throw 'The offline guest service checks did not complete.'
+    }
     if ($trace -notmatch 'probe=profile-hardlink-refused' -or [IO.File]::ReadAllText($shared) -cne 'synthetic') {
         throw 'A shared profile file was accepted or modified.'
     }

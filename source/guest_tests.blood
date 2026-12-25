@@ -1,0 +1,30 @@
+namespace player
+
+test "guest API forwards only a verified plan with one language and distinct targets" {
+    let watch = r#"{"meta":{"status":200},"data":{"video":{"id":"sm9"},"comment":{"nvComment":{"server":"https://nvcomment.nicovideo.jp/","threadKey":"sample","params":{"language":"en-us","targets":[{"id":"1","fork":"main"}]}}}}}"#
+    let plan = plan_for(watch, "sm9")?.get()?
+    assert plan.host is .Standard
+    let params = std.json.Cursor.new(plan.body).field("params")?
+    assert unique_fields(params)? && params.field("language")?.as_str()? == "ja-jp"
+    assert plan.targets.len() == 1 && plan.targets[0].fork == "main"
+    assert plan_for(watch, "sm10")? is .None
+    let target = r#"{"id":"1","fork":"main"}"#
+    let duplicate = watch.replace(target, "$target,$target")
+    assert plan_for(duplicate, "sm9")? is .None
+    assert plan_for("$watch []", "sm9")? is .None
+    assert (try plan_for("{", "so7")) is .Err(_)
+}
+
+test "guest API accepts only known HTTPS origins without paths or credentials" {
+    for host in [ThreadHost.Public, ThreadHost.Standard, ThreadHost.Hyphenated] {
+        let url = "https://${host_name(host)}"
+        assert public_server(url).get()? == host
+        assert public_server("$url/").get()? == host
+        for suffix in ["/v1", "?x", ":444", ".invalid/", "#id"] {
+            assert public_server("$url$suffix") is .None
+        }
+    }
+    for bad in ["https://user@nvcomment.nicovideo.jp", "http://nvcomment.nicovideo.jp"] {
+        assert public_server(bad) is .None
+    }
+}
