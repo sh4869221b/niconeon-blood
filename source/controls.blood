@@ -4,7 +4,7 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool) needs { Com,std.Unsafe 
     let p=s.paint
     let t=s.palette
     let r=f.header
-    shade(p,r,0.0,t.bar,if m.full {0.94f32} else {1.0f32})
+    shade(p,r,0.0,t.bar,if m.full && !t.opaque {0.94f32} else {1.0f32})
     let x=r.x+14.0
     if !m.full {
         icon_button(mut s,PANEL,rect(x,10.0,34.0,34.0),"ライブラリを切り替え   Ctrl+B",panel_open(m,s.width))
@@ -41,8 +41,9 @@ fn draw_clock(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     if !m.full { return }
     let x=s.width-if f.hidden {196.0f32} else {339.0f32}
     let r=rect(x,11.0,180.0,32.0)
-    shade(s.paint,r,7.0,0x060b10,0.92)
-    draw_text(mut s,r,m.date,14.0,0xf9fbfd,1,true)
+    let t=s.palette
+    shade(s.paint,r,7.0,if t.contrast {t.bg} else {0x060b10u32},if t.opaque {1.0f32} else {0.92f32})
+    draw_text(mut s,r,m.date,14.0,if t.contrast {t.text} else {0xf9fbfdu32},1,true)
 }
 fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
     let p=s.paint
@@ -88,7 +89,7 @@ fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:bool) 
             let x=track.x+i.to_f32()*col
             let height=2.0+16.0*h.counts[i].to_f32()/h.max.to_f32()
             let w=minf(col-1.0,right(track)-x)
-            shade(p,rect(x,y-height-5.0,w,height),0.8,theme.accent,if x<pos {0.78f32} else {0.45f32})
+            shade(p,rect(x,y-height-5.0,w,height),0.8,theme.accent,if theme.opaque {1.0f32} else if x<pos {0.78f32} else {0.45f32})
         }
     }
     pill(p,rect(track.x,y-2.0,track.w,4.0),2.0,theme.line)
@@ -103,6 +104,7 @@ fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:bool) 
         let w=minf(track.w,text_glyph(mut s,text,13.0,false).w+24.0)
         let b=rect(boundf(s.x-w*0.5,track.x,right(track)-w),track.y-33.0,w,30.0)
         pill(p,b,5.0,theme.raised)
+        outline(p,b,5.0,1.0,theme.line)
         draw_text(mut s,b,text,13.0,theme.text,1,false)
     }
 }
@@ -112,7 +114,7 @@ fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playback) ne
     let t=s.palette
     let r=f.footer
     let ready=m.media!=""
-    shade(p,r,0.0,t.bar,if m.full {0.95f32} else {1.0f32})
+    shade(p,r,0.0,t.bar,if m.full && !t.opaque {0.95f32} else {1.0f32})
     seek_bar(mut s,m,flow,r,playback.t,ready)
     let x=r.x+14.0
     let y=r.y+44.0
@@ -160,14 +162,17 @@ fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playback) ne
 }
 fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     let t=s.palette
+    // The preview occupies the status strip, including in the compact layout.
+    if s.hot==SEEK || m.dragging==SEEK {return}
     let text=if m.pending!="" {"準備中   ${basename(m.pending)}"} else if m.notice!="" {m.notice.clone()} else {m.status.clone()}
     if text=="" { return }
     let v=f.viewport
     let w=minf(v.w-24.0,text_glyph(mut s,text,12.0,false).w+32.0)
     let r=rect(v.x+12.0,f.footer.y-39.0,w,28.0)
-    shade(s.paint,r,6.0,0x0c131f,0.94)
+    shade(s.paint,r,6.0,if t.contrast {t.bg} else {0x0c131fu32},if t.opaque {1.0f32} else {0.94f32})
+    if t.contrast {outline(s.paint,r,6.0,1.0,t.text)}
     let danger=m.problem && m.notice!=""
-    circle(s.paint,r.x+11.0,cy(r),3.0,if danger {0xff9393u32} else {0x59e3c0u32})
-    fit_label(mut s,rect(r.x+21.0,r.y,w-29.0,28.0),text,12.0,if danger {0xffb7b7u32} else {0xe6f3ffu32},false)
+    circle(s.paint,r.x+11.0,cy(r),3.0,if t.contrast {t.text} else if danger {0xff9393u32} else {0x59e3c0u32})
+    fit_label(mut s,rect(r.x+21.0,r.y,w-29.0,28.0),text,12.0,if t.contrast {t.text} else if danger {0xffb7b7u32} else {0xe6f3ffu32},false)
     hit(mut s,901,r,text,false)
 }

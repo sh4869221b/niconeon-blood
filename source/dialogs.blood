@@ -167,9 +167,10 @@ fn destroy_dialog(mut d:Dialog) needs {Win,Com,std.Unsafe} {
     release_graphics(mut d.g)
     end_screen(mut d.s)
 }
-fn update_palettes(mut app:App) needs {Win} {
+fn update_palettes(mut app:App) needs {Win,Com,std.Unsafe} {
     let theme=current_theme(app.m.config.theme)
     apply_theme(mut app.s,theme)
+    let _=web_theme(app.web,app.m.config.theme,theme.contrast)
     for d in mut app.windows {if d.s.hwnd!=0 {apply_theme(mut d.s,theme)}}
 }
 fn refresh_dialogs(mut app:App) {

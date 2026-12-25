@@ -224,7 +224,7 @@ fn primary(mut s:Screen,id:u64,r:Rect,text:str) needs { Com,std.Unsafe } {
     hit(mut s,id,r,text,true)
     let t=s.palette
     pill(s.paint,r,8.0,t.accent)
-    if s.hot==id { shade(s.paint,r,8.0,0xffffff,0.12) }
+    if s.hot==id && !t.opaque { shade(s.paint,r,8.0,0xffffff,0.12) }
     draw_text(mut s,r,text,14.0,t.on_accent,1,true)
     focus_ring(s,id,r)
 }

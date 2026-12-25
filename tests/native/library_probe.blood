@@ -105,7 +105,17 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
     if !advance_test(mut app,120) || app.m.lib.visible.len()!=2 || !test_key(mut app,app.s.edit,13) ||
        app.s.focus!=LIBRARY || app.m.lib.count!=1 {log("probe=japanese-search");return false}
     if !test_click(mut app,CLEAR_SEARCH) || app.m.lib.visible.len()!=46 {return false}
-    if !test_click(mut app,ROW_ID+pos) || !drag_to(mut app,SCROLL,0.0,25.0) || app.m.lib.top<5 {return false}
+    if !test_click(mut app,ROW_ID+pos) {return false}
+    let old_palette=app.s.palette
+    app.s.palette=contrast_theme(0,0xffffff,0x00ffff,0)
+    app.s.dirty=true
+    let bar=area_for(app.s,SEEK)
+    if Win.post(h,0x200,0,local_point(app.s,bar.x+bar.w*0.28,cy(bar)))==0 || !advance_test(mut app,100) ||
+        app.s.hot!=SEEK || area_for(app.s,901).w!=0.0 || !app.s.palette.contrast || !test_controls(app.s) ||
+        !test_showpoint(mut app,"main-contrast") {return false}
+    app.s.palette=old_palette
+    app.s.dirty=true
+    if !drag_to(mut app,SCROLL,0.0,25.0) || app.m.lib.top<5 {return false}
     app.m.config.resume=true
     let first=at(app.m.lib,app.m.lib.top).name.clone()
     save_state(mut app)

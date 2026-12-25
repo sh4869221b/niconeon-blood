@@ -48,6 +48,10 @@ fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callb
         log("probe=webview2-clear-data-ok")
         return true
     }
+    if !web_theme(web,2,false) || !web_theme(web,1,false) || !web_theme(web,2,true) || !web_theme(web,0,false) {
+        log("probe=webview2-scheme-failed");return false
+    }
+    log("probe=webview2-scheme-ok")
     // No account page is opened, no remote URL is supplied and the
     // account navigation allowlist is not relaxed in this executable.
     let script=web_handler(WEB_EXECUTE)

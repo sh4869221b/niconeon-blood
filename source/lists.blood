@@ -32,11 +32,12 @@ fn list_item(mut d:Dialog,r:Rect,j:u64) -> Rect needs {Com,std.Unsafe} {
     hit(mut d.s,LIST_ID+j,b,"",false)
     if j==d.selected {pill(d.s.paint,b,5.0,if d.s.active {t.select} else {t.inactive})}
     else if d.s.hot==LIST_ID+j {pill(d.s.paint,b,5.0,t.hover)}
+    if j==d.selected && t.contrast && !d.s.active {outline(d.s.paint,b,5.0,1.4,t.text)}
     b
 }
 fn list_ink(d:Dialog,j:u64) -> u32 {
     let t=d.s.palette
-    if (j==d.selected && (d.s.active || t.contrast)) || (t.contrast && d.s.hot==LIST_ID+j) {t.on_select} else {t.text}
+    row_ink(t,j==d.selected,d.s.active,d.s.hot==LIST_ID+j)
 }
 fn nearby(rows:[Comment],ms:u64) -> u64 {
     let lo=0u64

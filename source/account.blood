@@ -152,6 +152,7 @@ fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         } else if app.web.phase==WEB_MAKE_VIEW {
             app.web.controller=obj
             if !configure_web(mut app.web) {close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true);return}
+            if !logout {let _=web_theme(app.web,app.m.config.theme,app.s.palette.contrast)}
             if !logout && !navigate_official(mut app.web,app.web.mode==LOGIN) {close_account(mut app,WEB_OPEN_ERROR,true)}
             refresh_dialogs(mut app)
         } else {
