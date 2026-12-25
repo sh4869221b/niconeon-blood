@@ -120,9 +120,11 @@ fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !advance_test(mut app,80) || !child_shortcut(mut app,76,COMMENT_LIST) || h!=child_hwnd(app,COMMENT_LIST) || app.windows.len()!=2 {return false}
     if !test_showpoint(mut app,"comment-list") {return false}
     if app.windows[i].count!=1 || !child_click(mut app,COMMENT_LIST,LIST_ACTION) {return false}
-    if app.m.rows.len()!=0 || app.rules.entries.len()!=1 || app.m.heat.max!=0 || app.p.overlay.active.len()!=0 {log("probe=ng-hide");return false}
+    if app.m.rows.len()!=0 || app.rules.entries.len()!=1 || !app.m.hidden_counts.contains("NG非表示 1 件") ||
+        app.m.heat.max!=0 || app.p.overlay.active.len()!=0 {log("probe=ng-hide");return false}
     if !child_click(mut app,COMMENT_LIST,TAB_ID+1) || app.windows[i].count!=1 || !child_click(mut app,COMMENT_LIST,LIST_ACTION) {return false}
-    if app.m.rows.len()!=1 || app.rules.entries.len()!=0 || app.m.heat.max!=1 || app.p.overlay.active.len()!=1 {log("probe=ng-restore");return false}
+    if app.m.rows.len()!=1 || app.rules.entries.len()!=0 || app.m.hidden_counts!="" ||
+        app.m.heat.max!=1 || app.p.overlay.active.len()!=1 {log("probe=ng-restore");return false}
     if !child_click(mut app,COMMENT_LIST,TAB_ID) || !test_key(mut app,h,40) || !test_key(mut app,h,13) || app.p.t.media!=49000000 {log("probe=list-jump");return false}
     if !close_child(mut app,COMMENT_LIST) || !close_child(mut app,SETTINGS) {return false}
     focus_player(mut app,0)
@@ -130,7 +132,8 @@ fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
        !test_key(mut app,app.s.hwnd,39) || app.p.t.media!=5*SECOND {return false}
     log("probe=comment-list-ng-and-seek-ok")
     if !click_option(mut app,MENU,FILTERS) || !child_type(mut app,FILTERS,"[",true) || app.rules.patterns.len()!=0 {return false}
-    if !child_type(mut app,FILTERS,"^同期",true) || app.rules.patterns.len()!=1 || app.m.rows.len()!=0 || app.m.heat.max!=0 {return false}
+    if !child_type(mut app,FILTERS,"^同期",true) || app.rules.patterns.len()!=1 || app.m.rows.len()!=0 ||
+        !app.m.hidden_counts.contains("本文で非表示 1 件") || app.m.heat.max!=0 {return false}
     if !test_showpoint(mut app,"comment-filter") {return false}
     if !child_click(mut app,FILTERS,RULE_EDIT_ID) || !child_type(mut app,FILTERS,"テスト",true) || app.m.rows.len()!=1 {return false}
     if !child_click(mut app,FILTERS,RULE_DEL_ID) || app.rules.patterns.len()!=0 || !close_child(mut app,FILTERS) {return false}
@@ -155,4 +158,20 @@ fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !close_child(mut app,ABOUT) || !test_key(mut app,app.s.hwnd,112) || !close_child(mut app,SHORTCUTS) {return false}
     log("probe=diagnostics-and-licenses-ok")
     app.windows.len()==0 && app.m.config.offline && app.p.t.paused && app.p.t.media==5*SECOND
+}
+
+fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let time=app.p.t.media
+    if !app.m.config.offline || !app.p.t.paused || app.web.phase!=0 {return false}
+    if !size_player(mut app,1280,790) || !in_window(app.s,LOGIN_PREFS) || !in_window(app.s,COMMENT_LIST) ||
+        right(area_for(app.s,COMMENT_LIST))>area_for(app.s,LOGIN_PREFS).x || !test_click(mut app,LOGIN_PREFS) {return false}
+    let index=child_index(app,SETTINGS)
+    if index>=app.windows.len() || app.windows[index].tab!=3 || app.web.phase!=0 ||
+        in_window(app.windows[index].s,LOGIN) || !close_child(mut app,SETTINGS) {return false}
+    if !click_option(mut app,MENU,RATE_EDIT) {return false}
+    let rates=child_index(app,SETTINGS)
+    if rates>=app.windows.len() || app.windows[rates].tab!=1 || app.windows[rates].s.focus!=EDIT_FIELD ||
+        !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase!=0 {return false}
+    log("probe=identity-and-settings-links-ok")
+    true
 }

@@ -274,6 +274,7 @@ fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     app.m.all.clear()
     app.m.heat=Heatmap {}
     app.m.status=""
+    app.m.hidden_counts=""
     app.m.notice=""
     app.m.demo=false
     let _=Win.title(app.s.hwnd,wide(IDLE))
@@ -377,7 +378,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     } else { draw_empty(mut app.s,app.m,f.viewport) }
     if !f.hidden {
         let warning=app.flow.warning!="" || app.rules.invalid_posters || app.rules.invalid_rules
-        draw_header(mut app.s,app.m,f,ready,warning,app.flow.source)
+        draw_header(mut app.s,app.m,f,ready,warning,app.flow.source,app.web)
         transport(mut app.s,app.m,app.flow,f,app.p)
         status_bar(mut app.s,app.m,f)
     }

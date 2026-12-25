@@ -46,7 +46,13 @@ fn source_link(mut s:Screen,r:Rect,text:str,full_text:str,warning:bool) needs {C
     fit_label(mut s,rect(r.x+14.0,r.y,r.w-31.0,r.h),text,11.5,color,false)
     chevron(s.paint,right(r)-8.0,cy(r),3.0,0.0,color)
 }
-fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64) needs { Com,std.Unsafe } {
+fn identity_link(mut s:Screen,r:Rect,text:str) needs {Com,std.Unsafe} {
+    let hint="$text   ·   過去・ログイン設定を開く"
+    let fg=control(mut s,LOGIN_PREFS,r,hint,false)
+    let ink=if s.palette.contrast || s.hot==LOGIN_PREFS || s.down==LOGIN_PREFS {fg} else {s.palette.muted}
+    draw_text(mut s,r,text,11.5,ink,1,false)
+}
+fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64,web:Browser) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let r=f.header
@@ -62,11 +68,22 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u
     } else {
         let name=basename(m.media)
         let text_area=header_title(r,x,m.full,m.dragging==NG_DROP)
-        let caption=source_caption(mut s,m.status,source_id,m.rows.len(),m.config.offline,!m.config.comments,warning,text_area.w)
-        let source=header_source(text_area,text_glyph(mut s,caption,11.5,false).w)
+        // Preserve the title width, source/count and priority of warnings.
+        // On narrow screens the full identity is in the link hint and list.
+        let account=playback_identity(m,web)
+        let need=if account=="" {0.0f32} else {text_glyph(mut s,account,11.5,false).w+18.0}
+        let available=text_area
+        let link=need>0.0 && text_area.w>=need+150.0 && !warning && m.dragging!=NG_DROP
+        if link {available.w-=need+8.0}
+        let basic=source_status(m,link)
+        let detailed="$basic${m.hidden_counts}"
+        let caption=source_caption(mut s,if warning {basic} else {detailed},source_id,m.rows.len(),m.config.offline && !link,!m.config.comments,warning,available.w)
+        let source=header_source(available,text_glyph(mut s,caption,11.5,false).w)
         if source.w>0.0 {
             text_area.h=24.0
-            source_link(mut s,source,caption,m.status,warning)
+            let full=if account=="" {detailed.clone()} else {"${source_status(m,true)}${m.hidden_counts}   ·   $account"}
+            source_link(mut s,source,caption,full,warning)
+            if link {identity_link(mut s,rect(right(source)+8.0,source.y,need,source.h),account)}
         }
         fit_label(mut s,text_area,name,14.0,t.text,true)
         hit(mut s,902,text_area,name,false)
@@ -215,7 +232,7 @@ fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     // The preview occupies the status strip, including in the compact layout.
     if s.hot==SEEK || m.dragging==SEEK {return}
     let text=if m.pending!="" {"準備中   ${basename(m.pending)}"} else if m.notice!="" {m.notice.clone()}
-        else if area_for(s,COMMENT_LIST).w==0.0 {m.status.clone()} else {""}
+        else if area_for(s,COMMENT_LIST).w==0.0 {source_status(m,false)} else {""}
     if text=="" { return }
     let v=f.viewport
     let w=minf(v.w-24.0,text_glyph(mut s,text,12.0,false).w+32.0)

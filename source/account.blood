@@ -1,6 +1,29 @@
 namespace player
 
+// Never infer authentication from a saved preference. An active session
+// requires a successful response from the official page in this process.
+fn login_label(c:Settings,web:Browser,unknown:bool) -> str {
+    if clearing_account(web) {return "ログアウト中"}
+    if c.clear_login {return "ログアウト未完了"}
+    if c.offline {return "オフライン"}
+    if web.phase==WEB_ACTIVE || web.phase==WEB_HISTORY {return "ログイン済み"}
+    if web.phase!=0 {
+        if web.mode==LOGIN && web.phase!=WEB_TESTING {return "ログイン操作中"}
+        return "ログイン確認中"
+    }
+    if unknown {return "ログイン状態不明"}
+    if c.restore_login {return "ログイン未確認"}
+    "未ログイン"
+}
+fn playback_identity(m:Model,web:Browser) -> str {
+    if m.demo {return ""}
+    let id=if valid_id(m.video_id) {m.video_id.clone()} else {""}
+    let state=login_label(m.config,web,m.login_unknown)
+    if id=="" {return state}
+    "$id   ·   $state"
+}
 fn account_status(mut app:App,text:str,problem:bool) {
+    app.m.login_unknown=problem && text!=WEB_NEED_LOGIN && text!=PAST_LOGIN
     app.m.login_status=text.clone()
     app.s.dirty=true
     if problem {tell(mut app.m,text,true)}
@@ -235,4 +258,31 @@ test "restart requires explicit past goal, a saved session and an online clean p
     c.goal=1
     c.clear_login=true
     assert !can_restore(c)
+}
+
+test "playback identity reflects verification, expiry, offline and pending logout" {
+    let m=Model {video_id:"sm9"}
+    let web=Browser {}
+    assert playback_identity(m,web)=="sm9   ·   未ログイン"
+    m.config.restore_login=true
+    assert login_label(m.config,web,false)=="ログイン未確認"
+    assert login_label(m.config,web,true)=="ログイン状態不明"
+    web.phase=WEB_LOADING
+    web.mode=LOGIN
+    assert login_label(m.config,web,false)=="ログイン操作中"
+    web.phase=WEB_TESTING
+    assert login_label(m.config,web,false)=="ログイン確認中"
+    for phase in [WEB_ACTIVE,WEB_HISTORY] {
+        web.phase=phase
+        assert playback_identity(m,web)=="sm9   ·   ログイン済み"
+    }
+    m.config.offline=true
+    assert playback_identity(m,web)=="sm9   ·   オフライン"
+    m.demo=true
+    assert playback_identity(m,web)==""
+    m.config.clear_login=true
+    assert login_label(m.config,web,false)=="ログアウト未完了"
+    web.phase=WEB_CLEARING
+    web.mode=LOGOUT_YES
+    assert login_label(m.config,web,false)=="ログアウト中"
 }

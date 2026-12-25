@@ -71,9 +71,13 @@ fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
         option_hint(mut d.s,b.y+36.0,if app.rules.invalid_posters {BAD_POSTERS} else {"このプロファイルだけで使える記号です。解除すると該当する弾幕が戻ります"})
         return
     }
-    let hidden="本文で非表示  ${app.rules.hidden_text} 件     NG非表示  ${app.rules.hidden_posters} 件"
+    let hidden=if app.m.all.len()==0 {""} else {"本文で非表示  ${app.rules.hidden_text} 件     NG非表示  ${app.rules.hidden_posters} 件"}
     let limit=if d.detail!="" {"    ${d.detail}"} else {""}
-    option_hint(mut d.s,b.y+35.0,if app.m.media=="" {"動画の再生後にここでコメントを確認できます"} else {app.m.status.clone()})
+    let identity=playback_identity(app.m,app.web)
+    let status=source_status(app.m,identity!="")
+    let source=if app.m.media=="" {"動画の再生後にここでコメントを確認できます"}
+        else if identity=="" {status.clone()} else {"$identity   ·   $status"}
+    option_hint(mut d.s,b.y+35.0,source)
     option_hint(mut d.s,b.y+57.0,"取得  ${app.m.all.len()} 件     $hidden$limit")
     if app.flow.past.phase!=0 || app.flow.past_summary!="" {
         let r=rect(22.0,b.y+81.0,b.w-44.0,24.0)

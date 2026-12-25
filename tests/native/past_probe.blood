@@ -54,9 +54,11 @@ fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,std.Uns
     let guard=std.mem.replace(mut app.past_guard,PastGuard {})
     let old=app.m.config.clone()
     let status=app.m.login_status.clone()
+    let unknown=app.m.login_unknown
     defer {
         app.m.config=move old
         app.m.login_status=status
+        app.m.login_unknown=unknown
         app.past_guard=move guard
         app.m.notice=""
         app.m.problem=false

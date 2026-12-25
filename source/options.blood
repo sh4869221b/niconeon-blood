@@ -6,7 +6,7 @@ fn option_title(mut s:Screen,y:f32,title:str) needs {Com,std.Unsafe} {
 fn option_hint(mut s:Screen,y:f32,text:str) needs {Com,std.Unsafe} {
     let area=rect(22.0,y,s.width-44.0,23.0)
     fit_label(mut s,area,text,12.0,s.palette.muted,false)
-    hit(mut s,999,area,text,false)
+    hit(mut s,HINT_ID+s.hits.len(),area,text,false)
 }
 fn choice_bar(mut s:Screen,y:f32,choices:[str],base:u64,chosen:u64) needs {Com,std.Unsafe} {
     let step=(s.width-40.0)/choices.len().to_f32()

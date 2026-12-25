@@ -1,5 +1,6 @@
 namespace player
 
+const HINT_ID:u64=51000
 const TAB_ID:u64=1000
 const THEME_ID:u64=1010
 const FPS_ID:u64=1020
@@ -109,7 +110,7 @@ fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
 }
 fn dialog_request(id:u64) -> bool {
     id==SETTINGS || id==SHORTCUTS || id==ABOUT || id==FILTERS || id==CHANGE_ID ||
-        id==COMMENT_LIST || id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_VIEW
+        id==COMMENT_LIST || id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_PREFS || id==LOGIN_VIEW
 }
 /// Keep the player unobscured when there is room on either side. If
 /// maximized, share the left edge with the library instead of covering
@@ -130,14 +131,17 @@ fn list_bounds(work:Rect,owner:Rect,library:f32,scale:f32,desired:Rect) -> Rect 
     rect(boundf(x,work.x,right(work)-width),y,width,desired.h)
 }
 fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
-    let kind=if id==FONT_EDIT || id==RATE_EDIT {SETTINGS} else {id}
-    let page=if id==FONT_EDIT {2u64} else if id==RATE_EDIT {1u64} else {0u64}
+    let kind=if id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_PREFS {SETTINGS} else {id}
+    let page=if id==FONT_EDIT {2u64} else if id==RATE_EDIT {1u64} else if id==LOGIN_PREFS {3u64} else {0u64}
     if kind==CHANGE_ID && (app.m.media=="" || app.m.demo) {return}
     for d in mut app.windows {
         if d.kind!=kind {continue}
         let _=Win.show(d.s.hwnd,if Win.minimized(d.s.hwnd)!=0 {9u32} else {5u32})
         let _=Win.raise_window(d.s.hwnd)
-        if id!=kind {change_tab(mut d,page,app.m);d.s.focus=EDIT_FIELD}
+        if id!=kind {
+            if d.tab!=page {change_tab(mut d,page,app.m)}
+            if id==FONT_EDIT || id==RATE_EDIT {d.s.focus=EDIT_FIELD}
+        }
         d.restore=d.restore || restore
         d.s.dirty=true
         return

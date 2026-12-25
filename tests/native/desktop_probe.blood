@@ -216,6 +216,7 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe}
     if !test_switches(mut app,first,second,broken) {log("probe=player-switches");return false}
     if !probe_frames(mut app) {log("probe=backbuffer-failed");return false}
     if !probe_text_scale(mut app) {log("probe=text-scale-failed");return false}
+    if !probe_identity_link(mut app) {log("probe=login-shortcuts-failed");return false}
     if !probe_colors(app.g,parent_dir(absolute(q.media))) {log("probe=color-test-failed");return false}
     if !probe_pickers(mut app,first) {log("probe=shell-failed");return false}
     if !test_small(mut app) {log("probe=player-controls");return false}

@@ -43,6 +43,7 @@ fn clear_rows(mut m:Model) {
     m.heat=Heatmap {}
     m.overlay_revision+=1
     m.source=""
+    m.hidden_counts=""
 }
 fn apply_filters(mut app:App) {
     app.m.rows.clear()
@@ -76,17 +77,25 @@ fn source_heading(source:str,flow:CommentFlow,audio:bool) -> str {
     let phase=if lookup_busy(flow) {"コメント"} else {"コメント未取得"}
     if audio {phase} else {"$phase · 音声なし"}
 }
+// If the adjacent account link already reports offline status, do not
+// repeat it in the source label. Keep errors and notice text intact.
+fn source_status(m:Model,identity:bool) -> str {
+    if m.config.offline && (!identity || m.config.clear_login) {return "${m.status}   ·   オフライン"}
+    m.status.clone()
+}
 fn refresh_badge(mut app:App) {
     let tag=source_heading(app.m.source,app.flow,app.p.audio_ok)
+    let counts=""
     if app.flow.source!=0 {
         let n=app.m.rows.len()
         let count=app.m.all.len()
         let amount=if n==count {"$n 件"} else {"$n / $count 件"}
         tag="$tag  $amount"
+        if app.rules.hidden_text!=0 {counts="$counts   ·   本文で非表示 ${app.rules.hidden_text} 件"}
+        if app.rules.hidden_posters!=0 {counts="$counts   ·   NG非表示 ${app.rules.hidden_posters} 件"}
     }
     if app.rules.invalid_rules {tag="$tag · フィルター読込失敗"}
     if app.rules.invalid_posters {tag="$tag · NG読込失敗"}
-    if app.m.config.offline {tag="$tag   ·   オフライン"}
     if !app.m.config.comments {tag="$tag   ·   弾幕オフ"}
     else if app.m.config.avoid_overlap {tag="$tag   ·   重なり軽減"}
     if awaiting_visibility(app.flow,app.m.config) {tag="$tag   ·   弾幕をオンにすると自動取得"}
@@ -94,6 +103,7 @@ fn refresh_badge(mut app:App) {
     if app.flow.warning!="" {tag="$tag   ·   ${app.flow.warning}"}
     if app.flow.saved!="" {tag="$tag   ·   ${app.flow.saved}"}
     app.m.status=tag
+    app.m.hidden_counts=counts
     // Changes to progress, cancellation or warnings do not necessarily
     // modify the rows. Redraw the header without polling a paused window.
     for d in mut app.windows {if d.kind==COMMENT_LIST {d.s.dirty=true}}

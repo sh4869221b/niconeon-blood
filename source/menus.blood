@@ -33,6 +33,7 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
         item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
         item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
+        item(mut menu,LOGIN_PREFS,"過去・ログイン設定","",false,true)
         item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline && !c.clear_login)
     } else if kind==COLUMNS {
         item(mut menu,VIDEOS_ONLY,"動画とフォルダーだけ表示","",m.lib.prefs.videos_only,true)
