@@ -197,6 +197,8 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn native_type(arg0: u64, arg1: u64, arg2: u32, arg3: u32, @ptr mut arg4: [u64]) -> i32
+    @indirect fn attr_blob(arg0: u64, arg1: u64, arg2: Guid, @ptr mut arg3: [u32], arg4: u32, @ptr mut arg5: [u32]) -> i32
     @indirect fn picker_types(arg0: u64, arg1: u64, arg2: u32, @ptr arg3: [u64]) -> i32
     @indirect fn bitmap_dpi(arg0: u64, arg1: u64, @ptr mut arg2: [f32], @ptr mut arg3: [f32])
     @indirect fn draw_part(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [f32], arg4: f32, arg5: u32, @ptr arg6: [f32])

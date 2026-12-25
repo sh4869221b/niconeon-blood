@@ -1,0 +1,105 @@
+namespace player
+
+// IMFAttributes on the decoded NV12 output and original media type.
+const MF_MT_PAN_SCAN_ENABLED:Guid=Guid {a:0x40b28b134b7f6bc3,b:0x4e20b830f6ab93a9}
+const MF_MT_PAN_SCAN_APERTURE:Guid=Guid {a:0x48fb918779614dde,b:0x49e69d68524dc7b8}
+const MF_MT_MINIMUM_DISPLAY_APERTURE:Guid=Guid {a:0x48c618fed7388766,b:0xc4c8674889ee77a1}
+const MF_MT_GEOMETRIC_APERTURE:Guid=Guid {a:0x400d7e5f66758743,b:0x9656c89685aa0a98}
+const MF_MT_PIXEL_ASPECT_RATIO:Guid=Guid {a:0x40278d0ac6376a1e,b:0xb69bd30a9a6d45be}
+
+@derive(Copy)
+struct VideoArea {
+    x:u32=0
+    y:u32=0
+    w:u32=0
+    h:u32=0
+    pixel_x:u32=1
+    pixel_y:u32=1
+}
+// MFOffset stores the fractional word first and a signed integer word
+// second. Keep all indexing inside the allocated (uncropped) NV12 planes.
+fn parse_aperture(words:[u32],width:u32,height:u32) -> VideoArea {
+    if words.len()!=4 || words[0]>=0x80000000 || words[1]>=0x80000000 ||
+       words[2]==0 || words[3]==0 || words[2]>width || words[3]>height {return VideoArea {}}
+    let x=(words[0]+32768)>>16
+    let y=(words[1]+32768)>>16
+    if x>width-words[2] || y>height-words[3] {return VideoArea {}}
+    VideoArea {x,y,w:words[2],h:words[3]}
+}
+fn mf_aperture(t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
+    let pan:[u32;1]=[0]
+    let enabled=Com.get_u32(slot(t,7),t,MF_MT_PAN_SCAN_ENABLED,mut pan)>=0 && pan[0]!=0
+    for kind in [MF_MT_PAN_SCAN_APERTURE,MF_MT_MINIMUM_DISPLAY_APERTURE,MF_MT_GEOMETRIC_APERTURE] {
+        if kind.a==MF_MT_PAN_SCAN_APERTURE.a && !enabled {continue}
+        let words:[u32;4]=[0;4]
+        let count:[u32;1]=[0]
+        if Com.attr_blob(slot(t,15),t,kind,mut words,16,mut count)>=0 && count[0]==16 {
+            let area=parse_aperture(words,width,height)
+            if area.w!=0 {return area}
+        }
+    }
+    VideoArea {}
+}
+fn choose_aperture(area:VideoArea,width:u32,height:u32,original:u64,ratio:u64) -> VideoArea {
+    let view=area
+    if view.w==0 {
+        let w=(original>>32).to_u32()
+        let h=(original&0xffffffff).to_u32()
+        // Some decoders omit the aperture after padding a native frame to
+        // macroblock boundaries. A larger change may be genuine scaling.
+        let padded=w>0 && h>0 && w<=width && h<=height &&
+            (width==w || (width%16==0 && width-w<16)) &&
+            (height==h || (height%16==0 && height-h<16))
+        view=if padded {VideoArea {w,h}} else {VideoArea {w:width,h:height}}
+    }
+    let sx=(ratio>>32).to_u32()
+    let sy=(ratio&0xffffffff).to_u32()
+    if sx!=0 && sy!=0 && sx.to_u64()<=sy.to_u64()*64 && sy.to_u64()<=sx.to_u64()*64 {
+        view.pixel_x=sx
+        view.pixel_y=sy
+    }
+    view
+}
+fn display_area(reader:u64,t:u64,width:u32,height:u32) -> VideoArea needs {Com,std.Unsafe} {
+    let area=mf_aperture(t,width,height)
+    let ratio:[u64;1]=[0]
+    let native:[u64;1]=[0]
+    let original:[u64;1]=[0]
+    let _=Com.get_num(slot(t,8),t,MF_MT_PIXEL_ASPECT_RATIO,mut ratio)
+    if (area.w==0 || ratio[0]==0) && Com.native_type(slot(reader,5),reader,VIDEO,0,mut native)>=0 && native[0]!=0 {
+        let source=native[0]
+        defer {release(source)}
+        let _=Com.get_num(slot(source,8),source,MF_MT_FRAME_SIZE,mut original)
+        if ratio[0]==0 {let _=Com.get_num(slot(source,8),source,MF_MT_PIXEL_ASPECT_RATIO,mut ratio)}
+        if area.w==0 && original[0]==pair(height,width) {area=mf_aperture(source,width,height)}
+    }
+    choose_aperture(area,width,height,original[0],ratio[0])
+}
+fn fit_video(view:Rect,a:VideoArea) -> Rect {
+    fit_aspect(view,a.w.to_f32()*(a.pixel_x.to_f32()/a.pixel_y.to_f32()),a.h.to_f32())
+}
+
+test "valid aperture leaves the padded NV12 allocation intact and excludes the bottom edge" {
+    let a=parse_aperture([0,0,480,270],480,272)
+    assert a.w==480 && a.h==270
+    let b=parse_aperture([2<<16,0x00018000,476,268],480,272)
+    assert b.x==2 && b.y==2 && b.w==476 && b.h==268
+    assert parse_aperture([0xffff0000,0,480,270],480,272).w==0
+    assert parse_aperture([0,3<<16,480,270],480,272).w==0
+    assert parse_aperture([0,0,0xffffffff,270],480,272).w==0
+    assert parse_aperture([0,0,480],480,272).w==0
+    let f=fit_video(rect(0.0,0.0,1280.0,720.0),a)
+    assert f.w==1280.0 && f.h==720.0
+}
+test "use native dimensions only for plausible macroblock padding and honor non-square pixels" {
+    let a=VideoArea {}
+    assert choose_aperture(a,480,272,pair(270,480),0).h==270
+    assert choose_aperture(a,1920,1088,pair(1080,1920),0).h==1080
+    assert choose_aperture(a,1280,720,pair(360,640),0).h==720
+    assert choose_aperture(a,1280,720,pair(1080,1920),0).h==720
+    assert choose_aperture(a,480,272,0,0).h==272
+    assert choose_aperture(a,480,272,0,pair(0,8)).pixel_x==1
+    let d=choose_aperture(a,720,480,0,pair(9,8))
+    let frame=fit_video(rect(0.0,0.0,1600.0,900.0),d)
+    assert frame.w==1200.0 && frame.h==900.0 && frame.x==200.0
+}

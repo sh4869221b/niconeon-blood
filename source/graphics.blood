@@ -109,9 +109,13 @@ fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
     true
 }
 
-fn processor(mut g: Graphics, width: u32, height: u32) -> bool needs { Win, Com, std.Unsafe } {
+fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool needs { Win, Com, std.Unsafe } {
     if width == 0 || height == 0 { return false }
-    if g.processor != 0 && g.width == width && height >= g.height && height-g.height < 16 { return true }
+    let source:[u32;4]=[area.x,area.y,area.x+area.w,area.y+area.h]
+    if g.processor!=0 && g.width==width && g.height==height {
+        Com.stream_rect(slot(g.vc,30),g.vc,g.processor,0,1,source)
+        return true
+    }
     release_processor(mut g)
     let desc: [u32;10] = [0,60,1,width,height,60,1,1280,720,0]
     let p: [u64;1] = [0]
@@ -123,7 +127,7 @@ fn processor(mut g: Graphics, width: u32, height: u32) -> bool needs { Win, Com,
     g.output = p[0]
     let v = g.vc
     Com.stream_format(slot(v,27),v,g.processor,0,0)
-    Com.stream_rect(slot(v,30),v,g.processor,0,1,[0,0,width,height])
+    Com.stream_rect(slot(v,30),v,g.processor,0,1,source)
     Com.stream_rect(slot(v,31),v,g.processor,0,1,[0,0,1280,720])
     Com.target_rect(slot(v,13),v,g.processor,1,[0,0,1280,720])
     g.width = width

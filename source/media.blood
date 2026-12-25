@@ -64,6 +64,7 @@ fn read_sample(r: u64, stream: u32) -> Sample needs { Win, Com, std.Unsafe } {
 
 struct Video {
     cpu: Software = Software {}
+    view: VideoArea = VideoArea {}
     reader: u64 = 0
     pending: u64 = 0
     next_pts: u64 = 0
@@ -75,7 +76,8 @@ struct Video {
     skipped: u64 = 0
 }
 
-fn format_video(r: u64, mut g: Graphics, mut cpu: Software) -> bool needs { Win, Com, std.Unsafe } {
+fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.Unsafe } {
+    let r=v.reader
     let p: [u64;1] = [0]
     if Com.out_index(slot(r,6),r,VIDEO,mut p) < 0 { return false }
     let t = p[0]
@@ -86,8 +88,11 @@ fn format_video(r: u64, mut g: Graphics, mut cpu: Software) -> bool needs { Win,
        Com.get_num(slot(t,8),t,MF_MT_FRAME_SIZE,mut size) < 0 { return false }
     let w = (size[0] >> 32).to_u32()
     let h = (size[0] & 0xffffffffu64).to_u32()
-    if cpu.enabled { return configure_software(mut cpu,t,w,h) }
-    processor(mut g,w,h)
+    if w<2 || h<2 || w>16384 || h>16384 {return false}
+    let area=display_area(r,t,w,h)
+    v.view=area
+    if v.cpu.enabled { return configure_software(mut v.cpu,t,w,h,area) }
+    processor(mut g,w,h,area)
 }
 fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } {
     release(v.pending)
@@ -126,7 +131,7 @@ fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std
             if v.eof { break }
             let sample = read_sample(v.reader,VIDEO)
             if sample.error { release(latest); return false }
-            if sample.changed && !format_video(v.reader,mut g,mut v.cpu) {
+            if sample.changed && !format_video(mut v,mut g) {
                 release(latest)
                 release(sample.ptr)
                 return false
@@ -157,7 +162,7 @@ fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std
 fn init_video(mut v: Video, mut g: Graphics, path: str) -> bool needs { Win, Com, std.Unsafe } {
     if g.vd != 0 && g.vc != 0 && env("BLOOD_SOFTWARE") != "1" {
         v.reader = reader_for(path,g.manager,VIDEO)
-        if v.reader != 0 && format_video(v.reader,mut g,mut v.cpu) && frame(mut v,mut g,0) && v.ready {
+        if v.reader != 0 && format_video(mut v,mut g) && frame(mut v,mut g,0) && v.ready {
             log("video=GPU width=${g.width} height=${g.height}")
             return true
         }
@@ -168,7 +173,7 @@ fn init_video(mut v: Video, mut g: Graphics, path: str) -> bool needs { Win, Com
     }
     v.cpu.enabled = true
     v.reader = reader_for(path,0,VIDEO)
-    if v.reader == 0 || !format_video(v.reader,mut g,mut v.cpu) || !frame(mut v,mut g,0) { return false }
+    if v.reader == 0 || !format_video(mut v,mut g) || !frame(mut v,mut g,0) { return false }
     log("video=CPU width=${v.cpu.width} height=${v.cpu.height}")
     v.ready
 }

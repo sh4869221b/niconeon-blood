@@ -108,10 +108,6 @@ fn fit_aspect(view:Rect,w:f32,h:f32) -> Rect {
     let k=minf(view.w/w,view.h/h)
     rect(cx(view)-w*k*0.5,cy(view)-h*k*0.5,w*k,h*k)
 }
-fn picture_rect(view:Rect,v:Video,g:Graphics) -> Rect {
-    if v.cpu.enabled { return fit_aspect(view,v.cpu.width.to_f32(),v.cpu.height.to_f32()) }
-    fit_aspect(view,g.width.to_f32(),g.height.to_f32())
-}
 fn time_text(ms:u64) -> str {
     let sec=ms/1000
     if sec>=3600 { return "${sec/3600}:${two((sec/60)%60)}:${two(sec%60)}" }

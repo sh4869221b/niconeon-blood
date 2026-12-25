@@ -20,7 +20,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | --- | --- | --- |
 | 引数、Ctrl+O、単独ドロップ、空状態。`input.go`、`app_player_window.go` | `ui`、`events`、`storage`、`picker`。Unicode のパス、ファイル選択、ドロップ、起動時の明示指定を優先 | Windows と Wine で引数・HDROP、3 種の選択画面を開いたままの再生・取消・終了。Wine で Ctrl+O にパスを入力して別の動画に切り替え。Windows の IME は実機待ち |
 | 高速切替、失敗した候補の破棄。`switch*_windows_test.go` | `switch`、`jobs`、`main`。準備中は元の再生を保持し、選択世代と初画面を検査。Esc で中止 | Windows と Wine で連続・複数・破損・成功と失敗の交互指定。ドライバー固有のタイムアウトは実機待ち |
-| 映像と音声。`playback.go`、共有 playback | `media`、`graphics`、`fallback`、`audio`、`stretch`。MF SourceReader、D3D11、CPU 変換、XAudio2、Blood の WSOLA | VM、Windows の無音出力環境、Wine で音声の実出力を測定。NUCBOX GPU と聴感は実機待ち |
+| 映像と音声。`playback.go`、共有 playback | `media`、`aperture`、`graphics`、`fallback`、`audio`、`stretch`。MF SourceReader、D3D11、CPU 変換、有効範囲と画素比、XAudio2、Blood の WSOLA | VM、Windows の無音出力環境、Wine で音声の実出力を測定。NUCBOX GPU と聴感は実機待ち |
 | 先頭、±5 秒、再生・一時停止、シーク、終了、再再生、ミュート、音量。`app_player_icons.go` | `controls`、`icons`、`pointer`、`commands`。通常画面と全画面で同じ配置。シークのプレビューと確定を分離 | VM、Windows、Wine。先頭・戻る・進む・再生終了・途中変更・終端を検査 |
 | 速度変更と再開。`app_rates.go`、`rates.go`、`playback_clock_test.go` | `rates`、`clock`、`options`。0.50～2.00 倍を 0.01 単位で登録。切り替え時に速度を維持。前回位置からの再開は任意 | VM、Windows の設定・プロセス再起動、Wine の速度と音程・シーク。各素材での遅延は実機待ち |
 | 自動開閉、全画面、日付。`app_playback_lifecycle.go`、`app_playback_visibility.go`、`app_clock.go` | `main`、`commands`、`controls`。手動と自動の全画面を区別。一時停止では維持し、再生終了と自然終了、終端への移動を区別 | Windows と Wine。パネルとフォーカス復帰、自動の再突入防止、日付更新 |

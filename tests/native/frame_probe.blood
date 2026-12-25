@@ -58,6 +58,25 @@ fn frame_delta(before:[u8],after:[u8],g:Graphics,scale:f32,r:Rect) -> u64 {
     }
     count
 }
+// This fixture is purple through its last scanline. A padded row of
+// zero NV12 becomes a saturated green strip after conversion.
+fn bottom_clean(frame:[u8],g:Graphics,r:Rect,scale:f32) -> bool {
+    let y0=boundf(bottom(r)*scale-5.0,0.0,g.py.to_f32()).to_u64()
+    let y1=boundf(bottom(r)*scale+2.0,0.0,g.py.to_f32()).to_u64()
+    for f in [0.13f32,0.52f32,0.87f32] {
+        let x=((r.x+r.w*f)*scale).to_u64()
+        if x>=g.px.to_u64() {return false}
+        for y in y0..y1 {
+            let offset=(y*g.px.to_u64()+x)*4
+            if offset+2>=frame.len() {return false}
+            let blue=frame[offset].to_u64()
+            let green=frame[offset+1].to_u64()
+            let red=frame[offset+2].to_u64()
+            if green>red+24 && green>blue+24 {return false}
+        }
+    }
+    true
+}
 fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
     let scale=factor.to_f32()/100.0
     app.s.palette=theme
@@ -79,6 +98,8 @@ fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,Frame
     let footer=area_for(app.s,SEEK)
     let frame=window_layout(app.s,app.m)
     let film=frame.viewport
+    let picture=fit_video(film,app.p.v.view)
+    if !bottom_clean(shown,app.g,picture,scale) {log("probe=green-padding-$factor");return false}
     let bar=frame.header
     let x=((bar.x+4.0)*scale).to_u64()
     let i=(x+(4.0*scale).to_u64()*app.g.px.to_u64())*4
@@ -111,6 +132,11 @@ fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsa
     let time=app.p.t.media
     user_seek(mut app,5*SECOND)
     if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*SECOND {return false}
+    let a=app.p.v.view
+    let w=if app.p.v.cpu.enabled {app.p.v.cpu.width} else {app.g.width.to_u64()}
+    let h=if app.p.v.cpu.enabled {app.p.v.cpu.height} else {app.g.height.to_u64()}
+    log("probe=coded-${w}x$h-visible-${a.w}x${a.h}-aspect-${a.pixel_x}x${a.pixel_y}")
+    if a.w!=480 || a.h!=270 || a.pixel_x!=a.pixel_y {return false}
     let scale=app.s.scale
     let theme=app.s.palette
     let path=app.m.lib.prefs.folder.clone()

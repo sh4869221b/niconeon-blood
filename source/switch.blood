@@ -123,7 +123,7 @@ fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool)
     dest.video=ptr[0]
     let _=share_picture(mut dest)
     v.cpu.enabled=!gpu
-    if !format_video(v.reader,mut dest,mut v.cpu) {return false}
+    if !format_video(mut v,mut dest) {return false}
     if gpu { return dest.shared && upload(dest,sample) }
     if !software_frame(mut v.cpu,dest,sample) {return false}
     dest.shared || standalone_bitmap(mut dest,v.cpu.bgra)

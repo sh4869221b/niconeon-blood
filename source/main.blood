@@ -371,7 +371,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     box(app.s.paint,f.viewport,app.s.palette.video)
     hit(mut app.s,VIDEO_FACE,f.viewport,"",false)
     if ready {
-        let area=picture_rect(f.viewport,app.p.v,app.g)
+        let area=fit_video(f.viewport,app.p.v.view)
         image(app.s.paint,app.g.picture,area)
         let plane=comment_window(f,area)
         paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,area.h,app.p.t.media,
