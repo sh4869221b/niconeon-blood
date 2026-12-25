@@ -226,7 +226,7 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
             apply_goal(mut app,mut d,goal)
         }
     } else if d.tab==1 && d.selected<app.m.config.rates.len() && (id==RATE_PICK || id==REMOVE) {
-        let rate=app.m.config.rates[d.selected]
+        let .Some(rate) = SpeedPercent.check(app.m.config.rates[d.selected]) else { return }
         if id==REMOVE {
             let proposed=app.m.config.clone()
             if !remove_preset(mut proposed,rate) {say(mut d,"最後の 1 件は削除できません",true);return}

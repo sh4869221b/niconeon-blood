@@ -35,18 +35,24 @@ priv fn advance(mut t: Timeline, wall: u64, sample_time: u64) {
     if t.length > 0 && t.media > t.length { t.media = t.length }
 }
 
-priv fn seek_target(media: u64, length: u64, forward: bool) -> u64 {
-    let step = SECOND*5
-    if !forward {
-        if media < step { return 0 }
-        return media-step
-    }
-    if length > 0 && media+step >= length {
-        if length <= SECOND/10 { return 0 }
-        return length-SECOND/10
-    }
-    media+step
+@derive(Copy)
+priv struct SeekPlan { position: u64, at_end: bool }
+
+/// Preserve the original intent even though the reader needs a frame
+/// starting just before EOF. An explicit end seek does not reopen the panel.
+priv fn seek_plan(requested: u64, length: u64) -> SeekPlan {
+    let last = length - std.num.min(length, SECOND/10)
+    SeekPlan { position: std.num.min(requested, last), at_end: requested >= length }
 }
+
+priv fn step_request(media: u64, direction: Direction) -> u64 {
+    let step = SECOND*5
+    match direction {
+        .Less => media - std.num.min(step, media)
+        .More => media + step
+    }
+}
+
 test "silent clock continuity speed pause resume seek and audio handoff" {
     let t = Timeline {}
     anchor(mut t,0,100)
@@ -63,9 +69,13 @@ test "silent clock continuity speed pause resume seek and audio handoff" {
     t.state = .Playing
     advance(mut t,9000000100,SECOND*4)
     assert t.media == SECOND*4
-    assert seek_target(t.media,0,false) == 0
-    assert seek_target(t.media,0,true) == SECOND*9
-    assert seek_target(t.media,SECOND*6,true) == SECOND*6-SECOND/10
+    assert step_request(t.media, .Less) == 0
+    assert step_request(t.media, .More) == SECOND*9
+    let end = seek_plan(step_request(t.media, .More), SECOND*6)
+    assert end.at_end && end.position == SECOND*6-SECOND/10
+    let near = seek_plan(SECOND*6-1, SECOND*6)
+    assert !near.at_end && near.position == end.position
+    assert seek_plan(SECOND, SECOND/20).position == 0
 }
 
 /// A decoded last PTS can lie just past the container duration. The clock
