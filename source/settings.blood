@@ -12,6 +12,7 @@ struct Settings {
     rates: Vec<u64> = [50,75,100,125,150,175,200]
     comments: bool = true
     density: bool = true
+    avoid_overlap: bool = false
     fps: u64 = 0
     font: u64 = 26
     offline: bool = false

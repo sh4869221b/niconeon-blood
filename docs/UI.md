@@ -49,6 +49,18 @@
 | 一覧と NG ユーザー | 本文フィルター |
 | ![コメント一覧から位置移動と NG](screenshots/list.png) | ![式の編集と削除](screenshots/filters.png) |
 
+### 混雑した場面を読みやすくする
+
+[設定の「重なる弾幕を省く」](screenshots/readability.png)は初期状態でオフです。設定を変えると一時停止中でもその場で再計算します。固定コメントの先読み、追い越し判定、余白を詰めた配置の後でも他の文字に重なる場合だけ、映像上の表示を省きます。省いた分も[コメント一覧](screenshots/readable-list.png)から時刻に移動できます。オンの間は状態欄に「重なり軽減」と表示します。
+
+次の 2 枚は 100% 表示で、同じ試験動画の 5 秒地点です。34 件のうち上部に重なる水色と黄色の字幕に注目してください。右では 4 件を省いています。シークバーの棒と同名ファイルの件数は同じです。
+
+| 全件表示 | 重なり軽減 |
+| --- | --- |
+| ![同名ファイル 34 件を全件表示](screenshots/burst-all.png) | ![弾幕は 30 件、一覧は 34 件](screenshots/burst-clear.png) |
+
+### キーボード操作
+
 マウスに加えて Tab、Shift+Tab、Enter、Space、方向キーを使えます。[Tab で移動したとき](screenshots/tab-hint.png)はフォーカス枠と操作名を同時に表示します。下部のヒントはシークバーの上に出します。検索や数値・式の入力ではテキスト編集を優先します。IME が変換中のときは、[未確定文字の長さ](https://learn.microsoft.com/en-us/windows/win32/api/imm/nf-imm-immgetcompositionstringw)を確認して Enter・Esc・Tab を入力欄に渡します。ライブラリ、シーク、音量、幅境界、映像で方向キーの意味を分けています。ショートカットの詳細は F1 と [README](../README.md) にあります。
 
 ## 配色と拡大表示

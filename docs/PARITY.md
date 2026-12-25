@@ -46,7 +46,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 公式ログイン、再確認、ログアウト。`past_login*.go`、MyGo の WebView2 | `web_host`、`web_callbacks`、`web_session`、`account`。公式ページに限定した専用プロファイル。前回の結果と目標に従って再確認。消去未完了時は再開を抑止 | Windows で初期化・配色、ローカルページによる別プロセス間の保持・分離、設定からのログアウト確定直後の終了と消去を検査。実アカウントの認証・再起動後の再確認・ログアウトは未確認 |
 | 目標件数、取得停止と再開制限。`past_comments.go`、`past_page.js`、`past_pages_test.go` | `official_page`、`web_script`、`past_history`、`past_flow`。目標 0～1,200。1 分以上、最大 3 ページ、各 500 件まで。拒否・集中・重複・不正な範囲・取消で停止 | Node と VM の模擬応答、Windows の保存検査。本人のアカウントでの取得は未確認 |
 | 一覧と NG。`app_comment_window.go`、`poster*.go`、`text_filters.go` | `moderation`、`lists`、`dialog_events`、`pointer`。独立一覧、記録位置へ移動、ドラッグ登録、登録の取消、解除、本文正規表現の編集 | VM と Windows の一覧、NG、式、シーク。正規表現は Blood pkg/regex の範囲で、Go の全構文との互換性は保証しない |
-| 位置・色・サイズ・衝突。`native_danmaku*.go`、共有 commenttext / danmaku | `style`、`placement`、`overlay`、`caption_image`。DirectWrite の実測、上・下固定、移動と追い越し、余白を詰める順、混雑時の重なり量と負荷の制限 | VM と Wine の合成弾幕、Windows の同期デモ。空間が足りない場合は重なりが発生する |
+| 位置・色・サイズ・衝突。`native_danmaku*.go`、共有 commenttext / danmaku | `style`、`placement`、`overlay`、`caption_image`。DirectWrite の実測、上・下固定、移動と追い越し、余白を詰める順、混雑時の重なり量と負荷の制限、映像だけで空きがない分を省く任意設定 | VM と Wine の合成弾幕、Windows の同期デモ。空間が足りない場合は重なりが発生する |
 | 表示周期とシーク。`danmaku_clock_test.go`、`danmaku_frames_windows_test.go` | `clock`、`overlay`、`main`。音声またはメディア時計で位置を決め、画面同期か 30 / 60 / 120 fps の周期で更新。後方移動やフィルター変更で再構築 | VM、Windows、Wine。2 倍速を含めて基準時刻とサンプル間隔を比較。高リフレッシュレートでの滑らかさは実機待ち |
 | ヒートマップ。`comment_density.go`、共有 density | `comment_flow`、`controls`、`layout`。記録時刻を幅と動画長から集計。NG 後に再集計し、読み込み中・未取得・0 件・保存履歴を区別 | VM、Windows の同名コメント、Wine で区間表示とクリック。実サービスの差分更新は実機待ち |
 

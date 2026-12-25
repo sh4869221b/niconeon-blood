@@ -134,3 +134,17 @@ $trace = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $metrics -Fil
 if ($trace -notmatch '(?m)^event=tick .* rate_pct=125 .* cues=0 ' -or $trace -notmatch '(?m)^event=close ') {
     throw 'Bundled measurement script failed'
 }
+
+# Exercise the shipped switch, not only the test build's settings window.
+$wave = 1..96 | ForEach-Object {
+    @{body="混雑テスト $_"; commands=@('ue','big'); vposMs=750}
+}
+$wave | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $sidecar -Encoding utf8
+$readable = Join-Path $trial 'readable'
+& (Join-Path $dest 'Measure.ps1') -Video $movie -AvoidOverlap -CommentFPS 60 -Seconds 5 -OutDir $readable
+$trace = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $readable -Filter '*-readable.log').FullName
+if ($trace -notmatch '(?m)^event=tick .* cues=96 .* visible=[1-9][0-9]* .* avoid_overlap=true overlaps_skipped=[1-9][0-9]*' -or
+    $trace -notmatch '(?m)^event=close ') {
+    throw 'The packaged overlap setting lost rows or failed to suppress a collision.'
+}
+Write-Output 'probe=packaged-readability-ok'

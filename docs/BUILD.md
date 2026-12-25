@@ -109,6 +109,8 @@ python3 tests/density_fixture.py dense dense.comments.json
 
 各素材で `Measure.ps1` に `-Speed 2 -CommentFPS 60 -Seconds 70`（18 秒の動画は `-Seconds 14`）を指定し、ログを `check_trace.py --end` に渡します。倍率と音声の枯渇だけでなく、表示間隔の分布と最終フレームも比較します。
 
+`-AvoidOverlap` を追加すると、画面上で衝突するコメントを省く条件でも比較できます。出力の末尾に `-readable` が付きます。`cues` は NG などを反映した総数、`visible` は表示数、`overlaps_skipped` は現在の弾幕のうち重なり軽減で省いた数です。実際に省いた弾幕もコメント一覧と密度には含めます。
+
 ## ARM64 の確認範囲
 
 `./build.sh --check-arm64` は ARM64 の IR、リンク、PE ヘッダーまでを確認します。Direct2D の点と WebView2 の矩形の引き渡しを分けています。[Microsoft の ARM64 ABI](https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions?view=msvc-170) と [x64 の呼び出し規約](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170) を参照してください。Windows on ARM の実機で COM、音声、GPU、WebView2 を試すまでは配布対象外です。

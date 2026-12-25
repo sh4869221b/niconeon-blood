@@ -117,16 +117,17 @@ fn least_overlap(bands:[Band],h:f32,height:f32) -> f32 {
     }
     best
 }
-fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_bottom:bool) -> f32 {
-    if h>=height {return 0.0}
+fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_bottom:bool,avoid:bool) -> f32 {
+    if h>=height {return if avoid && tight.len()!=0 {-1.0f32} else {0.0f32}}
     padded.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
     let y=first_gap(padded,h,height)
     if y<0.0 {
         tight.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
         y=first_gap(tight,h,height)
     }
+    if y<0.0 && avoid {return -1.0}
     if y<0.0 {y=least_overlap(tight,h,height)}
-    if from_bottom {height-h-y} else {y}
+    if from_bottom {maxf(0.0,height-h-y)} else {y}
 }
 
 // For crowded intervals accumulate outward-rounded coverage into 180 bands.
@@ -190,11 +191,26 @@ test "moving tails catch up and fixed labels crossing the middle are reserved" {
 test "dense bands prefer free gaps, then the minimum total overlap, with edge ties" {
     let tight:Vec<Band>=[Band {a:20.0,b:60.0},Band {a:0.0,b:18.0}]
     let padded:Vec<Band>=[Band {a:0.0,b:22.0},Band {a:16.0,b:64.0}]
-    assert choose_y(mut padded,mut tight,20.0,80.0,false)==60.0
+    assert choose_y(mut padded,mut tight,20.0,80.0,false,false)==60.0
     assert least_overlap(tight,30.0,80.0)==50.0
     let c=Coverage {}
     cover(mut c,Band {a:20.0,b:60.0},180.0)
     assert coverage_y(c,25.0,180.0,false,true)==60.0
     assert coverage_y(c,25.0,180.0,true,true)==155.0
     assert coverage_y(c,160.0,180.0,false,true)<0.0
+}
+
+test "optional overlap control uses all space before omitting a caption" {
+    let full:Vec<Band>=[Band {a:0.0,b:80.0}]
+    let tight:Vec<Band>=[Band {a:0.0,b:32.0},Band {a:50.0,b:80.0}]
+    for bottom in [false,true] {
+        assert choose_y(mut full,mut tight,18.0,80.0,bottom,true)>=0.0
+        assert choose_y(mut full,mut tight,19.0,80.0,bottom,true)<0.0
+        assert choose_y(mut full,mut tight,90.0,80.0,bottom,true)<0.0
+        assert choose_y(mut full,mut tight,19.0,80.0,bottom,false)>=0.0
+    }
+    let none:Vec<Band>=[]
+    assert choose_y(mut none,mut tight,10.0,80.0,true,true)==70.0
+    assert choose_y(mut none,mut full,90.0,80.0,true,true)<0.0
+    assert !Settings {}.avoid_overlap
 }

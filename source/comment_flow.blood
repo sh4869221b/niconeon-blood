@@ -80,6 +80,7 @@ fn refresh_badge(mut app:App) {
     if app.rules.invalid_posters {tag="$tag · NG読込失敗"}
     if app.m.config.offline {tag="$tag   ·   オフライン"}
     if !app.m.config.comments {tag="$tag   ·   弾幕オフ"}
+    else if app.m.config.avoid_overlap {tag="$tag   ·   重なり軽減"}
     if app.flow.detail!="" {tag="$tag   ·   ${app.flow.detail}"}
     if app.flow.warning!="" {tag="$tag   ·   ${app.flow.warning}"}
     if app.flow.saved!="" {tag="$tag   ·   ${app.flow.saved}"}

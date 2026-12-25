@@ -7,6 +7,7 @@ param(
     [ValidateSet(0,30,60,120)][int]$CommentFPS = 0,
     [ValidateRange(5,3600)][int]$Seconds = 60,
     [switch]$NoComments,
+    [switch]$AvoidOverlap,
     [switch]$Software,
     [string]$OutDir = (Join-Path $PSScriptRoot 'measurements')
 )
@@ -19,11 +20,12 @@ $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')
 $value = $Speed.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
 if ([decimal]::Round($Speed, 2) -ne $Speed) { throw 'Speed must use at most two decimal places.' }
 $prefix = Join-Path $OutDir "$stamp-${value}x-${CommentFPS}fps"
+if ($AvoidOverlap) { $prefix += "-readable" }
 # Never reuse the normal profile, fetch comments or share a login.
 $profile = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonMeasure-' + [guid]::NewGuid().ToString('N'))
 $root = Join-Path $profile 'NiconeonBlood'
 [void][IO.Directory]::CreateDirectory($root)
-$settings = @{version=1;offline=$true;fps=$CommentFPS} | ConvertTo-Json -Compress
+$settings = @{version=1;offline=$true;fps=$CommentFPS;avoid_overlap=[bool]$AvoidOverlap} | ConvertTo-Json -Compress
 [IO.File]::WriteAllText((Join-Path $root 'settings.json'), $settings)
 [IO.File]::WriteAllText((Join-Path $root 'file-panel.json'), '{"version":1,"show":false}')
 $info = New-Object System.Diagnostics.ProcessStartInfo

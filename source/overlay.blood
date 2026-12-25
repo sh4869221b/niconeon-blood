@@ -3,6 +3,7 @@ namespace player
 @derive(Copy)
 struct Placement {
     ready:bool=false
+    skipped:bool=false
     rect:Extent=Extent {}
     caption:Caption=Caption {}
     glyph:Glyph=Glyph {}
@@ -13,6 +14,9 @@ struct Overlay {
     track:Track=Track {}
     plan:Vec<Placement>=[]
     live:Vec<u64>=[]
+    omitted:Vec<u64>=[]
+    omitted_now:u64=0
+    avoid:bool=false
     active:Vec<Visible>=[]
     next:u64=0
     cut:u64=0
@@ -52,7 +56,12 @@ fn comment_window(f:Frame,picture:Rect) -> Rect {
     let end=minf(bottom(plane),f.footer.y-42.0)
     rect(plane.x,top,plane.w,maxf(0.0,end-top))
 }
+fn clear_omitted(mut o:Overlay) {
+    for i in o.omitted {o.plan[i]=Placement {}}
+    o.omitted.clear()
+}
 fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
+    clear_omitted(mut o)
     for i in o.live {
         release(o.plan[i].glyph.layout)
         o.plan[i]=Placement {}
@@ -102,10 +111,10 @@ fn dense_position(gap:Coverage,tight:Coverage,height:f32,h:f32,reverse:bool) -> 
 fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
     let c=o.track.cues[i]
     let reverse=c.mode==2
-    if h>=o.height {return 0.0}
+    if h>=o.height && !o.avoid {return 0.0}
     let gap=maxf(1.5,o.height/180.0)
     let margin=maxf(4.0,o.height/30.0)
-    let crowded=i>=HISTORY_BUDGET && o.track.cues[i-HISTORY_BUDGET].start+MOVING_MS>c.start
+    let crowded=!o.avoid && i>=HISTORY_BUDGET && o.track.cues[i-HISTORY_BUDGET].start+MOVING_MS>c.start
     if crowded && o.dense_valid && o.dense_start==c.start {
         return dense_position(o.dense_gap,o.dense,o.height,h,reverse)
     }
@@ -135,7 +144,7 @@ fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
         o.dense=tight
         return dense_position(full,tight,o.height,h,reverse)
     }
-    choose_y(mut padded,mut hard,h,o.height,reverse)
+    choose_y(mut padded,mut hard,h,o.height,reverse,o.avoid)
 }
 fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} {
     if o.plan[i].ready {return}
@@ -143,6 +152,14 @@ fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} 
     let g=o.plan[i].glyph
     if g.layout==0 {g=measure_label(p,rows[c.row],o.width,o.height,o.picture_height,o.font)}
     let y=placement_y(mut o,i,g.w,g.h)
+    if o.avoid && y<0.0 {
+        // Reserve the decision, not the space. A fixed cue visited through
+        // lookahead must not be reconsidered when its start time arrives.
+        release(g.layout)
+        o.plan[i]=Placement {ready:true,skipped:true}
+        o.omitted.push(i)
+        return
+    }
     let bounds=Extent {y,w:g.w,h:g.h}
     o.plan[i]=Placement {ready:true,glyph:g,rect:bounds,caption:o.plan[i].caption}
     if o.dense_valid {
@@ -162,6 +179,7 @@ fn plan_until(mut o:Overlay,p:Paint,rows:[Comment],ms:u64) needs {Com,std.Unsafe
         else {
             // A deterministic placement checkpoint does not change a
             // surviving caption's DWrite layout or its atlas pixels.
+            clear_omitted(mut o)
             trim_live(mut o,cut)
             retained=std.mem.replace(mut o.live,[])
             for j in retained {o.plan[j].ready=false}
@@ -240,11 +258,12 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32
         if o.track.cues.len()!=0 {clear_overlay(mut o)}
         return
     }
-    let reset=o.revision!=model.overlay_revision || o.track.cues.len()!=model.rows.len()
+    let reset=o.avoid!=model.config.avoid_overlap || o.revision!=model.overlay_revision || o.track.cues.len()!=model.rows.len()
     let resized=o.target!=p.rt || o.scale!=scale || o.width!=area.w || o.height!=area.h || o.picture_height!=picture_height || o.font!=model.config.font
     if reset || resized {
         reset_plan(mut o)
         if o.target!=p.rt || o.scale!=scale {release_gallery(mut o.gallery)}
+        o.avoid=model.config.avoid_overlap
         o.target=p.rt
         o.scale=scale
         o.revision=model.overlay_revision
@@ -263,6 +282,7 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32
     let ms=o.sample+LEAD
     plan_until(mut o,p,model.rows,ms)
     o.active.clear()
+    o.omitted_now=0
     let first=scan_from(o.track.cues,ms)
     prepare_tiles(mut o,p,model.rows,first,ms,scale)
     clip(p,area)
@@ -270,6 +290,7 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32
         let c=o.track.cues[i]
         if c.end<=ms {continue}
         let plan=o.plan[i]
+        if plan.skipped {o.omitted_now+=1;continue}
         if !plan.ready || plan.glyph.layout==0 {continue}
         let b=plan.rect
         let x=x_at(c,ms,b.w,area.w)

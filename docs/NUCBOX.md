@@ -34,6 +34,7 @@ $trial = Join-Path $env:LOCALAPPDATA ('Niconeon-Test-' + [guid]::NewGuid().ToStr
 | 表示と設定 | システム・ライト・ダーク、OS の配色変更、ハイコントラスト、動きの軽減を確認。選択・非アクティブ行・ヒント・スクロールバー・タイトルバー・設定・コメント一覧を見比べる | 未確認 |
 | ファイル保護 | **廃棄してよい新規の試験用ファイルだけ** を使う。Delete と Shift+Delete が異なる確認を開き、Esc で元のまま戻る。フォルダー混在時は無効。ごみ箱の復元も確認 | 未確認 |
 | ローカルコメント | [README](../README.md) の例を同名 JSON として置き、破損させたコピーで警告を確認。NG 登録・取消・解除、式の編集・削除、一覧ジャンプ、密度の即時変化を確認 | 未確認 |
+| 混雑時 | 一時停止し、設定の「重なる弾幕を省く」を切り替える。密度と一覧件数を維持し、シークして同じ位置に戻ると同じ弾幕が表示される。オフに戻せる | 未確認 |
 | オンライン | 本人が希望し、視聴・通信できる ID で公開取得、保存分、履歴追加、差分更新、オフライン再表示を確認。動画本体は手元の許可済みファイルを使う | 未確認 |
 | 公式認証 | 本人が専用の公式画面でログインし、小さな目標件数で開始。公開分を先に表示、履歴反映、再起動後の状態確認、ログアウト、再起動後に自動再開しないことを確認 | 未確認 |
 
@@ -48,6 +49,7 @@ $movie = 'D:\動画\計測用の話し声.mp4'
 foreach ($fps in 0,30,60,120) {
     .\Measure.ps1 -Video $movie -Speed 2 -Seconds 60 -CommentFPS $fps
 }
+.\Measure.ps1 -Video $movie -Speed 2 -Seconds 60 -CommentFPS 60 -AvoidOverlap
 ```
 
 `0` は画面同期です。`measurements` の CSV に CPU・メモリ・ハンドル数、LOG に `video=GPU` または `video=CPU`、`audio_master`、`underruns`、`p95_ms`、`peak_lag_ms`、`comment_frames`、`sample_age_us` が出ます。音声付きでは再生中の `audio_master=true` と `underruns=0` を確認します。`p95_ms` は累積の表示間隔、`peak_lag_ms` は映像がメディア時計より遅れた最大値で、聴感や実際の音程の判定には別の確認が必要です。`-Software` は CPU 変換を明示して比較するときだけ使います。

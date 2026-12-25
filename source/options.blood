@@ -58,7 +58,7 @@ fn input_number(raw:str,lo:u64,hi:u64) -> u64 {
 }
 fn options_height(d:Dialog) -> f32 {
     if d.tab==1 {return 0.0}
-    if d.tab==2 {return 373.0}
+    if d.tab==2 {return 409.0}
     if d.tab==3 {return 419.0}
     427.0
 }
@@ -111,14 +111,15 @@ fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
     } else if d.tab==2 {
         switch_row(mut d.s,TOGGLE_COMMENTS,y,"弾幕を表示する",c.comments,true)
         switch_row(mut d.s,DENSITY,y+39.0,"シークバーにコメント密度を表示",c.density,true)
-        option_title(mut d.s,y+88.0,"文字サイズ   12 ～ 72")
-        edit_line(mut d,y+121.0,"26","適用","既定値")
-        option_hint(mut d.s,y+162.0,"映像の高さに合わせて拡大・縮小します")
-        option_title(mut d.s,y+201.0,"弾幕の描画周期")
-        choice_bar(mut d.s,y+235.0,["画面同期","30 fps","60 fps","120 fps"],FPS_ID,fps_index(c.fps))
-        option_hint(mut d.s,y+272.0,"映像のフレームレートと独立して更新します。実効値は描画環境によります")
-        button(mut d.s,COMMENT_LIST,rect(22.0,y+316.0,width,37.0),"一覧・NGユーザー",true)
-        button(mut d.s,FILTERS,rect(30.0+width,y+316.0,width,37.0),"本文フィルター",true)
+        switch_row(mut d.s,AVOID_OVERLAP,y+78.0,"重なる弾幕を省く（一覧と密度はそのまま）",c.avoid_overlap,true)
+        option_title(mut d.s,y+124.0,"文字サイズ   12 ～ 72")
+        edit_line(mut d,y+157.0,"26","適用","既定値")
+        option_hint(mut d.s,y+198.0,"映像の高さに合わせて拡大・縮小します")
+        option_title(mut d.s,y+237.0,"弾幕の描画周期")
+        choice_bar(mut d.s,y+271.0,["画面同期","30 fps","60 fps","120 fps"],FPS_ID,fps_index(c.fps))
+        option_hint(mut d.s,y+308.0,"映像のフレームレートと独立して更新します。実効値は描画環境によります")
+        button(mut d.s,COMMENT_LIST,rect(22.0,y+352.0,width,37.0),"一覧・NGユーザー",true)
+        button(mut d.s,FILTERS,rect(30.0+width,y+352.0,width,37.0),"本文フィルター",true)
     } else {
         option_title(mut d.s,y,"過去コメントの自動取得")
         option_hint(mut d.s,y+29.0,"履歴にある過去分を含めた目標件数です。0 でオフ、上限 1,200 件")
@@ -175,6 +176,11 @@ fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
     } else if id>=GOAL_ID && id<GOAL_ID+4 {
         let goals:[u64;4]=[0,100,300,500]
         apply_goal(mut app,mut d,goals[id-GOAL_ID])
+    } else if id==AVOID_OVERLAP {
+        app.m.config.avoid_overlap=!app.m.config.avoid_overlap
+        refresh_badge(mut app)
+        app.m.overlay_revision+=1
+        say(mut d,if app.m.config.avoid_overlap {"空きがない弾幕を映像上で省きます"} else {"映像上にすべての弾幕を表示します"},false)
     } else if id==OFFLINE || id==DENSITY || id==TOGGLE_COMMENTS {
         run_command(mut app,id)
     } else if id==HIDE_START && !app.m.config.auto_full {app.m.config.close_start=!app.m.config.close_start}
