@@ -45,6 +45,8 @@ FILES = (
     "docs/screenshots/tab-hint.png",
     "docs/screenshots/thumbnail.png",
     "docs/screenshots/tooltip.png",
+    "docs/screenshots/windows-100.png",
+    "docs/screenshots/windows-150.png",
 )
 
 
