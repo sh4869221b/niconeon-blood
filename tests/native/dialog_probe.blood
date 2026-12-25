@@ -142,10 +142,17 @@ fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
        !test_key(mut app,app.s.hwnd,39) || app.p.t.media!=5*SECOND {return false}
     log("probe=comment-list-ng-and-seek-ok")
     if !click_option(mut app,MENU,FILTERS) || !child_type(mut app,FILTERS,"[",true) || app.rules.patterns.len()!=0 {return false}
-    if !child_type(mut app,FILTERS,"^同期",true) || app.rules.patterns.len()!=1 || app.m.rows.len()!=0 ||
+    let original=r#"^\Q同期\E\W+$"#
+    if !child_type(mut app,FILTERS,original,true) || app.rules.patterns.len()!=1 || app.m.rows.len()!=0 ||
         !app.m.hidden_counts.contains("本文で非表示 1 件") || app.m.heat.max!=0 {return false}
     if !test_showpoint(mut app,"comment-filter") {return false}
-    if !child_click(mut app,FILTERS,RULE_EDIT_ID) || !child_type(mut app,FILTERS,"テスト",true) || app.m.rows.len()!=1 {return false}
+    let saved=Moderation {}
+    if app.rules.patterns[0]!=original || !read_rules(mut saved,app.m.profile) || saved.patterns.len()!=1 ||
+        saved.patterns[0]!=original || exclusion(saved,app.m.all[0])!=1 || exclusion(saved,Comment {ms:0,body:"同期123"})!=0 {return false}
+    if !child_click(mut app,FILTERS,RULE_EDIT_ID) || !child_type(mut app,FILTERS,r#"(同期)\1"#,true) ||
+        app.rules.patterns[0]!=original || app.m.rows.len()!=0 || app.m.heat.max!=0 {return false}
+    if !child_type(mut app,FILTERS,r#"^\w+$"#,true) || app.m.rows.len()!=1 || app.m.heat.max!=1 {return false}
+    log("probe=filter-original-and-ascii-rules-ok")
     if !child_click(mut app,FILTERS,RULE_DEL_ID) || app.rules.patterns.len()!=0 || !close_child(mut app,FILTERS) {return false}
     log("probe=filter-edit-reject-and-delete-ok")
     true

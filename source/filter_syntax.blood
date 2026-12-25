@@ -1,0 +1,166 @@
+namespace player
+
+// Go regexp/syntax uses ASCII short classes and boundaries. Blood
+// includes Unicode by default. Translate at compile time only, retaining
+// the original text for editing, duplicate detection and JSON.
+struct FilterPattern { text:str="", error:str="" }
+fn filter_class(key:str) -> str {
+    match key {
+        "d"=>"[0-9]", "D"=>"[^0-9]",
+        "w"=>"[A-Za-z0-9_]", "W"=>"[^A-Za-z0-9_]",
+        "s"=>r#"[\t\n\f\r ]"#, "S"=>r#"[^\t\n\f\r ]"#,
+        _=>""
+    }
+}
+fn octal_escape(n:u64) -> str {
+    let h="0123456789abcdef"
+    let a=n/256
+    let b=(n/16)%16
+    let c=n%16
+    "\\x{${h[a..a+1]}${h[b..b+1]}${h[c..c+1]}}"
+}
+// A complete counted repetition is bounded at 1000 in the original app.
+fn repeat_end(pattern:str,start:u64) -> u64 {
+    let i=start+1
+    let n=pattern.len()
+    for part in 0..2u64 {
+        let first=i
+        while i<n && digit(pattern.byte(i)) {i+=1}
+        if i>=n || (i==first && part==0) || (i>first+1 && pattern.byte(first)==48) {return start}
+        if pattern.byte(i)==125 {return i+1}
+        if pattern.byte(i)!=44 {return start}
+        i+=1
+    }
+    start
+}
+fn filter_pattern(raw:str) -> FilterPattern {
+    let out=std.text.Builder.new()
+    let inside=false
+    let first=false
+    let quoted=false
+    let repeat=false
+    let i=0u64
+    while i<raw.len() {
+        let start=i
+        i+=1
+        while i<raw.len() && (raw.byte(i) & 0xc0)==0x80 {i+=1}
+        let symbol=raw[start..i]
+        if quoted {
+            if symbol=="\\" && i<raw.len() && raw.byte(i)==69 {quoted=false;i+=1;continue}
+            if r#"\.+*?()|[]{}^$"#.contains(symbol) {out.push_str("\\")}
+            out.push_str(symbol)
+            continue
+        }
+        if symbol=="\\" {
+            if i==raw.len() || raw.byte(i)>=128 {return FilterPattern {error:"エスケープ記号を確認してください"}}
+            let key=raw[i..i+1]
+            i+=1
+            first=false
+            repeat=false
+            let set=filter_class(key)
+            if set!="" {out.push_str(set)}
+            else if !inside && key=="Q" {quoted=true}
+            else if !inside && (key=="b" || key=="B") {
+                out.push_str("(?-u:")
+                out.push_str(raw[start..i])
+                out.push_str(")")
+            } else if key=="a" {out.push_str("\\x07")}
+            else if (key=="x" || key=="p" || key=="P") && i<raw.len() && raw.byte(i)==123 {
+                while i<raw.len() && raw.byte(i)!=125 {i+=1}
+                if i<raw.len() {i+=1}
+                out.push_str(raw[start..i])
+            } else if digit(raw.byte(i-1)) {
+                let n=raw.byte(i-1).to_u64()-48
+                let initial=i
+                while i<raw.len() && i<initial+2 && raw.byte(i)>=48 && raw.byte(i)<=55 {
+                    n=n*8+raw.byte(i).to_u64()-48
+                    i+=1
+                }
+                if raw.byte(initial-1)>55 || (initial==i && n!=0) {return FilterPattern {error:"後方参照は使えません"}}
+                out.push_str(octal_escape(n))
+            } else {out.push_str(raw[start..i])}
+            continue
+        }
+        if inside {
+            // A second '[' in a Go character class is literal except
+            // for POSIX classes. Blood would start a nested set here.
+            if symbol=="[" && i<raw.len() && raw.byte(i)==58 {
+                let j=i+1
+                while j+1<raw.len() && !(raw.byte(j)==58 && raw.byte(j+1)==93) {j+=1}
+                if j+1<raw.len() {out.push_str(raw[start..j+2]);i=j+2;first=false;continue}
+            }
+            if symbol=="]" && !first {inside=false}
+            else if symbol=="[" || symbol=="]" || symbol=="&" || symbol=="~" {out.push_str("\\")}
+            out.push_str(symbol)
+            first=false
+            continue
+        }
+        if symbol=="[" {
+            inside=true
+            first=true
+            if i<raw.len() && raw.byte(i)==94 {i+=1}
+        }
+        let end=if symbol=="{" {repeat_end(raw,start)} else {start}
+        if symbol=="*" || symbol=="+" || symbol=="?" || end>start {
+            if repeat {return FilterPattern {error:"繰り返し記号を重ねて使うことはできません"}}
+            if end>start {
+                for bound in std.text.split(raw[i..end-1].clone(),",") {
+                    if bound!="" && (std.text.parse_u64(bound) ?? 1001u64)>1000 {
+                        return FilterPattern {error:"繰り返し回数は 1000 回までです"}
+                    }
+                }
+                i=end
+            }
+            if i<raw.len() && raw.byte(i)==63 {i+=1}
+            repeat=true
+        } else {repeat=false}
+        out.push_str(raw[start..i])
+    }
+    FilterPattern {text:out.to_str()}
+}
+
+fn rule_matches(pattern:str,body:str) -> bool {
+    let rules:Vec<regex.Matcher>=[]
+    assert parse_rule(mut rules,pattern)==""
+    regex.is_match(rules[0],body)
+}
+test "filter syntax limits digit, word and whitespace shorthands to the Go ASCII set" {
+    assert !rule_matches(r#"^\d+$"#,"１２")
+    assert rule_matches(r#"^\D+$"#,"１２年")
+    assert !rule_matches(r#"^\w+$"#,"あ")
+    assert rule_matches(r#"^\w+$"#,"PV_2")
+    assert rule_matches(r#"^\W+$"#,"光の道！")
+    assert !rule_matches(r#"^\s+$"#,"　") && rule_matches(r#"^\s+$"#," \n")
+    assert rule_matches(r#"^[\S\d]+$"#,"第０話") && !rule_matches(r#"^[^\s]+$"#,"abc def")
+}
+test "filter syntax preserves kana, Han, emoji and boundaries next to ASCII" {
+    assert rule_matches(r#"^\p{Han}+.$"#,"漢字🌙")
+    assert rule_matches(r#"\bNG\b"#,"ここがNGですね") && !rule_matches(r#"\bNG\b"#,"NG_1")
+    assert rule_matches(r#"\B全角\B"#,"全角")
+}
+test "filter syntax accepts quoted punctuation, escapes and POSIX classes without changing saved text" {
+    assert rule_matches(r#"^\Q[特集](1)+?\E\d+$"#,"[特集](1)+?42")
+    assert rule_matches(r#"^\Q.+未完"#,".+未完")
+    assert rule_matches(r#"^\\w[[:digit:]]+$"#,"\\w03")
+    assert rule_matches(r#"^\x{3042}\101$"#,"あA")
+    assert rule_matches(r#"^[]a]+$"#,"]a") && rule_matches(r#"^[[]$"#,"[")
+}
+test "filter syntax rejects unsupported backreferences and repetitions like Go" {
+    let dest:Vec<regex.Matcher>=[]
+    assert parse_rule(mut dest,r#"(abc)\1"#)!=""
+    assert parse_rule(mut dest,r#"a**"#)!="" && parse_rule(mut dest,r#"a++"#)!=""
+    assert parse_rule(mut dest,r#"a{1001}"#)!=""
+    assert dest.len()==0
+}
+
+test "filter syntax handles existing comments and repetition bounds next to escaped metacharacters" {
+    assert rule_matches(r#"^(?:\w{1,2}\s)?\p{Han}{2,3}?$"#,"ab 漢字")
+    assert rule_matches(r#"(?i)^spoiler\W{1,}$"#,"SPOILER！！")
+    assert rule_matches(r#"^\\[a-zA-Z]+\W+$"#,"\\word　。")
+    assert rule_matches(r#"^[a&&b~]$"#,"&")
+    assert rule_matches(r#"^([^\d]|\d{2})+$"#,"０と12")
+    assert rule_matches(r#"^\Q^![x]*?{4}\E$"#,"^![x]*?{4}")
+    let dest:Vec<regex.Matcher>=[]
+    assert parse_rule(mut dest,"a{1,1001}")!="" && parse_rule(mut dest,"a{3,1}")!=""
+    assert parse_rule(mut dest,r#"\Q[式]\E+"#)=="" && dest.len()==1
+}

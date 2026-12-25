@@ -39,7 +39,9 @@ fn pattern_problem(text:str) -> str {
 fn compile_one(mut dest:Vec<regex.Matcher>,text:str) -> str fails {regex.Refused} {
     let valid=pattern_problem(text)
     if valid!="" {return valid}
-    let ast=regex.parse_runtime(text)?
+    let pat=filter_pattern(text)
+    if pat.error!="" {return pat.error}
+    let ast=regex.parse_runtime(pat.text)?
     if ast.info().has_lookaround {return "先読み・後読みは使えません"}
     let re=regex.Matcher.from_parsed(ast,regex.CompileOptions {budget:.Runtime})?
     dest.push(move re)
@@ -52,6 +54,7 @@ fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
             if why.contains("group") || why.contains("paren") {return "括弧 ( ) の組を確認してください"}
             if why.contains("escape") {return "エスケープ記号を確認してください"}
             if why.contains("repeat") {return "繰り返し記号と回数を確認してください"}
+            if filter_pattern(text).text!=text {return BAD_PATTERN}
             "式の ${from+1} バイト目付近を確認してください"
         }
     }

@@ -76,7 +76,7 @@ try {
                           'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
                           'main-loading','header-status-link-ok','header-count-100-ok','header-count-150-ok','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok',
                           'deactivate-dismiss-and-restore-trigger-ok','deactivate-rearms-cancel-ok','drag-owns-context-shortcut-ok',
-                          'clipped-tab-and-native-edit-ok','comment-list-seek-refusal-and-retry-ok',
+                          'filter-original-and-ascii-rules-ok','clipped-tab-and-native-edit-ok','comment-list-seek-refusal-and-retry-ok',
                           'identity-and-settings-links-ok','text-scale-mouse-and-accent-ok','slider-keyboard-isolation-ok','cursor-toggle-without-playback-ok','unselected-folder-arrow-ok','readable-toggle-heatmap-and-seek-ok',
                           'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
                           'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok','movie-filter-selection-and-restore-ok',
