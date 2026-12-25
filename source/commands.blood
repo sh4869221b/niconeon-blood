@@ -250,6 +250,8 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
     else if id==OFFLINE {
         app.m.config.offline=!app.m.config.offline
+        if app.m.config.offline {cancel_past(mut app,true)}
+        else if can_restore(app.m.config) && app.web.phase==0 {app.request=RESTORE_LOGIN}
         update_visible(mut app.images,[],app.m.config.offline)
         online_changed(mut app)
     }

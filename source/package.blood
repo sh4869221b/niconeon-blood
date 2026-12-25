@@ -3,6 +3,18 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "bn_past",
+        "bn_web_purge",
+        "bn_web_callback",
+        "bn_web_release",
+        "bn_web_add",
+        "bn_web_query",
+        "ReleaseSRWLockExclusive",
+        "AcquireSRWLockExclusive",
+        "WinVerifyTrust",
+        "FreeLibrary",
+        "GetProcAddress",
+        "LoadLibraryExW",
         "bn_thumbnail",
         "SHCreateMemStream",
         "RegisterClipboardFormatW",

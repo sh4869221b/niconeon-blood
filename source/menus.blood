@@ -32,7 +32,7 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
         item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
         item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
-        item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline)
+        item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline && !c.clear_login)
     } else if kind==COLUMNS {
         for i in 0..5u64 { item(mut menu,COLUMN_ID+i,col_name(i),"",column_on(m.lib.prefs.columns,i),true) }
         item(mut menu,DEFAULT_WIDTHS,"列幅を初期値に戻す","",false,true)

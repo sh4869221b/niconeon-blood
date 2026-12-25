@@ -158,6 +158,10 @@ struct App {
     images:Images=Images {}
     opening:Opening=Opening {}
     flow:CommentFlow=CommentFlow {}
+    web:Browser=Browser {}
+    web_entry:u64=0
+    past_guard:PastGuard=PastGuard {}
+    close_after_clear:bool=false
     rules:Moderation=Moderation {}
     windows:Vec<Dialog>=[]
     reopen_menu:bool=false
@@ -329,6 +333,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
 }
 fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
     cancel_open(mut app)
+    release_browser(mut app.web)
     for d in mut app.windows {destroy_dialog(mut d)}
     stop_lookup(mut app.flow)
     reap(mut app.flow.stale,true)
@@ -368,6 +373,9 @@ fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
         let path=app.m.lib.prefs.last_path.clone()
         if same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,ROUTE_RESUME); app.restart_at=app.m.lib.prefs.last_time }
     }
+    if can_restore(app.m.config) {app.request=RESTORE_LOGIN}
+    else if app.m.config.clear_login {app.m.login_status=WEB_PURGE_ERROR}
+    else if app.m.config.restore_login {app.m.login_status="ログイン未確認"}
     app.m.last_move=Win.ticks()
     app.m.last_save=Win.ticks()
     true
@@ -391,6 +399,7 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
     let began=Win.ticks()
     while !app.m.done {
         pump(mut app)
+        if app.m.done && clearing_account(app.web) {app.m.done=false;app.close_after_clear=true}
         if app.m.done {break}
         let now=Win.ticks()
         if app.m.timeout>0 && app.m.timeout<=3600 {
@@ -399,6 +408,8 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
         }
         service_open(mut app)
         service_comments(mut app)
+        service_account(mut app)
+        service_past(mut app)
         service_dialogs(mut app)
         advance_player(mut app)
         if app.m.full && now>=app.next_clock {

@@ -11,6 +11,7 @@ fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
     if d.kind==FILTERS {rule_action(mut app,mut d,id)}
     else if d.kind==COMMENT_LIST {reading_action(mut app,mut d,id)}
     else if d.kind==SETTINGS {option_action(mut app,mut d,id)}
+    else if d.kind==LOGIN_VIEW {login_action(mut app,mut d,id)}
     else if d.kind==ABOUT {info_action(app,mut d,id)}
     else if d.kind==CHANGE_ID && id==APPLY {
         let target=d.text.trim()

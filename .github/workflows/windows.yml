@@ -30,6 +30,7 @@ jobs:
       - name: Check, run VM tests, cross-build x64 and inspect the portable archive
         id: package
         run: |
+          node --test tests/official-page.test.mjs
           ./build.sh
           python3 tools/package.py rebuild-*/BloodNiconeon.exe
           git diff --exit-code

@@ -126,8 +126,8 @@ fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
     }
     let title=wide("${dialog_title(kind)}  ·  Niconeon")
     let d=Dialog {kind,restore,prior_focus:app.s.focus,media:app.m.media.clone()}
-    let f=if kind==COMMENT_LIST {774.0f32} else if kind==CHANGE_ID {470.0f32} else {612.0f32}
-    let h=if kind==CHANGE_ID {338.0f32} else if kind==ABOUT {564.0f32} else {654.0f32}
+    let f=if kind==LOGIN_VIEW {960.0f32} else if kind==COMMENT_LIST {774.0f32} else if kind==CHANGE_ID {470.0f32} else {612.0f32}
+    let h=if kind==LOGIN_VIEW {740.0f32} else if kind==CHANGE_ID {338.0f32} else if kind==ABOUT {564.0f32} else {654.0f32}
     let scale=app.s.scale
     let bounds:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
     let _=Win.monitor_info(Win.monitor(app.s.hwnd,2),mut bounds)
@@ -149,9 +149,12 @@ fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
         app.s.dirty=true
         return
     }
-    let _=Win.show(hw,5)
-    let _=Win.raise_window(hw)
-    change_tab(mut d,page,app.m)
+    if kind==LOGIN_VIEW {app.web.hwnd=hw}
+    if kind!=LOGIN_VIEW || !app.web.hidden {
+        let _=Win.show(hw,5)
+        let _=Win.raise_window(hw)
+        change_tab(mut d,page,app.m)
+    }
     initial_text(mut d,app.m)
     if id==RATE_EDIT || id==FONT_EDIT || id==CHANGE_ID || id==FILTERS {d.s.focus=EDIT_FIELD}
     else if kind==COMMENT_LIST {d.s.focus=LIST_AREA}
@@ -214,6 +217,7 @@ fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     else if d.kind==COMMENT_LIST {draw_reading(mut d,app,body)}
     else if d.kind==FILTERS {draw_rules(mut d,app,body)}
     else if d.kind==CHANGE_ID {draw_id(mut d,app,body)}
+    else if d.kind==LOGIN_VIEW {draw_login(mut d,app,body)}
     else {draw_info(mut d,app,body)}
     for i in first..d.s.hits.len() {
         let r=d.s.hits[i].area
@@ -238,7 +242,8 @@ fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     while i<app.windows.len() {
         let d=std.mem.replace(mut app.windows[i],Dialog {})
         let hw=d.s.hwnd
-        if !d.close && Win.minimized(hw)==0 {
+        if d.close && d.kind==LOGIN_VIEW && hw==app.web.hwnd {login_close_request(mut app,mut d)}
+        if !d.close && Win.minimized(hw)==0 && (d.kind!=LOGIN_VIEW || !app.web.hidden) {
             if d.kind==COMMENT_LIST && now>=d.refresh {d.refresh=now+240;d.s.dirty=true}
             if d.s.hot!=0 && now>=d.s.since+450 && d.current<d.s.since+450 {d.s.dirty=true}
             if d.s.dirty {
@@ -247,6 +252,7 @@ fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
             }
         }
         if d.close {
+            if d.kind==LOGIN_VIEW && hw==app.web.hwnd {close_account(mut app,WEB_OPEN_ERROR,true)}
             let active=Win.foreground()==hw
             destroy_dialog(mut d)
             let _=app.windows.try_remove(i)

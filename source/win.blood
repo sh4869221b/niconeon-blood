@@ -29,6 +29,14 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn raw_copy(arg0: u64, arg1: u64, arg2: u64) = "RtlMoveMemory"
+    fn srw_unlock(arg0: u64) = "ReleaseSRWLockExclusive"
+    fn srw_lock(arg0: u64) = "AcquireSRWLockExclusive"
+    fn trust(arg0: u64, arg1: Guid, @ptr mut arg2: [u64]) -> i32 = "WinVerifyTrust"
+    fn dll_free(arg0: u64) -> i32 = "FreeLibrary"
+    fn proc_address(arg0: u64, @ptr arg1: [u8]) -> u64 = "GetProcAddress"
+    fn load_dll(@ptr arg0: [u16], arg1: u64, arg2: u32) -> u64 = "LoadLibraryExW"
+    fn reg_string(arg0: i64, @ptr arg1: [u16], @ptr arg2: [u16], arg3: u32, arg4: u64, @ptr mut arg5: [u16], @ptr mut arg6: [u32]) -> i32 = "RegGetValueW"
     fn mem_stream(@ptr arg0: [u8], arg1: u32) -> u64 = "SHCreateMemStream"
     fn clip_format(@ptr arg0: [u16]) -> u32 = "RegisterClipboardFormatW"
     fn machine(arg0: u64, @ptr mut arg1: [u16], @ptr mut arg2: [u16]) -> i32 = "IsWow64Process2"
@@ -179,6 +187,16 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn wv_event(arg0: u64, arg1: u64, arg2: u64, @ptr mut arg3: [u64]) -> i32
+    @indirect fn wv_pair(arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> i32
+    @indirect fn wv_address(arg0: u64, arg1: u64, arg2: u64) -> i32
+    @indirect fn wv_script(arg0: u64, arg1: u64, @ptr arg2: [u16], arg3: u64) -> i32
+    @indirect fn wv_text(arg0: u64, arg1: u64, @ptr arg2: [u16]) -> i32
+    @indirect fn wv_box(arg0: u64, arg1: u64, @ptr arg2: [i32]) -> i32
+    @indirect fn wv_verb(arg0: u64, arg1: u64) -> i32
+    @indirect fn wv_value(arg0: u64, arg1: u64, @ptr mut arg2: [u32]) -> i32
+    @indirect fn wv_int(arg0: u64, arg1: u64, arg2: u32) -> i32
+    @indirect fn wv_environment(arg0: u64, arg1: u32, arg2: u32, @ptr arg3: [u16], arg4: u64, arg5: u64) -> i32
     @indirect fn image_bytes(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u8], arg4: u32, @ptr arg5: [u32], @ptr mut arg6: [u64]) -> i32
     @indirect fn wic_pixels(arg0: u64, arg1: u64, arg2: u64, arg3: u32, arg4: u32, @ptr mut arg5: [u8]) -> i32
     @indirect fn wic_resize(arg0: u64, arg1: u64, arg2: u64, arg3: u32, arg4: u32, arg5: u32) -> i32
@@ -256,6 +274,12 @@ extern service Com {
     @indirect fn present(fp: u64, p: u64, arg0: u32, arg1: u32) -> i32
 }
 extern service Callbacks {
+    @c_symbol("bn_past") fn past_fn() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bn_web_purge") fn web_purge() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("bn_web_callback") fn web_callback() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("bn_web_release") fn web_release() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bn_web_add") fn web_add() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bn_web_query") fn web_query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
     @c_symbol("bn_thumbnail") fn thumbnail_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_open") fn open_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_window") fn window_fn() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>

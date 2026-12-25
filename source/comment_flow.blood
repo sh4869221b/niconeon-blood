@@ -14,12 +14,16 @@ struct CommentFlow {
     id_from_file:bool=false
     detail:str=""
     saved:str=""
+    past:PastFetch=PastFetch {}
+    page_result:str=""
+    past_summary:str=""
     warning:str=""
     since:u64=0
     revision:u64=0
     last_heat_width:u64=0
 }
 fn stop_lookup(mut flow:CommentFlow) needs {Win} {
+    discard_past(mut flow)
     retire(mut flow.stale,mut flow.job)
     retire(mut flow.stale,mut flow.write)
     flow.op=0
@@ -140,9 +144,11 @@ fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,
     app.flow.source=op
     app.flow.seed=op==PUBLIC && result.complete && history_valid(result.rows)
     app.flow.saved=""
+    app.flow.past_summary=""
     app.m.source=source
     app.m.all=result.rows.clone()
     apply_filters(mut app)
+    if op==PUBLIC {plan_past(mut app)}
     if op==PUBLIC && result.complete && !app.m.config.offline {
         let q=CommentQuery {op:STORE,profile:app.m.profile.clone(),video:app.m.video_id.clone(),rows:app.m.all.clone()}
         retire(mut app.flow.stale,mut app.flow.write)
@@ -219,7 +225,7 @@ fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
         refresh_badge(mut app)
         return
     }
-    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || app.flow.job.thread!=0 {return}
+    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || app.flow.job.thread!=0 || app.flow.past.phase!=0 {return}
     if id==HISTORY_ADD && !app.flow.seed {return}
     if id==HISTORY_REFRESH && app.m.config.offline {return}
     app.flow.auto=false

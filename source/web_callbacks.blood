@@ -1,0 +1,178 @@
+namespace player
+
+// Microsoft.Web.WebView2 1.0.4191.47 WebView2.h. Only IUnknown and the
+// handler's own IID are supported. All WebView event invocations are STA.
+const WEB_ENV:u64=1
+const WEB_CONTROLLER:u64=2
+const WEB_EXECUTE:u64=3
+const WEB_CLEARED:u64=4
+const WEB_NAV:u64=5
+const WEB_LOAD:u64=6
+const WEB_POPUP:u64=7
+const WEB_PERMIT:u64=8
+const WEB_FAIL:u64=9
+const WEB_DOWNLOAD:u64=10
+const WEB_EXTERNAL:u64=11
+const MAX_WEB_JSON:u64=16908288
+
+fn handler_iid(kind:u64) -> Guid {
+    match kind {
+        WEB_ENV=>Guid {a:0x4bd2c9d84e8a3389,b:0x4dc16cee4f12b5b6},
+        WEB_CONTROLLER=>Guid {a:0x4260c9b76c4819f3,b:0x8cf6e7bdf5c92781},
+        WEB_EXECUTE=>Guid {a:0x4bcacc6749511172,b:0xccc4f41271132399},
+        WEB_CLEARED=>Guid {a:0x49b21d1de9710a06,b:0xe56a84356f223482},
+        WEB_NAV=>Guid {a:0x432bf36d9adbe429,b:0xe376bd1f88f8dc9d},
+        WEB_LOAD=>Guid {a:0x4f981c49d33a35bf,b:0x1cfe33056e00ab93},
+        WEB_POPUP=>Guid {a:0x4989c81cd4c185fe,b:0x5156aba73f2daf97},
+        WEB_PERMIT=>Guid {a:0x4df3c72a15e1c6a3,b:0xfd6becfb97d0d791},
+        WEB_FAIL=>Guid {a:0x42d9990b79e0aea4,b:0xf1c75b2ecc0f1daa},
+        WEB_DOWNLOAD=>Guid {a:0x41cac396efedc989,b:0x2457a545f807f783},
+        WEB_EXTERNAL=>Guid {a:0x43a9816574f712e0,b:0xdf757e59ce0c3fa1},
+        _=>EMPTY
+    }
+}
+fn same_guid(a:Guid,b:Guid) -> bool {a.a==b.a && a.b==b.b}
+/// Stable, separately reference-counted callback storage. No App, Dialog,
+/// string or vector pointers are retained by the browser. A late callback
+/// only updates its own result and frees it when COM drops the last ref.
+fn web_handler(kind:u64) -> u64 needs {Win,Callbacks,std.Unsafe} {
+    let p=Win.alloc(64,104)
+    if p==0 {return 0}
+    let v=std.ffi.MutPtr.from_raw<u64>(p)
+    v.write(p+64)
+    v.write_at(1,1)
+    v.write_at(2,kind)
+    v.write_at(8,Callbacks.web_query().raw())
+    v.write_at(9,Callbacks.web_add().raw())
+    v.write_at(10,Callbacks.web_release().raw())
+    v.write_at(11,if kind==WEB_CLEARED {Callbacks.web_purge().raw()} else {Callbacks.web_callback().raw()})
+    p
+}
+fn web_read(p:u64,index:u64) -> u64 needs {std.Unsafe} {
+    if p==0 {return 0}
+    std.ffi.Ptr.from_raw<u64>(p).read_at(index)
+}
+fn web_write(p:u64,index:u64,value:u64) needs {std.Unsafe} {
+    if p!=0 {std.ffi.MutPtr.from_raw<u64>(p).write_at(index,value)}
+}
+fn web_take(p:u64) -> u64 needs {std.Unsafe} {
+    let value=web_read(p,4)
+    web_write(p,4,0)
+    value
+}
+fn web_ref(p:u64,increment:bool) -> u32 needs {Win,std.Unsafe} {
+    Win.srw_lock(p+96)
+    let n=web_read(p,1)
+    n=if increment {n+1} else {n-1}
+    web_write(p,1,n)
+    Win.srw_unlock(p+96)
+    n.to_u32()
+}
+@c_fn("bn_web_query")
+pub fn handler_query(p:u64,iid:u64,out:u64) -> i32 {
+    provide {std.Unsafe} {provide {Win} {
+        if out==0 || iid==0 {return -2147467261i32}
+        let guid=std.ffi.Ptr.from_raw<Guid>(iid).read()
+        let unknown=Guid {a:0,b:0x46000000000000c0}
+        if !same_guid(guid,unknown) && !same_guid(guid,handler_iid(web_read(p,2))) {
+            web_write(out,0,0)
+            return -2147467262i32
+        }
+        let _=web_ref(p,true)
+        web_write(out,0,p)
+        0i32
+    }}
+}
+@c_fn("bn_web_add")
+pub fn handler_add(p:u64) -> u32 {
+    provide {std.Unsafe} {provide {Win} {web_ref(p,true)}}
+}
+@c_fn("bn_web_release")
+pub fn handler_release(p:u64) -> u32 {
+    provide {std.Unsafe} {provide {Win,Com} {
+        let n=web_ref(p,false)
+        if n==0 {
+            let kind=web_read(p,2)
+            let data=web_take(p)
+            if data!=0 {
+                if kind==WEB_EXECUTE {let _=Win.free(data)}
+                else if kind==WEB_ENV || kind==WEB_CONTROLLER {
+                    if kind==WEB_CONTROLLER {let _=Com.wv_verb(slot(data,24),data)}
+                    release(data)
+                }
+            }
+            let _=Win.free(p)
+        }
+        n
+    }}
+}
+fn succeeded(hr:u64) -> bool {(hr&0x80000000)==0}
+fn web_result(p:u64,kind:u64,hr:u64,obj:u64) needs {Win,Com,std.Unsafe} {
+    if web_read(p,3)!=0 {return}
+    web_write(p,3,2)
+    if !succeeded(hr) || obj==0 {return}
+    if kind==WEB_EXECUTE {
+        let n=Win.length(obj).to_u64()
+        if n==0 || n>MAX_WEB_JSON {return}
+        let mem=Win.alloc(0,2*n)
+        if mem==0 {return}
+        Win.raw_copy(mem,obj,2*n)
+        web_write(p,4,mem)
+        web_write(p,5,n)
+    } else {
+        let _=Com.release(slot(obj,1),obj)
+        web_write(p,4,obj)
+    }
+    web_write(p,3,1)
+}
+fn web_script_result(p:u64) -> str needs {Win,std.Unsafe} {
+    if web_read(p,3)!=1 || web_read(p,2)!=WEB_EXECUTE {return ""}
+    let n=web_read(p,5)
+    let content=Vec.filled<u16>(n,0)
+    Win.load_wide(mut content,web_read(p,4),2*n)
+    std.utf16.utf16_to_utf8_lossy(content)
+}
+fn report_navigation(p:u64,kind:u64,arg:u64) needs {Win,Com,std.Unsafe} {
+    if kind==WEB_NAV && (web_read(p,6)!=0 || web_source(arg,3)==0) {
+        let _=Com.wv_int(slot(arg,8),arg,1)
+        return
+    }
+    let id:[u64;1]=[0]
+    let index=if kind==WEB_NAV {9u64} else {5u64}
+    if Com.out(slot(arg,index),arg,mut id)<0 {web_write(p,3,2);return}
+    web_write(p,7,id[0])
+    if kind==WEB_NAV {web_write(p,3,1);return}
+    let ok:[u32;1]=[0]
+    let success=Com.wv_value(slot(arg,3),arg,mut ok)>=0 && ok[0]!=0
+    web_write(p,3,if success {1u64} else {2u64})
+}
+@c_fn("bn_web_callback")
+pub fn handler_invoke(p:u64,a:u64,b:u64) -> i32 {
+    provide {std.Unsafe} {provide {Win,Com} {
+        let kind=web_read(p,2)
+        if kind<=WEB_EXECUTE {web_result(p,kind,a,b)}
+        else if kind==WEB_FAIL {web_write(p,3,2)}
+        else if b!=0 {
+            if kind==WEB_NAV || kind==WEB_LOAD {report_navigation(p,kind,b)}
+            else if kind==WEB_POPUP {let _=Com.wv_int(slot(b,6),b,1)}
+            else if kind==WEB_DOWNLOAD {let _=Com.wv_int(slot(b,5),b,1);let _=Com.wv_int(slot(b,9),b,1)}
+            else if kind==WEB_PERMIT {let _=Com.wv_int(slot(b,7),b,2)}
+            else if kind==WEB_EXTERNAL {let _=Com.wv_int(slot(b,7),b,1)}
+        }
+        0i32
+    }}
+}
+@c_fn("bn_web_purge")
+pub fn handler_purge(p:u64,hr:u64) -> i32 {
+    provide {std.Unsafe} {
+        web_write(p,3,if succeeded(hr) {1u64} else {2u64})
+        0i32
+    }
+}
+test "tracked COM interfaces are distinct, HRESULT reads the low signed word" {
+    for i in WEB_ENV..WEB_EXTERNAL+1 {
+        assert !same_guid(handler_iid(i),EMPTY)
+        for j in 1..i {assert !same_guid(handler_iid(i),handler_iid(j))}
+    }
+    assert succeeded(0) && succeeded(1) && !succeeded(0x80004005) && !succeeded(0xffffffff80004005)
+}

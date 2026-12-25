@@ -125,13 +125,19 @@ fn draw_settings(mut d:Dialog,app:App,body:Rect) needs {Win,Com,std.Unsafe} {
         choice_bar(mut d.s,y+61.0,["オフ","100 件","300 件","500 件"],GOAL_ID,goal_index(c.goal))
         edit_line(mut d,y+105.0,"例  750","件数を適用","")
         option_hint(mut d.s,y+149.0,"ファイル名の動画IDを使用。最大 3 ページ、取得間隔は 1 分以上です")
-        option_title(mut d.s,y+194.0,"ニコニコ   ·   ${app.m.login_status}")
+        let status=rect(22.0,y+194.0,w-44.0,27.0)
+        fit_label(mut d.s,status,"ニコニコ   ·   ${app.m.login_status}",13.5,d.s.palette.text,true)
+        hit(mut d.s,997,status,app.m.login_status,false)
         option_hint(mut d.s,y+226.0,"Windows の WebView2 で公式サイトにログインします")
-        if !c.offline {
+        if c.clear_login {
+            option_hint(mut d.s,y+266.0,"ログアウトが完了するまでログインと状態確認を停止します")
+        } else if !c.offline {
             primary(mut d.s,LOGIN,rect(22.0,y+263.0,width,38.0),"ニコニコ公式ログイン")
             button(mut d.s,CHECK_LOGIN,rect(30.0+width,y+263.0,width,38.0),"ログイン状態を再確認",false)
         } else {option_hint(mut d.s,y+266.0,"オフライン中です。ログインと再確認は停止しています")}
-        if d.more {
+        if c.offline {option_hint(mut d.s,y+328.0,"ログアウトするにはオフラインを解除してください")}
+        else if clearing_account(app.web) {option_hint(mut d.s,y+328.0,"サイトデータの消去完了を待っています…")}
+        else if d.more {
             option_hint(mut d.s,y+317.0,"このプロファイルのサイトデータを削除しますか？")
             button(mut d.s,CANCEL,rect(22.0,y+347.0,width,36.0),"キャンセル",true)
             button(mut d.s,LOGOUT_YES,rect(30.0+width,y+347.0,width,36.0),"ログアウトする",false)
@@ -144,8 +150,13 @@ fn draw_id(mut d:Dialog,app:App,r:Rect) needs {Win,Com,std.Unsafe} {
     option_hint(mut d.s,r.y+114.0,"sm・so・nm と数字だけを入力してください")
     option_hint(mut d.s,r.y+145.0,if app.m.config.offline {"保存済みのコメントだけを読み込みます"} else {"現在の動画のコメント取得先が切り替わります"})
 }
-fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win} {
+fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
+    if n!=app.m.config.goal || n==0 {cancel_past(mut app,true)}
     app.m.config.goal=n
+    if n==0 && !clearing_account(app.web) {
+        app.m.config.restore_login=false
+        close_account(mut app,"セッションの自動再開はオフです",false)
+    } else if can_restore(app.m.config) && app.web.phase==0 {app.request=RESTORE_LOGIN}
     set_input(mut d,"$n",false)
     say(mut d,if n==0 {"自動取得をオフにしました"} else {"取得目標を $n 件に変更しました"},false)
     mark_dirty(mut app)

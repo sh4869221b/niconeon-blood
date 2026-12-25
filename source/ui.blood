@@ -51,7 +51,7 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
                 let sizes=std.ffi.MutPtr.from_raw<i32>(l)
                 let dpi=Win.dpi_for(h).to_i32()
                 let kind=Win.user_get(h,24)
-                let width=if kind==0 {420i32} else {456i32}
+                let width=if kind==0 {420i32} else if kind==LOGIN_VIEW {580i32} else {456i32}
                 let height=if kind==0 || kind==CHANGE_ID {338i32} else {444i32}
                 sizes.write_at(6,width*dpi/96)
                 sizes.write_at(7,height*dpi/96)

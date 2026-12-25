@@ -1,0 +1,158 @@
+namespace player
+
+fn waiting_for_past(web:Browser) -> bool {
+    web.phase==WEB_ACTIVE || (loading_account(web) && web.mode==RESTORE_LOGIN)
+}
+fn plan_past(mut app:App) {
+    let flow=app.flow
+    if !flow.auto || !flow.seed || !flow.id_from_file || flow.source!=PUBLIC || flow.blocked ||
+       app.m.config.offline || app.m.config.goal==0 || app.m.demo || !valid_id(app.m.video_id) {return}
+    app.flow.auto=false
+    if app.past_guard.stopped {app.flow.past_summary=PAST_STOPPED;return}
+    if !waiting_for_past(app.web) {app.flow.past_summary=PAST_LOGIN;return}
+    app.flow.past=PastFetch {phase:PAST_PENDING,id:app.m.video_id.clone(),goal:app.m.config.goal}
+    app.flow.past_summary=if app.web.phase==WEB_ACTIVE {"過去分を確認中…"} else {"起動時のログイン確認を待っています…"}
+}
+fn discard_past(mut flow:CommentFlow) needs {Win} {
+    retire(mut flow.stale,mut flow.past.job)
+    flow.past=PastFetch {}
+    flow.page_result=""
+}
+fn cancel_past(mut app:App,notify:bool) needs {Win,Com,std.Unsafe} {
+    let busy=app.flow.past.phase!=0 || app.web.phase==WEB_HISTORY
+    if app.web.phase==WEB_HISTORY {abort_web_job(mut app.web)}
+    discard_past(mut app.flow)
+    if busy && notify {
+        app.flow.past_summary="過去コメントの自動取得を中止しました"
+        app.s.dirty=true
+        refresh_dialogs(mut app)
+    }
+}
+fn stop_past(mut app:App,message:str,block:bool) needs {Win,Com,std.Unsafe} {
+    cancel_past(mut app,false)
+    app.flow.past_summary=message.clone()
+    if block {
+        app.past_guard.stopped=true
+        if message==PAST_LOGIN {let _=save_account(mut app,false,false)}
+        close_account(mut app,message,true)
+    }
+    refresh_dialogs(mut app)
+    app.s.dirty=true
+}
+fn past_payload(mut app:App,phase:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    let p=app.flow.past
+    let need=std.num.min(p.goal-p.cached-p.staged,MAX_ROWS-p.rows.len())
+    let query=PastPayload {action:phase,profile:app.m.profile.clone(),video:p.id.clone(),before:p.before,
+        need,rows:if phase==PAST_BASE {app.m.all.clone()} else {p.rows.clone()},tag:p.tag.clone()}
+    if phase==PAST_PAGE {query.page=std.mem.replace(mut app.flow.page_result,"")}
+    app.flow.past.job=submit(Callbacks.past_fn().raw(),std.json.encode(query))
+    if app.flow.past.job.thread==0 {stop_past(mut app,"過去分を処理できません。履歴は変更していません",false);return}
+    app.flow.past.phase=phase
+}
+fn past_progress(p:PastFetch) -> str {
+    "過去分 ${p.cached+p.staged} / ${p.goal} 件   保存済み ${p.cached} 件   追加 ${p.staged} 件"
+}
+fn past_success(mut app:App) needs {Win,Callbacks,std.Unsafe} {
+    let p=std.mem.replace(mut app.flow.past,PastFetch {})
+    let result=CommentData {ok:true,complete:true,matched:true,rows:p.rows.clone(),added:p.staged,saved:p.staged>0}
+    install_rows(mut app,SAVE_HISTORY,mut result)
+    app.flow.past_summary=past_progress(p)
+    if p.reason!="" {app.flow.past_summary="${app.flow.past_summary}   ·   ${p.reason}"}
+    refresh_badge(mut app)
+    refresh_dialogs(mut app)
+}
+fn next_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    let rows=app.flow.past.rows.len()
+    let p=PastFetch {phase:app.flow.past.phase,before:app.flow.past.before,goal:app.flow.past.goal,
+        page:app.flow.past.page,cached:app.flow.past.cached,staged:app.flow.past.staged,reason:app.flow.past.reason.clone()}
+    if p.phase==PAST_BASE {
+        app.flow.past.until=now+PAST_DURATION
+        if p.cached==p.goal {past_success(mut app);return}
+    } else if p.phase==PAST_PAGE {
+        if p.staged==0 {let reason=p.reason.clone();stop_past(mut app,reason,false);return}
+        if p.reason!="" || p.staged+p.cached>=p.goal || rows==MAX_ROWS || p.page>=PAGE_LIMIT || p.before==0 {
+            if p.reason=="" && p.staged+p.cached<p.goal {
+                app.flow.past.reason=if rows==MAX_ROWS {PAST_CAPACITY} else if p.page>=PAGE_LIMIT {PAST_BUDGET} else {PAST_CURSOR}
+            }
+            app.flow.past_summary="履歴にまとめて保存しています…"
+            past_payload(mut app,PAST_PUBLISH)
+            return
+        }
+    }
+    app.flow.past.phase=PAST_DELAY
+    app.flow.past_summary="${past_progress(p)}   ·   ${p.page+1} ページ目の通信待ち（間隔 1 分）"
+}
+fn take_past(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    let phase=app.flow.past.phase
+    if !ready_job(app.flow.past.job) {return}
+    let data=collect(app.flow.past.job,false)
+    app.flow.past.job=Job {}
+    let answer=std.json.decode_bytes<PastResponse>(data) ?? PastResponse {error:PAST_BAD,block:phase==PAST_PAGE}
+    if answer.error!="" {stop_past(mut app,answer.error,answer.block);return}
+    if phase==PAST_PUBLISH {
+        if answer.count!=app.flow.past.rows.len() {stop_past(mut app,HISTORY_FAILED,false);return}
+        past_success(mut app)
+        return
+    }
+    if phase==PAST_BASE {
+        app.flow.past.cached=answer.count
+        app.flow.past.tag=answer.tag.clone()
+    } else {
+        app.flow.past.staged+=answer.count
+        app.flow.past.reason=answer.reason.clone()
+    }
+    app.flow.past.before=answer.next
+    app.flow.past.rows=answer.rows.clone()
+    next_past(mut app,now)
+    refresh_dialogs(mut app)
+}
+fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+    let phase=app.flow.past.phase
+    if phase==0 {
+        if app.web.phase==WEB_HISTORY {abort_web_job(mut app.web)}
+        return
+    }
+    if app.m.config.offline || app.m.config.goal!=app.flow.past.goal || app.m.video_id!=app.flow.past.id ||
+        app.flow.source!=PUBLIC || app.m.media=="" || app.m.demo {
+        cancel_past(mut app,true)
+        return
+    }
+    let now=Win.ticks()
+    if phase==PAST_PENDING {
+        if !waiting_for_past(app.web) {stop_past(mut app,PAST_LOGIN,false);return}
+        if app.web.phase==WEB_ACTIVE {past_payload(mut app,PAST_BASE)}
+        return
+    }
+    if app.flow.past.until!=0 && now>=app.flow.past.until && phase!=PAST_PUBLISH {
+        stop_past(mut app,PAST_TIME,true)
+        return
+    }
+    if phase==PAST_WEB {
+        let raw=app.flow.page_result
+        if raw!="" {
+            if !raw.starts_with("{") {stop_past(mut app,page_error(raw),true);return}
+            past_payload(mut app,PAST_PAGE)
+        } else if app.web.phase!=WEB_HISTORY {stop_past(mut app,PAST_NETWORK,true)}
+        return
+    }
+    if phase==PAST_DELAY {
+        if app.web.phase!=WEB_ACTIVE {stop_past(mut app,PAST_LOGIN,false);return}
+        let first=app.flow.past.page==0
+        if !first && now<app.past_guard.next {return}
+        let message=reserve_past(mut app.past_guard,app.flow.past.id,now,first)
+        if message!="" {stop_past(mut app,message,false);return}
+        if !begin_web_request(mut app.web,app.flow.past.id,app.flow.past.before) {stop_past(mut app,PAST_NETWORK,true);return}
+        app.flow.past.page+=1
+        app.flow.past.phase=PAST_WEB
+        app.flow.past_summary="${past_progress(app.flow.past)}   ·   ${app.flow.past.page} ページ目を取得中…"
+        refresh_dialogs(mut app)
+        return
+    }
+    take_past(mut app,now)
+}
+test "manual login, logout and hidden session checks cannot race an automatic fetch" {
+    assert !waiting_for_past(Browser {mode:LOGIN,phase:WEB_SHOWING})
+    assert waiting_for_past(Browser {mode:RESTORE_LOGIN,phase:WEB_TESTING})
+    assert !waiting_for_past(Browser {mode:LOGOUT_YES,phase:WEB_CLEARING})
+    assert waiting_for_past(Browser {mode:LOGIN,phase:WEB_ACTIVE})
+}
