@@ -1,0 +1,25 @@
+namespace player
+
+/// Test executable only. The packaged player has its own unchanged entry.
+fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
+    let q=launch()
+    if q.invalid || !q.explicit || !basename(parent_dir(q.profile)).starts_with("NiconeonProbe-") {
+        log("probe=isolated-profile-required")
+        return 1u8
+    }
+    if Win.dpi_context(-4)==0 {let _=Win.dpi()}
+    if Win.co(0,2)<0 {log("probe=com-failed");return 2u8}
+    defer {Win.unco()}
+    if Win.mf_start(0x20070,0)<0 {log("probe=mf-failed");return 3u8}
+    defer {let _=Win.mf_stop()}
+    if !probe_handlers() {log("probe=com-handler-failed");return 4u8}
+    log("probe=com-handlers-ok")
+    if !probe_comment_data(q.profile) {log("probe=history-failed");return 5u8}
+    log("probe=cache-and-history-ok")
+    if !probe_web(q.profile) {log("probe=webview2-failed");return 6u8}
+    log("probe=complete")
+    0u8
+}
+pub fn main() -> u8 {
+    provide {std.Unsafe} {provide {Win,Callbacks,Com} {native_probe()}}
+}

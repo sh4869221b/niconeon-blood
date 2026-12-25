@@ -1,0 +1,35 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$path = (Resolve-Path (Join-Path $PSScriptRoot '../dist/NiconeonProbe.exe')).Path
+if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
+    throw 'Native integration executable does not match the build.'
+}
+$trial = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonProbe-' + [guid]::NewGuid().ToString('N'))
+$start = [Diagnostics.ProcessStartInfo]::new()
+$start.FileName = $path
+$start.UseShellExecute = $false
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
+$start.ArgumentList.Add('--profile-dir')
+$start.ArgumentList.Add($trial)
+$p = [Diagnostics.Process]::Start($start)
+$out = $p.StandardOutput.ReadToEndAsync()
+$err = $p.StandardError.ReadToEndAsync()
+try {
+    if (-not $p.WaitForExit(200000)) { throw 'Native integration timeout' }
+    $trace = $out.GetAwaiter().GetResult()
+    $trace -split '\r?\n' | Where-Object { $_ -cmatch '^probe=[a-zA-Z0-9_-]+$' } | Write-Output
+    if ($p.ExitCode -ne 0 -or $trace -notmatch 'probe=complete') {
+        throw "Native integration failed, exit code $($p.ExitCode)"
+    }
+    if ($trace -match 'probe=webview2-skipped') {
+        Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
+    }
+} finally {
+    if (-not $p.HasExited) { $p.Kill($true) }
+    $p.Dispose()
+}

@@ -1,0 +1,50 @@
+namespace player
+
+fn fake_page() -> str {
+    r#"{"targets":"[{\"id\":\"105\",\"fork\":\"main\"}]","page":"{\"meta\":{\"status\":200},\"data\":{\"threads\":[{\"id\":\"105\",\"fork\":\"main\",\"commentCount\":2,\"comments\":[{\"body\":\"一件目\",\"vposMs\":710,\"id\":\"new_1\",\"postedAt\":\"2021-01-01T00:00:00Z\",\"userId\":\"11899172\",\"commands\":[\"big\",\"red\"]},{\"body\":\"二件目\",\"vposMs\":350,\"id\":\"new_2\",\"postedAt\":\"2020-01-01T00:00:00Z\",\"userId\":\"11899172\"}]}]}}"}"#
+}
+fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
+    let signing=signer(profile)
+    defer {close_signer(mut signing)}
+    if signing.provider==0 {return false}
+    let rows:Vec<Comment>=[Comment {body:"現行コメント",ms:1200,origin:mac(signing,"history/identity","seed"),posted:1640995200,main:true}]
+    let store=CommentQuery {profile:profile.clone(),video:"sm9",op:STORE,rows:rows.clone()}
+    let job=send_query(store)
+    if job.thread==0 || Win.wait(job.thread,10000)!=0 || !receive_comments(job).saved {return false}
+    let cached=cache_read(profile,"sm9",false,signing)
+    if !cached.data.ok || cached.data.rows.len()!=1 || cached.data.rows[0].body!="現行コメント" {return false}
+    log("probe=stored-guest-valid")
+    let base=past_work(PastPayload {action:PAST_BASE,profile:profile.clone(),video:"sm9",rows:rows.clone(),need:100},0)
+    if base.error!="" || base.next!=1640995201 || base.count!=0 || !hash_string(base.tag) {return false}
+    let page=PastPayload {action:PAST_PAGE,profile:profile.clone(),video:"sm9",rows:rows.clone(),page:fake_page(),before:base.next,need:100}
+    let answer=past_work(page,0)
+    if answer.error!="" || answer.count!=2 || answer.rows.len()!=3 || answer.next!=1577836801 {return false}
+    if answer.rows[0].body!="二件目" || answer.rows[1].size!=38 || answer.rows[0].poster!=answer.rows[1].poster || !token_valid(answer.rows[0].poster) {return false}
+    if !cache_read(profile,"sm9",true,signing).data.missing {return false}
+    let publish=PastPayload {action:PAST_PUBLISH,profile:profile.clone(),video:"sm9",tag:base.tag.clone(),rows:answer.rows.clone()}
+    let stop=Win.create_event(0,1,1,0)
+    if stop==0 {return false}
+    let cancelled=past_work(publish,stop)
+    let _=Win.shut(stop)
+    if cancelled.error!=OP_CANCELLED || !cache_read(profile,"sm9",true,signing).data.missing {return false}
+    let malformed=page.clone()
+    malformed.page=fake_page().replace("2020-01-01","not-a-date")
+    let bad=past_work(malformed,0)
+    if !bad.block || bad.error=="" || !cache_read(profile,"sm9",true,signing).data.missing {return false}
+    log("probe=history-abort-and-malformed-preserve-original")
+    let saved=past_work(publish,0)
+    if saved.error!="" || saved.count!=3 {return false}
+    let history=cache_read(profile,"sm9",true,signing)
+    if !history.data.ok || history.data.rows.len()!=3 || history.doc.raw.contains("11899172") {return false}
+    if past_work(publish,0).error!=HISTORY_FAILED {return false}
+    let all=past_work(PastPayload {action:PAST_BASE,profile:profile.clone(),video:"sm9",rows:rows.clone(),need:2},0)
+    if all.count!=2 || all.rows.len()!=3 {return false}
+    let reread=cache_read(profile,"sm9",true,signing)
+    if reread.doc.raw!=history.doc.raw {return false}
+    log("probe=stale-write-refused")
+    let broken=history.doc.raw.replace("二件目","不正な変更")
+    if broken==history.doc.raw || !atomic_write(history.doc.path,broken,true) {return false}
+    if cache_read(profile,"sm9",true,signing).data.error!=HISTORY_BAD {return false}
+    if past_work(publish,0).error=="" || open_doc(history.doc.path,MAX_SIDECAR).raw!=broken {return false}
+    true
+}
