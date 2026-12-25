@@ -1,0 +1,261 @@
+namespace player
+
+const TAB_ID:u64=1000
+const THEME_ID:u64=1010
+const FPS_ID:u64=1020
+const GOAL_ID:u64=1030
+const HIDE_START:u64=1040
+const SHOW_END:u64=1041
+const AUTO_FULL:u64=1042
+const EDIT_FIELD:u64=1043
+const APPLY:u64=1044
+const RESET:u64=1045
+const REMOVE:u64=1046
+const ABORT_EDIT:u64=1047
+const CURRENT_ROW:u64=1048
+const DETAILS:u64=1049
+const COPY_INFO:u64=1050
+const RULE_EDIT_ID:u64=1100
+const RULE_DEL_ID:u64=1200
+const LIST_ACTION:u64=20000
+const LIST_AREA:u64=36000
+const LIST_BAR:u64=36001
+const RATE_PICK:u64=37000
+const SET_VOLUME:u64=37100
+const DIALOG_BACK:u64=37101
+const LOGIN_VIEW:u64=37102
+const RESTORE_LOGIN:u64=37103
+const LOGOUT_YES:u64=37104
+const SHOT_RATE: u64=37105
+const CANCEL_PAST:u64=37106
+const DIALOG_CONTENT:u64=37107
+const SELECTED_ROW:u64=37108
+const LOGIN_CONFIRM:u64=37109
+
+struct Dialog {
+    s:Screen=Screen {}
+    g:Graphics=Graphics {}
+    kind:u64=0
+    tab:u64=0
+    text:str=""
+    message:str=""
+    problem:bool=false
+    editing:u64=0
+    selected:u64=0
+    top:u64=0
+    page:u64=1
+    count:u64=0
+    row_height:f32=38.0
+    more:bool=false
+    close:bool=false
+    restore:bool=false
+    detail:str=""
+    first_batch:bool=true
+    media:str=""
+    change:u64=0
+    refresh:u64=0
+    current:u64=0
+    scroll_max:u64=0
+    prior_focus:u64=0
+    origin:f32=0.0
+}
+fn dialog_title(kind:u64) -> str {
+    match kind {
+        SETTINGS=>"設定",SHORTCUTS=>"ショートカットキー",ABOUT=>"バージョン情報",
+        FILTERS=>"本文フィルター",CHANGE_ID=>"動画IDを指定",
+        COMMENT_LIST=>"コメント一覧・NGユーザー",LOGIN_VIEW=>"ニコニコ公式ログイン",_=>"Niconeon"
+    }
+}
+fn say(mut d:Dialog,message:str,bad:bool) {
+    d.message=message.clone()
+    d.problem=bad
+    d.s.dirty=true
+}
+fn initial_text(mut d:Dialog,m:Model) {
+    d.text=if d.kind==SETTINGS {
+        match d.tab {
+            0=>"${m.start_volume}",1=>speed_text(m.config.speed),2=>"${m.config.font}",_=>"${m.config.goal}"
+        }
+    } else if d.kind==CHANGE_ID {m.video_id.clone()} else {""}
+}
+fn set_input(mut d:Dialog,text:str,focus:bool) needs {Win} {
+    d.text=text.clone()
+    d.s.edit_id=0
+    if focus {d.s.focus=EDIT_FIELD}
+    d.s.dirty=true
+}
+fn change_tab(mut d:Dialog,tab:u64,m:Model) needs {Win} {
+    d.tab=tab
+    d.editing=0
+    d.selected=0
+    d.top=0
+    d.s.scroll=0
+    d.count=0
+    d.message=""
+    d.more=false
+    d.s.focus=TAB_ID+tab
+    d.s.edit_id=0
+    d.s.dirty=true
+    let _=Win.set_focus(d.s.hwnd)
+    if d.kind==SETTINGS {
+        initial_text(mut d,m)
+        if tab==1 {
+            for i in 0..m.config.rates.len() {
+                if m.config.rates[i]==m.config.speed {d.selected=i;d.top=i;break}
+            }
+        }
+    }
+    if d.kind==COMMENT_LIST {d.change=0}
+}
+fn dialog_request(id:u64) -> bool {
+    id==SETTINGS || id==SHORTCUTS || id==ABOUT || id==FILTERS || id==CHANGE_ID ||
+        id==COMMENT_LIST || id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_VIEW
+}
+fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
+    let kind=if id==FONT_EDIT || id==RATE_EDIT {SETTINGS} else {id}
+    let page=if id==FONT_EDIT {2u64} else if id==RATE_EDIT {1u64} else {0u64}
+    if kind==CHANGE_ID && (app.m.media=="" || app.m.demo) {return}
+    for d in mut app.windows {
+        if d.kind!=kind {continue}
+        let _=Win.show(d.s.hwnd,if Win.minimized(d.s.hwnd)!=0 {9u32} else {5u32})
+        let _=Win.raise_window(d.s.hwnd)
+        if id!=kind {change_tab(mut d,page,app.m);d.s.focus=EDIT_FIELD}
+        d.restore=d.restore || restore
+        d.s.dirty=true
+        return
+    }
+    let title=wide("${dialog_title(kind)}  ·  Niconeon")
+    let d=Dialog {kind,restore,prior_focus:app.s.focus,media:app.m.media.clone()}
+    let f=if kind==COMMENT_LIST {774.0f32} else if kind==CHANGE_ID {470.0f32} else {612.0f32}
+    let h=if kind==CHANGE_ID {338.0f32} else if kind==ABOUT {564.0f32} else {654.0f32}
+    let scale=app.s.scale
+    let bounds:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
+    let _=Win.monitor_info(Win.monitor(app.s.hwnd,2),mut bounds)
+    let width=std.num.clamp((f*scale).to_i32(),420i32,std.num.max(420i32,bounds[7]-bounds[5]-24))
+    let height=std.num.clamp((h*scale).to_i32(),335i32,std.num.max(335i32,bounds[8]-bounds[6]-34))
+    let x=bounds[5]+(bounds[7]-bounds[5]-width)/2
+    let y=bounds[6]+(bounds[8]-bounds[6]-height)/2
+    let owner=app.s.hwnd
+    let hw=Win.window(0x40000,wide(CLASS_NAME),title,0x02cf0000,0,0,width.to_u32(),height.to_u32(),owner,0,Win.module(0),0)
+    if hw==0 {tell(mut app.m,"ウィンドウを開けませんでした",true);return}
+    d.s.hwnd=hw
+    let _=Win.user_set(hw,24,kind)
+    let _=Win.place(hw,0,x,y,width,height,0x14)
+    apply_theme(mut d.s,current_theme(app.m.config.theme))
+    if !dialog_graphics(hw,mut d.g) || !refresh_size(mut d.s,mut d.g) {
+        release_graphics(mut d.g)
+        end_screen(mut d.s)
+        tell(mut app.m,"別ウィンドウの描画を初期化できませんでした",true)
+        app.s.dirty=true
+        return
+    }
+    let _=Win.show(hw,5)
+    let _=Win.raise_window(hw)
+    change_tab(mut d,page,app.m)
+    initial_text(mut d,app.m)
+    if id==RATE_EDIT || id==FONT_EDIT || id==CHANGE_ID || id==FILTERS {d.s.focus=EDIT_FIELD}
+    else if kind==COMMENT_LIST {d.s.focus=LIST_AREA}
+    else if kind==ABOUT || kind==SHORTCUTS {d.s.focus=CLOSE_DIALOG}
+    d.s.dirty=true
+    app.windows.push(move d)
+}
+fn destroy_dialog(mut d:Dialog) needs {Win,Com,std.Unsafe} {
+    release_graphics(mut d.g)
+    end_screen(mut d.s)
+}
+fn update_palettes(mut app:App) needs {Win} {
+    let theme=current_theme(app.m.config.theme)
+    apply_theme(mut app.s,theme)
+    for d in mut app.windows {if d.s.hwnd!=0 {apply_theme(mut d.s,theme)}}
+}
+fn refresh_dialogs(mut app:App) {
+    for child in mut app.windows {child.s.dirty=true}
+}
+fn current_text(mut d:Dialog) needs {Win} {
+    if d.s.edit!=0 && d.s.edit_id==EDIT_FIELD && Win.visible(d.s.edit)!=0 {
+        d.text=edit_value(d.s)
+    }
+}
+fn modal_footer(mut d:Dialog) needs {Com,std.Unsafe} {
+    let w=d.s.width
+    let y=d.s.height-58.0
+    let t=d.s.palette
+    box(d.s.paint,rect(0.0,y,w,58.0),t.bar)
+    box(d.s.paint,rect(0.0,y,w,1.0),t.line)
+    let msg=if d.message!="" {d.message.clone()} else {"Esc で閉じる"}
+    let field=rect(20.0,y+5.0,w-144.0,48.0)
+    fit_label(mut d.s,field,msg,12.5,if d.problem {t.danger} else {t.muted},false)
+    hit(mut d.s,990,field,msg,false)
+    button(mut d.s,CLOSE_DIALOG,rect(w-112.0,y+11.0,94.0,35.0),"閉じる",false)
+}
+fn dialog_tabs(mut s:Screen,tabs:[str],active:u64) needs {Com,std.Unsafe} {
+    let w=(s.width-40.0)/tabs.len().to_f32()
+    for i in 0..tabs.len() {
+        let r=rect(20.0+w*i.to_f32(),51.0,w-3.0,33.0)
+        button(mut s,TAB_ID+i,r,tabs[i],i==active)
+    }
+}
+fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
+    if !refresh_size(mut d.s,mut d.g) {return false}
+    begin_screen(mut d.s,d.g)
+    let t=d.s.palette
+    let w=d.s.width
+    let top=if d.kind==SETTINGS || d.kind==COMMENT_LIST {94.0f32} else {52.0f32}
+    box(d.s.paint,rect(0.0,0.0,w,top),t.bar)
+    box(d.s.paint,rect(0.0,top-1.0,w,1.0),t.line)
+    draw_text(mut d.s,rect(21.0,5.0,w-42.0,43.0),dialog_title(d.kind),18.0,t.text,0,true)
+    if d.kind==SETTINGS {dialog_tabs(mut d.s,["一般","速度","コメント","過去・ログイン"],d.tab)}
+    if d.kind==COMMENT_LIST {dialog_tabs(mut d.s,["コメント一覧","NG登録済み  ${app.rules.entries.len()}"],d.tab)}
+    let body=rect(0.0,top,w,maxf(1.0,d.s.height-top-58.0))
+    d.scroll_max=0
+    clip(d.s.paint,body)
+    let first=d.s.hits.len()
+    if d.kind==SETTINGS {draw_settings(mut d,app,body)}
+    else if d.kind==COMMENT_LIST {draw_reading(mut d,app,body)}
+    else if d.kind==FILTERS {draw_rules(mut d,app,body)}
+    else if d.kind==CHANGE_ID {draw_id(mut d,app,body)}
+    else {draw_info(mut d,app,body)}
+    for i in first..d.s.hits.len() {
+        let r=d.s.hits[i].area
+        let y=maxf(r.y,body.y)
+        let h=minf(bottom(r),bottom(body))-y
+        d.s.hits[i].area=rect(r.x,y,r.w,h)
+    }
+    unclip(d.s.paint)
+    modal_footer(mut d)
+    tooltip(mut d.s,Win.ticks())
+    finish_screen(mut d.s,d.g)
+}
+fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.request!=0 {
+        let id=app.request
+        app.request=0
+        if dialog_request(id) {show_dialog(mut app,id,app.reopen_menu)}
+        app.reopen_menu=false
+    }
+    let now=Win.ticks()
+    let i=0u64
+    while i<app.windows.len() {
+        let d=std.mem.replace(mut app.windows[i],Dialog {})
+        let hw=d.s.hwnd
+        if !d.close && Win.minimized(hw)==0 {
+            if d.kind==COMMENT_LIST && now>=d.refresh {d.refresh=now+240;d.s.dirty=true}
+            if d.s.hot!=0 && now>=d.s.since+450 && d.current<d.s.since+450 {d.s.dirty=true}
+            if d.s.dirty {
+                if !draw_dialog(mut d,app) {d.close=true;tell(mut app.m,"別ウィンドウの描画を続けられません",true)}
+                d.current=now
+            }
+        }
+        if d.close {
+            let active=Win.foreground()==hw
+            destroy_dialog(mut d)
+            let _=app.windows.try_remove(i)
+            if active {
+                let _=Win.raise_window(app.s.hwnd)
+                focus_player(mut app,d.prior_focus)
+                if d.restore && app.m.modal==0 && app.m.popup.kind==0 {run_command(mut app,MENU)}
+            }
+            app.s.dirty=true
+        } else {app.windows[i]=move d;i+=1}
+    }
+}

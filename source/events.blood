@@ -140,7 +140,7 @@ fn drop_media(mut app:App) needs {Win} {
         navigate(mut app,real)
         return
     }
-    request_media(mut app,path)
+    request_media(mut app,path,ROUTE_DROP)
 }
 fn is_mouse(id:u32) -> bool {
     id==0x200 || id==0x201 || id==0x202 || id==0x203 || id==0x204 || id==0x205 || id==0x20a || id==0x2a3
@@ -160,7 +160,7 @@ fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
         if h==app.s.hwnd {
             if id==15 {app.s.dirty=true}
             if id==APP_REDRAW {app.s.dirty=true;filter_changed(mut app);continue}
-            if id==APP_THEME {apply_theme(mut app.s,current_theme(app.m.config.theme));continue}
+            if id==APP_THEME {update_palettes(mut app);continue}
             if (id==0x100 || (id==0x104 && key==121 && Win.key(16)<0)) && Win.key(18)>=0 {
                 key_main(mut app,key,Win.key(17)<0,Win.key(16)<0,(l & 0x40000000)!=0)
                 if app.m.done {return}
@@ -176,6 +176,7 @@ fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
             }
             if key==65 && Win.key(17)<0 {let _=Win.send_msg(h,0xb1,0,BAD_HANDLE);continue}
         }
+        if h!=0 && h!=app.s.hwnd && h!=app.s.edit && route_dialog(mut app,h,id,key,l) {continue}
         let _=Win.translate(msg)
         let _=Win.dispatch(msg)
         if id==0x233 {drop_media(mut app)}

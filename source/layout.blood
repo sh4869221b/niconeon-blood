@@ -149,6 +149,7 @@ struct Popup {
 struct Model {
     profile:str=""
     config:Settings=Settings {}
+    start_volume:u64=50
     store:Document=Document {}
     panel_store:Document=Document {}
     lib:Library=Library {}
@@ -195,7 +196,7 @@ struct Model {
     pending_demo:bool=false
     login_status:str="未ログイン"
     undo:str=""
-    diagnostics:str=""
+    diagnostics:Diagnosis=Diagnosis {}
 }
 
 fn tell(mut m:Model, text:str,error:bool) { m.notice=text.clone(); m.problem=error }

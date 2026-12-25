@@ -1,0 +1,224 @@
+namespace player
+
+fn show_selected(mut d:Dialog) {
+    if d.selected<d.top {d.top=d.selected}
+    else if d.selected>=d.top+d.page {d.top=d.selected+1-d.page}
+    d.top=std.num.min(d.top,last_top(d.count,d.page))
+}
+fn start_list(mut d:Dialog,r:Rect,n:u64,row_height:f32) needs {Com,std.Unsafe} {
+    let t=d.s.palette
+    d.row_height=row_height
+    d.page=maxf(1.0,(r.h-8.0)/row_height).to_u64()
+    d.count=n
+    d.top=std.num.min(d.top,last_top(n,d.page))
+    d.selected=std.num.min(d.selected,if n>0 {n-1} else {0u64})
+    hit(mut d.s,LIST_AREA,r,"",true)
+    pill(d.s.paint,r,7.0,t.bar)
+    outline(d.s.paint,r,7.0,1.0,t.line)
+    focus_ring(d.s,LIST_AREA,r)
+    if d.count>d.page {
+        let h=maxf(26.0,(r.h-10.0)*d.page.to_f32()/d.count.to_f32())
+        let y=r.y+5.0+(r.h-h-10.0)*d.top.to_f32()/(n-d.page).to_f32()
+        let bar=rect(right(r)-14.0,r.y,14.0,r.h)
+        hit(mut d.s,LIST_BAR,bar,"スクロール",false)
+        pill(d.s.paint,rect(bar.x+4.0,y,6.0,h),3.0,if d.s.hot==LIST_BAR {t.accent} else {t.muted})
+    }
+}
+fn list_item(mut d:Dialog,r:Rect,j:u64) -> Rect needs {Com,std.Unsafe} {
+    let t=d.s.palette
+    let x=r.x+4.0
+    let y=r.y+4.0+(j-d.top).to_f32()*d.row_height
+    let b=rect(x,y,r.w-if d.count>d.page {19.0f32} else {8.0f32},d.row_height-2.0)
+    hit(mut d.s,LIST_ID+j,b,"",false)
+    if j==d.selected {pill(d.s.paint,b,5.0,if d.s.active {t.select} else {t.inactive})}
+    else if d.s.hot==LIST_ID+j {pill(d.s.paint,b,5.0,t.hover)}
+    b
+}
+fn list_ink(d:Dialog,j:u64) -> u32 {
+    let t=d.s.palette
+    if (j==d.selected && (d.s.active || t.contrast)) || (t.contrast && d.s.hot==LIST_ID+j) {t.on_select} else {t.text}
+}
+fn nearby(rows:[Comment],ms:u64) -> u64 {
+    let lo=0u64
+    let hi=rows.len()
+    while lo<hi {
+        let k=(lo+hi)/2
+        if rows[k].ms<ms {lo=k+1} else {hi=k}
+    }
+    if lo==0 {return 0}
+    if lo>=rows.len() || rows[lo].ms-ms>ms-rows[lo-1].ms {return lo-1}
+    lo
+}
+fn center_row(mut d:Dialog,index:u64) {
+    d.selected=index
+    d.top=std.num.min(move_by(index,d.page/2,d.count,false),last_top(d.count,d.page))
+    d.s.focus=LIST_AREA
+    d.s.dirty=true
+}
+fn history_view(flow:CommentFlow) -> bool {
+    flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
+}
+fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
+    let name=if app.m.media=="" {"動画が選択されていません"} else {basename(app.m.media)}
+    let title=rect(20.0,b.y+6.0,b.w-172.0,28.0)
+    fit_label(mut d.s,title,name,14.0,d.s.palette.text,true)
+    hit(mut d.s,982,title,name,false)
+    if d.tab==0 && app.m.rows.len()!=0 {
+        button(mut d.s,CURRENT_ROW,rect(b.w-145.0,b.y+5.0,125.0,30.0),"再生位置へ",false)
+    }
+    if d.tab==1 {
+        option_hint(mut d.s,b.y+36.0,if app.rules.invalid_posters {BAD_POSTERS} else {"このプロファイルだけで使える記号です。解除すると該当する弾幕が戻ります"})
+        return
+    }
+    let hidden="本文で非表示  ${app.rules.hidden_text} 件     NG非表示  ${app.rules.hidden_posters} 件"
+    let limit=if d.detail!="" {"    ${d.detail}"} else {""}
+    option_hint(mut d.s,b.y+35.0,if app.m.media=="" {"動画の再生後にここでコメントを確認できます"} else {app.m.status.clone()})
+    option_hint(mut d.s,b.y+57.0,"取得  ${app.m.all.len()} 件     $hidden$limit")
+    if app.flow.job.thread!=0 {
+        button(mut d.s,CANCEL_FETCH,rect(20.0,b.y+85.0,115.0,30.0),"取得を中止",false)
+    } else if valid_id(app.m.video_id) && app.m.media!="" && !app.m.demo {
+        let x=20.0f32
+        if app.flow.seed {
+            button(mut d.s,HISTORY_ADD,rect(x,b.y+85.0,112.0,30.0),"履歴に追加",true)
+            x+=120.0
+        }
+        button(mut d.s,HISTORY_SHOW,rect(x,b.y+85.0,112.0,30.0),"履歴を表示",false)
+        if history_view(app.flow) && !app.m.config.offline {
+            button(mut d.s,HISTORY_REFRESH,rect(x+120.0,b.y+85.0,112.0,30.0),"差分更新",false)
+        }
+    } else {option_hint(mut d.s,b.y+88.0,"コメントをダブルクリック、または Enter で記録時刻へ移動します")}
+}
+fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
+    let h=if d.tab==0 {125.0f32} else {69.0f32}
+    let r=rect(20.0,body.y+h,body.w-40.0,body.h-h-12.0)
+    let count=if d.tab==0 {app.m.rows.len()} else {app.rules.entries.len()}
+    let fresh=d.change==0 || d.media!=app.m.media
+    if fresh || d.change!=app.flow.revision+1 {
+        d.detail=if history_view(app.flow) {history_dates(app.m.all)} else {""}
+        d.media=app.m.media.clone()
+        d.change=app.flow.revision+1
+    }
+    reading_header(mut d,app,body)
+    start_list(mut d,r,count,42.0)
+    if d.tab==0 && count!=0 && (fresh || d.first_batch) {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000))}
+    d.first_batch=count==0
+    if count==0 {
+        let text=if d.tab==1 {"NGユーザーはいません"} else if app.flow.job.thread!=0 {"コメントを確認しています…"} else {"表示できるコメントはありません"}
+        draw_text(mut d.s,r,text,14.0,d.s.palette.muted,1,false)
+        return
+    }
+    for i in d.top..std.num.min(count,d.top+d.page) {
+        let b=list_item(mut d,r,i)
+        let fg=list_ink(d,i)
+        let token=if d.tab==0 {app.m.rows[i].poster.clone()} else {app.rules.entries[i].clone()}
+        let who=token_label(token)
+        let narrow=b.w<500.0
+        if d.tab==0 {
+            let row=app.m.rows[i]
+            let time=time_text(row.ms)
+            let tw=if time.len()>5 {79.0f32} else {59.0f32}
+            label(mut d.s,rect(b.x+10.0,b.y,tw,b.h),time,13.0,fg)
+            let side=if narrow {84.0f32} else {220.0f32}
+            let title=rect(b.x+tw+8.0,b.y,b.w-tw-side-12.0,b.h)
+            let text=formatted(row.body,true)
+            fit_label(mut d.s,title,text,13.5,fg,false)
+            d.s.hits[d.s.hits.len()-1].hint="$time    $who    $text"
+            if !narrow {fit_label(mut d.s,rect(right(b)-216.0,b.y,137.0,b.h),who,11.5,fg,false)}
+        } else {label(mut d.s,rect(b.x+15.0,b.y,b.w-101.0,b.h),who,14.0,fg)}
+        if token_valid(token) && !app.rules.invalid_posters {
+            let action=if d.tab==0 {"NG登録"} else {"解除"}
+            let a=rect(right(b)-73.0,b.y+5.0,66.0,30.0)
+            pill(d.s.paint,a,5.0,d.s.palette.raised)
+            button(mut d.s,LIST_ACTION+i,a,action,false)
+        }
+    }
+}
+fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    if d.change!=app.flow.revision+1 || d.media!=app.m.media {d.s.dirty=true;return}
+    if id==CURRENT_ROW {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000));return}
+    if id==SELECTED_ROW && d.tab==0 && d.selected<app.m.rows.len() {
+        let ms=app.m.rows[d.selected].ms
+        user_seek(mut app,ms*10000)
+        say(mut d,"${time_text(ms)} に移動しました",false)
+        return
+    }
+    if id>=LIST_ACTION && id<LIST_ACTION+d.count {
+        let i=id-LIST_ACTION
+        if (d.tab==0 && i>=app.m.rows.len()) || (d.tab==1 && i>=app.rules.entries.len()) {return}
+        let token=if d.tab==0 {app.m.rows[i].poster.clone()} else {app.rules.entries[i].clone()}
+        poster_action(mut app,token,d.tab==0)
+        say(mut d,app.m.notice,app.m.problem)
+        d.s.focus=LIST_AREA
+        d.selected=i
+        refresh_dialogs(mut app)
+        return
+    }
+    if id==HISTORY_SHOW || id==HISTORY_ADD || id==HISTORY_REFRESH || id==CANCEL_FETCH {
+        history_command(mut app,id)
+        d.message=""
+    }
+}
+fn draw_rules(mut d:Dialog,app:App,b:Rect) needs {Win,Com,std.Unsafe} {
+    let w=b.w
+    let n=app.rules.patterns.len()
+    let note=if app.rules.invalid_rules {BAD_FILTERS} else {"本文が式に一致するコメントを隠します。正規表現は 128 文字以内、32 件までです"}
+    option_hint(mut d.s,b.y+12.0,note)
+    edit_line(mut d,b.y+49.0,"例    ^予告[0-9]+$",if d.editing==0 {"追加"} else {"変更を保存"},if d.editing==0 {""} else {"取り消し"})
+    option_title(mut d.s,b.y+100.0,"登録済み   $n / 32")
+    let r=rect(20.0,b.y+136.0,w-40.0,b.h-148.0)
+    start_list(mut d,r,n,42.0)
+    if n==0 {draw_text(mut d.s,r,"登録されている式はありません",14.0,d.s.palette.muted,1,false)}
+    for j in d.top..std.num.min(d.top+d.page,n) {
+        let row=list_item(mut d,r,j)
+        let fg=list_ink(d,j)
+        let text=app.rules.patterns[j]
+        fit_label(mut d.s,rect(row.x+12.0,row.y,row.w-158.0,row.h),text,14.0,fg,false)
+        d.s.hits[d.s.hits.len()-1].hint=text.clone()
+        for k in 0..2u64 {
+            let a=rect(right(row)-141.0+k.to_f32()*68.0,row.y+4.0,64.0,row.h-8.0)
+            pill(d.s.paint,a,6.0,d.s.palette.raised)
+            if k==0 {button(mut d.s,RULE_EDIT_ID+j,a,"編集",d.editing==j+1)}
+            else {button(mut d.s,RULE_DEL_ID+j,a,"削除",false)}
+        }
+    }
+}
+fn rule_action(mut app:App,mut d:Dialog,id:u64) needs {Win} {
+    if id==RESET || id==ABORT_EDIT {
+        d.editing=0
+        set_input(mut d,"",true)
+        say(mut d,"編集を取り消しました",false)
+        return
+    }
+    if id>=RULE_EDIT_ID && id<RULE_EDIT_ID+app.rules.patterns.len() {
+        let j=id-RULE_EDIT_ID
+        d.editing=j+1
+        d.selected=j
+        set_input(mut d,app.rules.patterns[j],true)
+        say(mut d,"式を変更して「変更を保存」を押してください",false)
+        return
+    }
+    let remove=id>=RULE_DEL_ID && id<RULE_DEL_ID+app.rules.patterns.len()
+    if id!=APPLY && !remove {return}
+    let number=if remove {id-RULE_DEL_ID+1} else {d.editing}
+    let problem=change_rule(mut app,number,d.text,remove)
+    if problem!="" {say(mut d,problem,true);return}
+    let n=app.rules.patterns.len()
+    d.selected=if number==0 {n-1} else {number-1}
+    d.count=n
+    show_selected(mut d)
+    d.editing=0
+    set_input(mut d,"",!remove)
+    if remove {d.s.focus=LIST_AREA}
+    say(mut d,if remove {"式を削除しました"} else {"式を保存しました"},false)
+    refresh_dialogs(mut app)
+}
+test "reading window opens near recorded time and handles empty or repeated rows" {
+    let rows:[Comment;4]=[Comment {ms:120,body:"a"},Comment {ms:280,body:"b"},Comment {ms:280,body:"c"},Comment {ms:700,body:"d"}]
+    assert nearby([],4)==0 && nearby(rows,0)==0 && nearby(rows,501)==3
+    assert nearby(rows,120)==0 && nearby(rows,280)==1 && nearby(rows,950)==3
+    let d=Dialog {count:25,page:7}
+    center_row(mut d,12)
+    assert d.top==9 && d.selected==12
+    center_row(mut d,24)
+    assert d.top==18 && d.selected==24
+}

@@ -29,6 +29,18 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn clip_format(@ptr arg0: [u16]) -> u32 = "RegisterClipboardFormatW"
+    fn machine(arg0: u64, @ptr mut arg1: [u16], @ptr mut arg2: [u16]) -> i32 = "IsWow64Process2"
+    fn get_pid() -> u64 = "GetCurrentProcess"
+    fn version(@ptr mut arg0: [u32]) -> i32 = "RtlGetVersion"
+    fn close_clip() -> i32 = "CloseClipboard"
+    fn clip_text(arg0: u32, arg1: u64) -> u64 = "SetClipboardData"
+    fn empty_clip() -> i32 = "EmptyClipboard"
+    fn open_clip(arg0: u64) -> i32 = "OpenClipboard"
+    fn global_unlock(arg0: u64) -> i32 = "GlobalUnlock"
+    fn global_lock(arg0: u64) -> u64 = "GlobalLock"
+    fn global_free(arg0: u64) -> u64 = "GlobalFree"
+    fn global_alloc(arg0: u32, arg1: u64) -> u64 = "GlobalAlloc"
     fn default_theme(arg0: u64, @ptr arg1: [u16], arg2: u64) -> i32 = "SetWindowTheme"
     fn is_max(arg0: u64) -> i32 = "IsZoomed"
     fn is_window(arg0: u64) -> i32 = "IsWindow"

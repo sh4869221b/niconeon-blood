@@ -1,0 +1,178 @@
+namespace player
+
+fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    d.s.dirty=true
+    if id==CLOSE_DIALOG {d.close=true;return}
+    if id>=TAB_ID && id<TAB_ID+4 {
+        if d.kind==SETTINGS || (d.kind==COMMENT_LIST && id<TAB_ID+2) {change_tab(mut d,id-TAB_ID,app.m)}
+        return
+    }
+    if id==EDIT_FIELD || id==LIST_AREA || id==0 {return}
+    if d.kind==FILTERS {rule_action(mut app,mut d,id)}
+    else if d.kind==COMMENT_LIST {reading_action(mut app,mut d,id)}
+    else if d.kind==SETTINGS {option_action(mut app,mut d,id)}
+    else if d.kind==ABOUT {info_action(app,mut d,id)}
+    else if d.kind==CHANGE_ID && id==APPLY {
+        let target=d.text.trim()
+        if !valid_id(target) {say(mut d,"動画IDの形式を確認してください",true);return}
+        if d.media!=app.m.media || app.m.media=="" || app.m.demo {say(mut d,"動画が変わりました。指定画面を開き直してください",true);return}
+        load_by_id(mut app,target)
+        d.restore=false
+        d.close=true
+    }
+}
+fn list_activate(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
+    if d.selected>=d.count {return}
+    if d.kind==FILTERS {dialog_action(mut app,mut d,RULE_EDIT_ID+d.selected)}
+    else if d.kind==COMMENT_LIST {
+        let action=if d.tab==0 {SELECTED_ROW} else {LIST_ACTION+d.selected}
+        dialog_action(mut app,mut d,action)
+    } else if d.kind==SETTINGS && d.tab==1 {dialog_action(mut app,mut d,RATE_PICK)}
+}
+fn dialog_focus(mut d:Dialog,id:u64) needs {Win} {
+    current_text(mut d)
+    d.s.focus=id
+    if id!=EDIT_FIELD && Win.focus()!=d.s.hwnd {let _=Win.set_focus(d.s.hwnd)}
+    if d.scroll_max!=0 && id!=CLOSE_DIALOG && (id<TAB_ID || id>=TAB_ID+4) {
+        let r=area_for(d.s,id)
+        let top=if d.kind==SETTINGS {94.0f32} else {52.0f32}
+        if r.y<top+2.0 {d.s.scroll=move_by(d.s.scroll,(top-r.y+8.0).to_u64(),d.scroll_max,false)}
+        else if bottom(r)>d.s.height-60.0 || r.y>=d.s.height-60.0 {
+            d.s.scroll=move_by(d.s.scroll,maxf(8.0,bottom(r)-d.s.height+68.0).to_u64(),d.scroll_max,true)
+        }
+    }
+    d.s.dirty=true
+}
+fn step_scroll(mut d:Dialog,up:bool,page:bool) needs {Win} {
+    if d.scroll_max>0 {
+        current_text(mut d)
+        let step=if page {maxf(72.0,d.s.height-212.0).to_u64()} else {66u64}
+        d.s.scroll=move_by(d.s.scroll,step,d.scroll_max,!up)
+    } else if d.count>d.page {
+        d.top=move_by(d.top,if page {d.page} else {3u64},last_top(d.count,d.page),!up)
+    }
+    d.s.dirty=true
+}
+fn dialog_key(mut app:App,mut d:Dialog,key:u64,repeat:bool,edit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let ctrl=Win.key(17)<0
+    let shift=Win.key(16)<0
+    let focus=d.s.focus
+    if key==9 {
+        if ctrl && (d.kind==SETTINGS || d.kind==COMMENT_LIST) {
+            let n=if d.kind==SETTINGS {4u64} else {2u64}
+            change_tab(mut d,if shift {(d.tab+n-1)%n} else {(d.tab+1)%n},app.m)
+        } else {dialog_focus(mut d,next_tab(d.s,shift))}
+        return true
+    }
+    if key==27 {
+        if !repeat {
+            if d.kind==FILTERS && d.editing!=0 {rule_action(mut app,mut d,ABORT_EDIT)}
+            else if d.kind==SETTINGS && d.more {option_action(mut app,mut d,CANCEL)}
+            else {d.close=true}
+        }
+        return true
+    }
+    if edit {
+        if key==65 && ctrl {let _=Win.send_msg(d.s.edit,0xb1,0,BAD_HANDLE);return true}
+        if key!=13 {return false}
+        if !repeat {
+            current_text(mut d)
+            dialog_action(mut app,mut d,APPLY)
+        }
+        return true
+    }
+    if focus>=TAB_ID && focus<TAB_ID+4 && (key==37 || key==39) {
+        let n=if d.kind==SETTINGS {4u64} else {2u64}
+        change_tab(mut d,if key==37 {(d.tab+n-1)%n} else {(d.tab+1)%n},app.m)
+        return true
+    }
+    if key==13 || key==32 {
+        if !repeat {
+            if focus==LIST_AREA {list_activate(mut app,mut d)}
+            else {dialog_action(mut app,mut d,focus)}
+        }
+        return true
+    }
+    if key==33 || key==34 || key==35 || key==36 || key==38 || key==40 {
+        if d.count!=0 && d.scroll_max==0 {
+            dialog_focus(mut d,LIST_AREA)
+            d.selected=page_move(d.selected,d.top,d.page,d.count,key)
+            show_selected(mut d)
+        } else if key==35 || key==36 {d.s.scroll=if key==35 {d.scroll_max} else {0u64}}
+        else {step_scroll(mut d,key==33 || key==38,key==33 || key==34)}
+        d.s.dirty=true
+        return true
+    }
+    if focus==LIST_AREA && d.kind==COMMENT_LIST && d.tab==0 && key==78 && !repeat && !ctrl && !shift {
+        dialog_action(mut app,mut d,LIST_ACTION+d.selected)
+    }
+    true
+}
+fn scroll_pointer(mut d:Dialog) {
+    let a=area_for(d.s,d.s.down)
+    if a.h<=0.0 {return}
+    let fraction=boundf((d.s.y-a.y)/a.h,0.0,1.0)
+    if d.s.down==LIST_BAR {
+        let p=(d.count.to_f32()*fraction).to_u64()
+        d.top=std.num.min(move_by(p,d.page/2,d.count,false),last_top(d.count,d.page))
+    } else if d.s.down==DIALOG_CONTENT {d.s.scroll=(d.scroll_max.to_f32()*fraction).to_u64()}
+    d.s.dirty=true
+}
+fn dialog_mouse(mut app:App,mut d:Dialog,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    if msg==0x2a3 {d.s.hot=0;d.s.dirty=true;return}
+    pointer_position(mut d.s,l,msg==0x20a)
+    let hot=d.s.hot
+    if msg==0x20a {step_scroll(mut d,signed_word(w>>16)>0,false);return}
+    if msg==0x200 {
+        if d.s.down!=0 && Win.get_capture()!=d.s.hwnd {d.s.down=0;d.s.dirty=true}
+        else if d.s.down==LIST_BAR || d.s.down==DIALOG_CONTENT {scroll_pointer(mut d)}
+        return
+    }
+    if msg==0x201 || msg==0x203 {
+        if hot==0 {return}
+        current_text(mut d)
+        if hot>=LIST_ID && hot<LIST_ID+d.count {
+            dialog_focus(mut d,LIST_AREA)
+            d.selected=hot-LIST_ID
+            if msg==0x203 {list_activate(mut app,mut d)}
+            return
+        }
+        let can_focus=false
+        for target in d.s.hits {if target.id==hot && target.tab {can_focus=true;break}}
+        if can_focus {dialog_focus(mut d,hot)}
+        if hot==EDIT_FIELD {return}
+        d.s.down=hot
+        let _=Win.capture(d.s.hwnd)
+        if hot==LIST_BAR || hot==DIALOG_CONTENT {scroll_pointer(mut d)}
+        d.s.dirty=true
+    } else if msg==0x202 {
+        let down=d.s.down
+        if Win.get_capture()==d.s.hwnd {let _=Win.uncapture()}
+        d.s.down=0
+        if down!=0 && hot==down {dialog_action(mut app,mut d,hot)}
+        d.s.dirty=true
+    }
+}
+fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    for i in 0..app.windows.len() {
+        let edit=app.windows[i].s.edit==h
+        if !edit && h!=app.windows[i].s.hwnd {continue}
+        if app.windows[i].close {return true}
+        if !edit && msg==APP_CLOSE {app.windows[i].close=true;return true}
+        if !edit && msg==APP_REDRAW {
+            current_text(mut app.windows[i])
+            app.windows[i].s.dirty=true
+            return true
+        }
+        if !edit && msg==APP_THEME {update_palettes(mut app);return true}
+        let input=msg==0x100 && Win.key(18)>=0
+        if !input && (!is_mouse(msg) || (edit && msg!=0x20a)) {return false}
+        let d=std.mem.replace(mut app.windows[i],Dialog {})
+        let consumed=true
+        if input {consumed=dialog_key(mut app,mut d,key,(l&0x40000000)!=0,edit)}
+        else {dialog_mouse(mut app,mut d,msg,key,l)}
+        app.windows[i]=move d
+        return consumed
+    }
+    false
+}

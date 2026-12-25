@@ -1,0 +1,4 @@
+namespace player
+
+const PROJECT_VERSION:str="0.1.0-dev"
+const COMMIT_ID:str="development"

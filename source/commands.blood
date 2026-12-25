@@ -63,7 +63,7 @@ fn play_entry(mut app:App,pos:u64) needs {Win} {
     if !same_id(get_id(path,row.dir),row.id) {
         tell(mut app.m,"項目が変わりました。一覧を更新してください",true)
     } else if row.dir {navigate(mut app,path)}
-    else if video_name(row.name) {request_media(mut app,path)}
+    else if video_name(row.name) {request_media(mut app,path,ROUTE_LIBRARY)}
     else {tell(mut app.m,"再生できる動画ファイルを選んでください",true)}
     app.s.dirty=true
 }
@@ -115,6 +115,7 @@ fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     app.s.dirty=true
     if command==COMMENT_MENU || command==MENU {menu_at(mut app,command,x,y);return}
     run_command(mut app,command)
+    app.reopen_menu=dialog_request(app.request)
 }
 fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=app.m.media!=""
@@ -142,7 +143,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if id==DEMO && !ready {
-        request_media(mut app,join_path(app_dir(),"sync.mp4"))
+        request_media(mut app,join_path(app_dir(),"sync.mp4"),ROUTE_DEMO)
         app.m.pending_demo=true
         return
     }
@@ -174,7 +175,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         if resume {pause(mut app.p,true)}
         if id==OPEN {
             let path=choose(app.s.hwnd)
-            if path!="" {request_media(mut app,path)}
+            if path!="" {request_media(mut app,path,ROUTE_PICK)}
         } else {let folder=pick_folder(app.s.hwnd);navigate(mut app,folder)}
         if resume {pause(mut app.p,false)}
         return

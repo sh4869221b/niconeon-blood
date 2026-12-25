@@ -3,6 +3,18 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "RegisterClipboardFormatW",
+        "IsWow64Process2",
+        "GetCurrentProcess",
+        "RtlGetVersion",
+        "CloseClipboard",
+        "SetClipboardData",
+        "EmptyClipboard",
+        "OpenClipboard",
+        "GlobalUnlock",
+        "GlobalLock",
+        "GlobalFree",
+        "GlobalAlloc",
         "bn_open",
         "SetWindowTheme",
         "IsZoomed",

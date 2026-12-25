@@ -22,7 +22,8 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
         // owned UTF-16 copy on the window, never retain the HDROP handle.
         if msg == 0x233 {
             let buf = Vec.filled<u16>(32768,0)
-            let n = Win.drop(w,0,mut buf,32768).to_u64()
+            let count=Win.drop(w,0xffffffff,mut buf,0)
+            let n=if count==1 {Win.drop(w,0,mut buf,32768).to_u64()} else {0u64}
             Win.finish(w)
             if n > 0 && n < 32768 {
                 let data = Win.alloc(64,(n+1)*2)
@@ -49,8 +50,11 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
             provide { std.Unsafe } {
                 let sizes=std.ffi.MutPtr.from_raw<i32>(l)
                 let dpi=Win.dpi_for(h).to_i32()
-                sizes.write_at(6,420*dpi/96)
-                sizes.write_at(7,360*dpi/96)
+                let kind=Win.user_get(h,24)
+                let width=if kind==0 {420i32} else {456i32}
+                let height=if kind==0 || kind==CHANGE_ID {338i32} else {444i32}
+                sizes.write_at(6,width*dpi/96)
+                sizes.write_at(7,height*dpi/96)
             }
             return 0
         }
@@ -76,7 +80,7 @@ fn make_window() -> u64 needs { Win, Callbacks } {
     let addr = Win.alloc(64,cls.len()*2)
     if addr == 0 { return 0 }
     Win.copy_wide(addr,cls,cls.len()*2)
-    let wc: [u64;9] = [8,Callbacks.window_fn().raw(),pair(0,24),instance,0,Win.cursor(0,32512),0,0,addr]
+    let wc: [u64;9] = [8,Callbacks.window_fn().raw(),pair(0,32),instance,0,Win.cursor(0,32512),0,0,addr]
     let atom = Win.register(wc)
     let _ = Win.free(addr)
     if atom == 0 { return 0 }

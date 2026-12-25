@@ -182,15 +182,18 @@ fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.
 fn cancel_open(mut app:App) needs { Win } {
     app.m.pending_demo=false
     app.restart_at=0
+    if app.m.pending!="" {mark_open(mut app.m,OPEN_CANCELLED)}
     app.m.generation+=1
     app.m.pending=""
     if app.opening.task.thread!=0 { let _=Win.signal(app.opening.task.cancel) }
 }
-fn request_media(mut app:App,raw:str) needs { Win } {
+fn request_media(mut app:App,raw:str,route:u64) needs { Win } {
     cancel_open(mut app)
+    app.m.diagnostics=Diagnosis {route,stage:OPEN_WAIT,since:Win.ticks()}
     app.s.dirty=true
     let path=absolute(raw)
     if path=="" || !video_name(path) || !normal_dir(parent_dir(path),false) {
+        mark_open(mut app.m,OPEN_PATH)
         tell(mut app.m,"対応するローカル動画を選んでください",true)
         return
     }
@@ -207,6 +210,7 @@ fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
         if Win.wait(app.opening.task.thread,0)!=0 {
             if Win.ticks()-app.opening.since>30000 && app.m.generation==app.opening.generation {
                 cancel_open(mut app)
+                mark_open(mut app.m,OPEN_TIMEOUT)
                 tell(mut app.m,"動画の準備がタイムアウトしました",true)
                 app.s.dirty=true
             }
@@ -216,8 +220,9 @@ fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
         let hardware=app.opening.gpu
         let packet=finish_open(mut app.opening)
         if !current { drop_packet(packet) }
-        else if stage_session(mut app,packet,hardware) { opened(mut app); return }
+        else if stage_session(mut app,packet,hardware) { mark_open(mut app.m,OPEN_READY); app.m.diagnostics.gpu=hardware; opened(mut app); return }
         else if !hardware {
+            mark_open(mut app.m,OPEN_FAILED)
             tell(mut app.m,"この動画を開けません。形式またはファイルを確認してください",true)
             app.m.pending=""
             app.s.dirty=true
@@ -228,6 +233,7 @@ fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
         app.opening=prepare_open(app.m.pending,manager,app.m.generation)
         if app.opening.task.thread==0 {
             app.m.pending=""
+            mark_open(mut app.m,OPEN_THREAD)
             tell(mut app.m,"再生準備を開始できませんでした",true)
             app.s.dirty=true
         }
