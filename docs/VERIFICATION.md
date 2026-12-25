@@ -250,9 +250,11 @@ Wine の専用プロファイルで 96 件の移動・上固定・下固定を�
 
 `3484849` の Windows での描画を見直したところ、150% の狭い状態欄で「同名ファイル…オフライン」と省略され、件数が隠れていました。[2e29ab6 の Windows CI](https://github.com/sh4869221b/niconeon-blood/actions/runs/51723020977) で改めて [描画結果](UI.md#windows-での描画) を確認し、100% と 150% の両方で 2 件という数字が残りました。試験では 90、115、141、210、450 論理ピクセルで、0、2、15,000 件の表示を DirectWrite で実測します。警告があるときは警告の表示を優先します。
 
-## Blood の増分テストを利用できる範囲
+## Blood 0.0.22 での増分テストの記録
 
-PR の CI は `blood test --engine vm` で全件を実行しています。[Blood 0.0.22 の結果再利用](https://github.com/anomalyco/blood/blob/0d07ddcf89721ce27cff19f8a346029fc0f28937/compiler/drive/test_run/verdicts.blood#L236) はエンジンの自動選択が条件です。次の結果は CI と分けて、Linux x64 の同じ Cloud 環境で `2e29ab6` のソースを別ディレクトリへコピーして測定しました。
+現行の [ビルド手順](BUILD.md) では Blood 0.0.23 の外部キャッシュを使い、PR の CI は `blood test --engine vm` で全件を実行しています。下表の `.blood/` は旧版の保存先です。
+
+[Blood 0.0.22 の結果再利用](https://github.com/anomalyco/blood/blob/0d07ddcf89721ce27cff19f8a346029fc0f28937/compiler/drive/test_run/verdicts.blood#L236) はエンジンの自動選択が条件です。次の結果は CI と分けて、Linux x64 の同じ Cloud 環境で `2e29ab6` のソースを別ディレクトリへコピーして測定しました。
 
 | `BLOOD_TEST_VM=1 blood test` の条件 | 実行 | 再利用 | 結果 | 所要時間 |
 | --- | ---: | ---: | --- | ---: |

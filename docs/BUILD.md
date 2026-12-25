@@ -4,12 +4,14 @@
 
 | 開発用ツール | 入手先・固定方法 |
 | --- | --- |
-| Blood 0.0.22 | [Linux x86-64 配布物](https://github.com/anomalyco/blood/releases/tag/v0.0.22) のアーカイブを SHA-256 で照合 |
+| Blood 0.0.23 | [Linux x86-64 配布物](https://github.com/anomalyco/blood/releases/tag/v0.0.23) のアーカイブを SHA-256 で照合 |
 | Zig 0.14.1 | [ziglang.org](https://ziglang.org/download/) の Linux x86-64 版を SHA-256 で照合 |
-| pkg/regex | [Blood と同じタグの pkg/regex](https://github.com/anomalyco/blood/tree/0d07ddcf89721ce27cff19f8a346029fc0f28937/pkg/regex)。`source/package.lock` にコミットとハッシュを固定 |
+| pkg/regex | [Blood と同じタグの pkg/regex](https://github.com/anomalyco/blood/tree/f3fc22cb0beab5bef698feaf274a7d472deb61af/pkg/regex)。`source/package.lock` にコミットとハッシュを固定 |
 | 検査用 | Bash、Git、GNU コマンド、Python 3、Node.js 22 以降、PowerShell 7.2 以降。録音済み WAV の比較のみ NumPy が必要 |
 
 [Blood での設計判断と全ファイルの確認表](BLOOD.md) に、入力検査、所有権、サービスの境界、公式版の参照箇所をまとめました。
+
+`source/package.blood` の `toolchain` と `source/package.lock` の `pkg/regex` は同じ Blood リリースに固定しています。`build.sh` は指定されたコンパイラの版を照合します。CI は [公式の SHA-256 一覧](https://github.com/anomalyco/blood/releases/download/v0.0.23/SHA256SUMS.txt) に基づく固定値でアーカイブを検査し、同梱する Blood のライセンスと第三者表記も配布物と照合します。
 
 アプリ本体は Blood です。Windows API と COM は `source/win.blood`、`source/package.blood` を介して呼び出します。WebView2 上のページ内処理の出典は [NOTICES.md](../NOTICES.md) にあります。Zig は LLVM IR のコンパイル、Windows リソースの作成、同梱の Windows 向けインポートライブラリを使うリンク工程に使います。独自の C・C++・Go ヘルパー、pkg/ui、外部の再生プロセスは使いません。
 
@@ -57,6 +59,12 @@ sha256sum dist/NiconeonProbe.exe
 `--seeds 32` はシードを受け取るテストだけが対象です。通常テストを含む直前のコマンドも実行します。ホストを使う `GuestApi` の模擬応答は `--probe` でビルドして Windows 上で確認します。
 
 `dist/Niconeon-Blood-win-x64.zip` には PE32+ GUI の x64 実行ファイル、合成の同期デモ、測定スクリプト、文書、出典と照合用ファイルを収録します。`tools/package.py` は対象を明示して列挙し、実行ファイルのアーキテクチャ・必要な DLL 名・埋め込まれた Git SHA と同期デモのハッシュを検査します。ZIP 内 `COMMIT.txt` の値と `git rev-parse HEAD` を比較してください。ハッシュの一致は署名の代わりにはなりません。
+
+### Blood 0.0.22 から開発環境を更新するとき
+
+[0.0.23 の変更点](https://github.com/anomalyco/blood/releases/download/v0.0.23/UPGRADE.md) に従い、初回はネットワークに接続して上記の `pkg fetch` を実行します。`build.sh` でも実行されます。依存の更新時に `blood pkg update regex` で生成したロックを使うので、通常のビルドでは更新コマンドは不要です。
+
+旧 `.blood/` の内容は移さず、[新しいキャッシュ](https://github.com/anomalyco/blood/blob/f3fc22cb0beab5bef698feaf274a7d472deb61af/docs/compiler-workflow.md#the-cache) を使います。Linux の既定は `$XDG_CACHE_HOME/blood`（未指定なら `~/.cache/blood`）です。検査結果などは `v1/ws/<key>/f36/`、依存は `v1/pkgs/` に置かれます。ビルドディレクトリを削除しても外部のストアは残ります。必要に応じてチェックアウト外の絶対パスを `BLOOD_CACHE_DIR` に設定してください。`tools/ci-toolchain.sh` はジョブ専用の一時領域を指定し、本体と検査用ビルドで共有します。プレイヤーの設定やコメント保存先には影響しません。
 
 ## Windows で展開と操作を検査する
 
