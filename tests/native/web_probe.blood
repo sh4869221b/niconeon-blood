@@ -1,20 +1,20 @@
 namespace player
 
 priv fn probe_handlers() -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    let handler=web_handler(WEB_EXECUTE)
+    let handler=web_handler(.Script)
     if handler==0 {return false}
     defer {release(handler)}
-    let alias=web_interface(handler,handler_iid(WEB_EXECUTE))
+    let alias=web_interface(handler,handler_iid(.Script))
     if alias!=handler {return false}
     release(alias)
-    if web_interface(handler,handler_iid(WEB_ENV))!=0 {return false}
+    if web_interface(handler,handler_iid(.Environment))!=0 {return false}
     let input=wide("\"テスト\"")
     let value=Win.alloc(64,input.len()*2)
     if value==0 {return false}
     defer {let _=Win.free(value)}
     Win.copy_wide(value,input,input.len()*2)
     if Com.wv_pair(slot(handler,3),handler,0,value)<0 || web_script_result(handler)!="\"テスト\"" {return false}
-    let done=web_handler(WEB_CLEARED)
+    let done=web_handler(.Cleared)
     if done==0 {return false}
     defer {release(done)}
     Com.wv_address(slot(done,3),done,0)==0 && web_read(done,3)==1
@@ -38,7 +38,7 @@ priv fn await_browser(handler:u64,timeout:u64) -> bool needs {Win,std.Unsafe} {
 // OFFICIAL_PAGE can allocate a controller or initiate any network I/O.
 priv fn blank_result(view:u64,code:str) -> str needs {Win,Callbacks,Com,std.Unsafe} {
     if view==0 || code=="" {return ""}
-    let delegate=web_handler(WEB_EXECUTE)
+    let delegate=web_handler(.Script)
     if delegate==0 {return ""}
     defer {release(delegate)}
     if Com.wv_script(slot(view,29),view,wide(code),delegate)<0 || !await_browser(delegate,15000) {return ""}
@@ -96,7 +96,7 @@ priv fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,
     log("probe=webview2-scheme-ok")
     // No account page is opened, no remote URL is supplied and the
     // account navigation allowlist is not relaxed in this executable.
-    let script=web_handler(WEB_EXECUTE)
+    let script=web_handler(.Script)
     if script==0 {return false}
     defer {release(script)}
     if Com.wv_script(slot(web.view,29),web.view,wide("6*7"),script)<0 || !await_browser(script,15000) {

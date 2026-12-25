@@ -20,7 +20,7 @@ priv fn profile_fixture(web:Browser,dir:str,write:bool,retained:bool) -> bool ne
         log("probe=profile-mapping-failed")
         return false
     }
-    let done=web_handler(WEB_LOAD)
+    let done=web_handler(.Loaded)
     if done==0 {return false}
     defer {release(done)}
     let token:[u64;1]=[0]
@@ -28,7 +28,7 @@ priv fn profile_fixture(web:Browser,dir:str,write:bool,retained:bool) -> bool ne
     defer {let _=Com.wv_address(slot(mapped,16),mapped,token[0])}
     if Com.wv_text(slot(mapped,5),mapped,wide("https://$PROFILE_WEB_HOST/fixture.html"))<0 ||
         !await_browser(done,15000) {log("probe=local-profile-navigation-failed");return false}
-    let script=web_handler(WEB_EXECUTE)
+    let script=web_handler(.Script)
     if script==0 {return false}
     defer {release(script)}
     let set=if write {"localStorage.setItem('probe','synthetic');"} else {""}

@@ -11,19 +11,18 @@ priv enum WebPhase { Idle, Preparing(BrowserStart), Loading, Showing, Checking, 
 
 priv const WEB_HOME: u64 = 37201
 
-/// The raw kind is the private callback discriminator in web_callbacks.
 /// WebView2 pairs each add_X vtable slot with remove_X immediately after.
 @derive(Copy)
-priv struct WebBinding { kind: u64, add: u64 }
+priv struct WebBinding { kind: WebCallback, add: u64 }
 
 priv const WEB_BINDINGS: [WebBinding;7] = [
-    WebBinding { kind: WEB_NAV, add: 7 }
-    WebBinding { kind: WEB_LOAD, add: 15 }
-    WebBinding { kind: WEB_POPUP, add: 44 }
-    WebBinding { kind: WEB_PERMIT, add: 23 }
-    WebBinding { kind: WEB_FAIL, add: 25 }
-    WebBinding { kind: WEB_DOWNLOAD, add: 75 }
-    WebBinding { kind: WEB_EXTERNAL, add: 117 }
+    WebBinding { kind: .Navigating, add: 7 }
+    WebBinding { kind: .Loaded, add: 15 }
+    WebBinding { kind: .Popup, add: 44 }
+    WebBinding { kind: .Permission, add: 23 }
+    WebBinding { kind: .ProcessFailed, add: 25 }
+    WebBinding { kind: .Download, add: 75 }
+    WebBinding { kind: .External, add: 117 }
 ]
 
 /// Own the handler reference until its event token is unregistered.
@@ -94,9 +93,9 @@ priv fn add_web_events(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Uns
             return false
         }
         web.events.push(Watch { handler, binding, token: token[0] })
-        if kind==WEB_NAV {web.start=handler}
-        if kind==WEB_LOAD {web.complete=handler}
-        if kind==WEB_FAIL {web.failed=handler}
+        if kind == .Navigating {web.start=handler}
+        if kind == .Loaded {web.complete=handler}
+        if kind == .ProcessFailed {web.failed=handler}
     }
     web.events.len() == WEB_BINDINGS.len()
 }
@@ -139,7 +138,7 @@ priv fn browser_begin(mut web:Browser,entry:u64,profile:str) -> bool needs {Win,
         web.wrong_folder=true
         return false
     }
-    web.pending=web_handler(WEB_ENV)
+    web.pending=web_handler(.Environment)
     if web.pending==0 {return false}
     web.deadline=Win.ticks()+25000
     web.phase = .Preparing(.Environment)
@@ -181,7 +180,7 @@ priv fn owned_profile(mut pins:Vec<u64>,profile:u64,expected:Identity) -> bool n
 }
 priv fn make_controller(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !right_environment(web.env,web.folder) {web.wrong_folder=true;return false}
-    web.pending=web_handler(WEB_CONTROLLER)
+    web.pending=web_handler(.Controller)
     if web.env==0 || web.pending==0 {return false}
     web.phase = .Preparing(.Controller)
     Com.wv_pair(slot(web.env,3),web.env,web.hwnd,web.pending)>=0
@@ -201,7 +200,7 @@ priv fn configure_web(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsa
     if web.mode==AccountMode.Logout {
         web.profile=web_interface(profile,WEB_PROFILE2)
         if web.profile==0 {return false}
-        web.pending=web_handler(WEB_CLEARED)
+        web.pending=web_handler(.Cleared)
         if web.pending==0 {return false}
         web.phase = .Preparing(.Clearing)
         web.deadline=Win.ticks()+30000
@@ -249,7 +248,7 @@ priv fn resize_browser(web:Browser,s:Screen) needs {Com,std.Unsafe} {
 }
 priv fn eval_on_page(mut web:Browser,script:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if script=="" || web.delegate!=0 || !(web.host is .Some(.Home)) || !(web_source(web.view, 4) is .Some(.Home)) {return false}
-    web.delegate=web_handler(WEB_EXECUTE)
+    web.delegate=web_handler(.Script)
     if web.delegate==0 {return false}
     Com.wv_script(slot(web.view,29),web.view,wide(script),web.delegate)>=0
 }
@@ -313,7 +312,8 @@ test "all WebView event hooks are registered by paired slots" {
     let kinds: Set<u64> = Set.new()
     for binding in WEB_BINDINGS {
         assert binding.add > 0 && methods.insert(binding.add) && methods.insert(binding.add + 1)
-        assert binding.kind >= WEB_NAV && binding.kind <= WEB_EXTERNAL && kinds.insert(binding.kind)
+        let code = callback_code(binding.kind)
+        assert code >= 5 && code <= 11 && kinds.insert(code)
     }
     assert !clearing_account(Browser {mode:AccountMode.Logout}) && clearing_account(Browser {mode: .Logout, phase: .Preparing(.Environment)})
 }
