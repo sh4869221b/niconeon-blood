@@ -6,9 +6,9 @@ priv fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool nee
     if app.retiring.task.thread!=0 || app.opening.task.thread!=0 {return false}
     let ready=prepare_open(first,0,0)
     if ready.task.thread==0 {return false}
-    if Win.wait(ready.task.thread,20000)!=0 {drop_packet(finish_open(mut ready));return false}
-    let q=finish_open(mut ready)
-    if q.first==0 {drop_packet(q);return false}
+    if Win.wait(ready.task.thread,20000)!=0 {discard_candidate(finish_open(mut ready));return false}
+    let result = finish_open(mut ready)
+    if result.data.first == 0 { discard_candidate(move result); return false }
     let hold=Win.create_event(0,1,0,0)
     let stop=Win.create_event(0,1,0,0)
     let block=Win.alloc(64,std.mem.size_of<OpenPacket>())
@@ -16,12 +16,12 @@ priv fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool nee
         if hold!=0 {let _=Win.shut(hold)}
         if stop!=0 {let _=Win.shut(stop)}
         if block!=0 {let _=Win.free(block)}
-        drop_packet(q)
+        discard_candidate(move result)
         return false
     }
-    q.path=0
-    q.stop=stop
-    std.ffi.MutPtr.from_raw<OpenPacket>(block).write(q)
+    let OpenCandidate { data } = move result
+    data.stop = stop
+    std.ffi.MutPtr.from_raw<OpenPacket>(block).write(data)
     request_media(mut app,first,.Drop)
     app.opening=Opening {generation:app.m.generation,task:Job {block,cancel:stop,thread:hold}}
     let h=app.s.hwnd
@@ -34,5 +34,39 @@ priv fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool nee
     service_open(mut app)
     if !ok || app.retiring.task.thread!=0 || app.m.media!=second || app.g.picture!=frame {return false}
     log("probe=late-first-frame-discarded")
+    true
+}
+
+// A second real WM_DROPFILES can arrive during synchronous staging.
+// Drive the last rollback point after decoding a valid replacement.
+priv fn probe_superseded_open(mut app: App, replacement: str, broken: str) -> bool
+    needs { Win, Callbacks, Com, std.Unsafe }
+{
+    let original = app.m.media.clone()
+    let picture = app.g.picture
+    let pos = app.p.t.media
+    let pin = app.p.pin
+    let reader = app.p.v.reader
+    let voice = app.p.a.voice
+    request_media(mut app, replacement, .Drop)
+    let ready = prepare_open(replacement, 0, app.m.generation)
+    if ready.task.thread == 0 { return false }
+    if Win.wait(ready.task.thread, 20000) != 0 {
+        discard_candidate(finish_open(mut ready))
+        return false
+    }
+    let candidate = finish_open(mut ready)
+    if candidate.data.first == 0 || !probe_drop(app.s.hwnd, broken, false) {
+        discard_candidate(move candidate)
+        return false
+    }
+    let staged = try stage_session(mut app, move candidate, .Software)
+    if !(staged is .Err(.Superseded)) { return false }
+    drop_media(mut app)
+    if app.m.pending != broken || !settled(mut app) || !app.m.problem { return false }
+    if app.m.media != original || app.p.pin != pin || app.g.picture != picture ||
+       app.p.v.reader != reader || app.p.a.voice != voice || !app.p.t.paused ||
+       app.p.t.media != pos || app.m.rows.len() != 2 { return false }
+    log("probe=staged-rollback-preserved-session")
     true
 }

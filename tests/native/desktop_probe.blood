@@ -177,6 +177,7 @@ priv fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs
         if !probe_drop(h,second,false) || !advance_test(mut app,0) || !probe_drop(h,broken,false) || !settled(mut app) {return false}
         if app.m.media!=first || app.m.pending!="" || !app.p.t.paused {log("probe=stale-open");return false}
     }
+    if !probe_superseded_open(mut app, second, broken) { log("probe=rollback-failed"); return false }
     if !probe_late_open(mut app,first,second,broken) {log("probe=late-open-failed");return false}
     if app.m.media!=second || app.m.rows.len()!=0 || !app.flow.blocked || app.flow.warning=="" {return false}
     if !app.m.status.starts_with("コメント未取得") || !app.m.status.contains(app.flow.warning) ||

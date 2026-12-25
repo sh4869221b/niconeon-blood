@@ -1,8 +1,8 @@
 namespace player
 
-/// A candidate owns a separate reader and first decoded sample. No pointer
-/// into a Blood vector lives in the worker block. The window thread alone
-/// uploads pixels, manages D2D objects and publishes the active session.
+/// The shared block must be Copy for std.ffi.MutPtr.read/write. Its
+/// path, stop event and device manager are borrowed only by the worker.
+/// No pointer into a Blood vector crosses the thread boundary.
 @derive(Copy)
 priv struct OpenPacket {
     manager:u64=0
@@ -18,13 +18,24 @@ priv struct OpenPacket {
     id:Identity=Identity {}
     fallback_color:VideoColor=VideoColor {}
 }
-priv struct Opening { task:Job=Job {}, generation:u64=0, gpu:bool=false }
-priv fn drop_packet(q:OpenPacket) needs { Win,Com,std.Unsafe } {
-    release(q.first)
-    release(q.reader)
-    release(q.audio)
-    if q.pin!=0 && q.pin!=BAD_HANDLE { let _=Win.shut(q.pin) }
+priv struct Opening {
+    task: Job = Job {}
+    generation: u64 = 0
+    method: DecodePath = .Software
 }
+
+/// After joining the worker, the window thread must either stage this
+/// result or retire it. A copied transport record cannot be used as an owner.
+priv linear struct OpenCandidate { data: OpenPacket }
+
+priv fn discard_candidate(move candidate: OpenCandidate) needs { Win, Com, std.Unsafe } {
+    let OpenCandidate { data } = move candidate
+    release(data.first)
+    release(data.reader)
+    release(data.audio)
+    if data.pin != 0 && data.pin != BAD_HANDLE { let _ = Win.shut(data.pin) }
+}
+
 priv fn read_first(mut q:OpenPacket,path:str) -> bool needs { Win,Com,std.Unsafe } {
     q.pin=Win.create_file(wide(path),0x80000000,1,0,3,0x00200000,0)
     if q.pin==BAD_HANDLE { return false }
@@ -60,7 +71,7 @@ pub fn open_worker(block:u64) -> u32 {
         let q=ptr.read()
         let path=from_wide(q.path)
         if !read_first(mut q,path) {
-            drop_packet(q)
+            discard_candidate(OpenCandidate { data: q })
             return 1u32
         }
         ptr.write(q)
@@ -80,19 +91,23 @@ priv fn prepare_open(path:str,manager:u64,generation:u64) -> Opening needs { Win
     Win.copy_wide(packet.path,name,name.len()*2)
     let thread=Win.thread(0,0,Callbacks.open_fn().raw(),block,0,0)
     if thread==0 { let _=Win.free(block); let _=Win.shut(cancel); return Opening {} }
-    Opening {task:Job {thread,cancel,block},generation,gpu:manager!=0}
+    let method: DecodePath = if manager != 0 { .Hardware } else { .Software }
+    Opening { task: Job { thread, cancel, block }, generation, method }
 }
-priv fn finish_open(mut pending:Opening) -> OpenPacket needs { Win,std.Unsafe } {
-    let job=pending.task
-    if job.thread==0 { return OpenPacket {} }
-    let _=Win.signal(job.cancel)
-    if Win.wait(job.thread,0xffffffff)!=0 { return OpenPacket {} }
-    let _=Win.shut(job.thread)
-    let _=Win.shut(job.cancel)
-    let packet=std.ffi.Ptr.from_raw<OpenPacket>(job.block).read()
-    let _=Win.free(job.block)
-    pending=Opening {}
-    packet
+priv fn finish_open(mut pending: Opening) -> OpenCandidate needs { Win, std.Unsafe } {
+    let job = pending.task
+    if job.thread == 0 { return OpenCandidate { data: OpenPacket {} } }
+    let _ = Win.signal(job.cancel)
+    if Win.wait(job.thread, 0xffffffff) != 0 { return OpenCandidate { data: OpenPacket {} } }
+    let _ = Win.shut(job.thread)
+    let _ = Win.shut(job.cancel)
+    let data = std.ffi.Ptr.from_raw<OpenPacket>(job.block).read()
+    let _ = Win.free(job.block)
+    pending = Opening {}
+    data.path = 0
+    data.stop = 0
+    data.manager = 0
+    OpenCandidate { data }
 }
 
 priv fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
@@ -139,46 +154,52 @@ priv fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe }
     dest.height=src.height
 }
 
-priv fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
-    if q.first == 0 { drop_packet(q); return false }
-    let .Some(speed) = SpeedPercent.check(app.m.config.speed) else { drop_packet(q); return false }
-    defer { release(q.first) }
-    let next=Playback {hw:app.s.hwnd,pin:q.pin}
-    next.v.reader=q.reader
-    next.v.fallback_color=q.fallback_color
-    next.a.reader=q.audio
-    let temporary=Graphics {}
-    if !stage_picture(app.g,mut temporary,mut next.v,q.first,gpu) {
+@derive(Copy)
+priv enum StageFailure { NoFrame, Speed, Picture, Superseded }
+
+/// The currently playing reader, voice and picture stay live until the
+/// replacement has a first frame and no later drop is waiting.
+priv fn stage_session(mut app: App, move candidate: OpenCandidate, method: DecodePath)
+    needs { Win, Com, std.Unsafe } fails { StageFailure }
+{
+    if candidate.data.first == 0 {
+        discard_candidate(move candidate)
+        fail .NoFrame
+    }
+    let OpenCandidate { data } = move candidate
+    defer { release(data.first) }
+    let next = Playback { hw: app.s.hwnd, pin: data.pin }
+    next.v.reader = data.reader
+    next.v.fallback_color = data.fallback_color
+    next.a.reader = data.audio
+    let temporary = Graphics {}
+    errdefer {
         release_session(mut next)
         release_picture(mut temporary)
-        return false
     }
-    next.t.length=q.length
+    let .Some(speed) = SpeedPercent.check(app.m.config.speed) else { fail .Speed }
+    let gpu = method is .Hardware
+    if !stage_picture(app.g, mut temporary, mut next.v, data.first, gpu) { fail .Picture }
+    next.t.length = data.length
     next.t.speed = speed
-    next.v.ready=true
-    next.v.eof=q.eof
-    next.v.pts=q.pts
-    next.v.decoded=1
-    next.v.uploaded=1
-    next.a.volume=app.m.config.volume
-    next.a.muted=app.m.config.muted
-    if q.audio!=0 && audio_init(mut next.a,app.m.pending,next.t.speed) && prime_audio(mut next.a) && next.a.count>0 {
-        next.audio_ok=true
-        next.t.by_audio=true
+    next.v.ready = true
+    next.v.eof = data.eof
+    next.v.pts = data.pts
+    next.v.decoded = 1
+    next.v.uploaded = 1
+    next.a.volume = app.m.config.volume
+    next.a.muted = app.m.config.muted
+    if data.audio != 0 && audio_init(mut next.a, app.m.pending, speed) && prime_audio(mut next.a) && next.a.count > 0 {
+        next.audio_ok = true
+        next.t.by_audio = true
     } else { close_audio(mut next.a) }
-    // A sent WM_DROPFILES may have arrived during a slow decoder call.
-    if Win.user_get(app.s.hwnd,-21)!=0 {
-        release_session(mut next)
-        release_picture(mut temporary)
-        return false
-    }
+    if Win.user_get(app.s.hwnd, -21) != 0 { fail .Superseded }
     release_session(mut app.p)
-    publish_picture(mut app.g,temporary)
-    app.p=move next
-    app.m.active_id=q.id
-    log(if gpu {"video=GPU"} else {"video=CPU"})
+    publish_picture(mut app.g, temporary)
+    app.p = move next
+    app.m.active_id = data.id
+    log(if gpu { "video=GPU" } else { "video=CPU" })
     log("picture=staged width=${app.g.raster.w} height=${app.g.raster.h} matrix=${app.p.v.color.matrix} range=${app.p.v.color.range}")
-    true
 }
 
 priv fn cancel_open(mut app:App) needs { Win } {
@@ -216,7 +237,7 @@ priv fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     // its cancellation event is set. Allow one retiring reader and one
     // current request. Never start an unbounded worker per item dropped.
     if app.retiring.task.thread!=0 && Win.wait(app.retiring.task.thread,0)==0 {
-        drop_packet(finish_open(mut app.retiring))
+        discard_candidate(finish_open(mut app.retiring))
     }
     // Count the whole request, including time spent waiting for a slot
     // and a possible second attempt with software conversion.
@@ -233,19 +254,19 @@ priv fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     if app.opening.task.thread!=0 {
         if Win.wait(app.opening.task.thread,0)!=0 {return}
         let current=current_generation(app.m.generation,app.opening.generation,app.m.pending)
-        let hardware=app.opening.gpu
-        let packet=finish_open(mut app.opening)
-        if !current { drop_packet(packet) }
-        else if stage_session(mut app,packet,hardware) {
-            mark_open(mut app.m, .Ready(if hardware { .Hardware } else { .Software }))
+        let method = app.opening.method
+        let candidate = finish_open(mut app.opening)
+        if !current {
+            discard_candidate(move candidate)
+        } else if (try stage_session(mut app, move candidate, method)) is .Ok(_) {
+            mark_open(mut app.m, .Ready(method))
             opened(mut app)
             return
-        }
-        else if !hardware {
-            mark_open(mut app.m,.Failed(.Decoder))
-            tell(mut app.m,"この動画を開けません。形式またはファイルを確認してください",true)
-            app.m.pending=""
-            app.s.dirty=true
+        } else if method is .Software {
+            mark_open(mut app.m, .Failed(.Decoder))
+            tell(mut app.m, "この動画を開けません。形式またはファイルを確認してください", true)
+            app.m.pending = ""
+            app.s.dirty = true
         } else { app.m.software_retry = true }
     }
     if app.m.pending!="" {

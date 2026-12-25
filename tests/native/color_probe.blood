@@ -6,9 +6,10 @@ namespace player
 priv fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u32) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
     let temp=prepare_open(path,0,0)
     if temp.task.thread==0 {return false}
-    if Win.wait(temp.task.thread,20000)!=0 {drop_packet(finish_open(mut temp));return false}
-    let packet=finish_open(mut temp)
-    defer {drop_packet(packet)}
+    if Win.wait(temp.task.thread,20000)!=0 {discard_candidate(finish_open(mut temp));return false}
+    let candidate = finish_open(mut temp)
+    defer { discard_candidate(move candidate) }
+    let packet = candidate.data
     if packet.first==0 || packet.fallback_color.matrix!=matrix || packet.fallback_color.range!=range {
         log("probe=container-color-failed-$w-${packet.fallback_color.matrix}-${packet.fallback_color.range}")
         return false
