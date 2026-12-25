@@ -21,7 +21,7 @@ priv fn probe_drop(h:u64,path:str,multiple:bool) -> bool needs {Win,std.Unsafe} 
 priv fn advance_test(mut app:App,minimum:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     loop {
-        if player_step(mut app,now)!=0 {return false}
+        if (player_step(mut app, now) ?? return false) is .Exit { return false }
         if Win.ticks()-now>=minimum {return true}
     }
     false
@@ -38,7 +38,7 @@ priv fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
 priv fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     while Win.ticks()-now<20000 {
-        if player_step(mut app,now)!=0 {return false}
+        if (player_step(mut app, now) ?? return false) is .Exit { return false }
         if !app.m.lib.loading && app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending &&
            (!wait_old || app.retiring.task.thread==0) && !lookup_busy(app.flow) {return true}
     }
@@ -208,7 +208,7 @@ priv fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Un
     let settings=Settings {offline:true}
     if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings), .Create) {return false}
     let launch=Launch {explicit:true,profile:q.profile.clone(),media:first.clone()}
-    if !setup(mut app,launch) {log("probe=player-setup");return false}
+    if (try setup(mut app, launch)) is .Err(_) {log("probe=player-setup");return false}
     defer {cleanup(mut app)}
     if !settled(mut app) || !app.m.config.offline {return false}
     if !test_icons(app.s) {log("probe=player-icons-failed");return false}

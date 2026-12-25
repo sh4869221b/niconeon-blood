@@ -201,7 +201,6 @@ priv struct App {
     last_picture:u64=0
     start_pending:bool=false
     restart_at:u64=0
-    failed:bool=false
     request:u64=0
 }
 
@@ -424,9 +423,22 @@ priv fn cleanup(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     end_screen(mut app.s)
     release_pins(app.pins)
 }
-priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
+@derive(Copy)
+priv enum StartupFailure { Profile, Settings, Window, Graphics }
+
+priv fn setup(mut app: App, q: Launch)
+    needs { Win, Callbacks, Com, std.Unsafe } fails { StartupFailure }
+{
+    // A partially initialized application must never save a fresh profile
+    // over a file that failed to load.
+    errdefer {
+        release_graphics(mut app.g)
+        end_screen(mut app.s)
+        release_pins(app.pins)
+        app.pins.clear()
+    }
     app.p.stats.trace=env("BLOOD_TRACE")=="1"
-    if !pin_directory(mut app.pins,q.profile,Identity {}) {return false}
+    if !pin_directory(mut app.pins,q.profile,Identity {}) { fail .Profile }
     app.m.profile=q.profile.clone()
     app.m.store=open_doc(join_path(q.profile,"settings.json"),65536)
     app.m.panel_store=open_doc(join_path(q.profile,"file-panel.json"),131072)
@@ -434,7 +446,7 @@ priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe
     app.m.start_volume=app.m.config.volume
     app.m.lib.prefs=load_panel(mut app.m.panel_store)
     if !app.m.store.writable || !app.m.panel_store.writable {
-        if q.explicit { return false }
+        if q.explicit { fail .Settings }
         tell(mut app.m,"設定ファイルが壊れています。上書きせずに起動しました",true)
     }
     load_moderation(mut app)
@@ -447,9 +459,9 @@ priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe
     if comments=="0" || comments=="1" {app.m.config.comments=comments=="1"}
     app.m.timeout=std.text.parse_u64(env("BLOOD_POC_SECONDS")) ?? 0u64
     app.s.hwnd=make_window()
-    if app.s.hwnd==0 {return false}
+    if app.s.hwnd==0 { fail .Window }
     apply_theme(mut app.s,current_theme(appearance(app.m.config)))
-    if !graphics(app.s.hwnd,mut app.g) {return false}
+    if !graphics(app.s.hwnd,mut app.g) { fail .Graphics }
     if app.m.lib.prefs.show { read_saved_library(mut app.m.lib,absolute(q.media)) }
     if q.media!="" {
         request_media(mut app,q.media,if q.demo {.Demo} else {.Startup})
@@ -464,7 +476,17 @@ priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe
     else if app.m.config.restore_login {app.m.login_status="ログイン未確認"}
     app.m.last_move=Win.ticks()
     app.m.last_save=Win.ticks()
-    true
+}
+
+@derive(Copy)
+priv enum Step { Running, Exit }
+
+@derive(Copy)
+priv enum PlaybackFailure { Render, Open }
+
+priv fn startup_error() -> u8 needs { Win } {
+    let _ = Win.message(0, wide("保存先または描画環境を確認できません。起動を中止します。"), wide(IDLE), 0x10)
+    2u8
 }
 
 priv fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
@@ -473,26 +495,26 @@ priv fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
     defer { Win.unco() }
     if failed(Win.mf_start(0x20070,0),"MFStartup") {return 2u8}
     defer { let _=Win.mf_stop() }
-    let q=launch()
-    let app=App {}
-    if q.invalid || !setup(mut app,q) {
-        let _=Win.message(0,wide("保存先または描画環境を確認できません。起動を中止します。"),wide(IDLE),0x10)
-        release_graphics(mut app.g)
-        end_screen(mut app.s)
-        release_pins(app.pins)
-        return 2u8
-    }
+    let q = launch() ?? return startup_error()
+    let app = App {}
+    setup(mut app, q) ?? return startup_error()
     defer { cleanup(mut app) }
-    let began=Win.ticks()
+    let began = Win.ticks()
     while !app.m.done {
-        let result=player_step(mut app,began)
-        if result!=0 {return if result==1 {0u8} else {result}}
+        let action = try { player_step(mut app, began)? } catch {
+            PlaybackFailure.Render => return 3u8
+            PlaybackFailure.Open => return 4u8
+        }
+        if action is .Exit { break }
     }
     0u8
 }
+
 /// Test builds drive this same message pump, asynchronous services,
 /// timeline and D2D presentation path with synthetic WM_DROPFILES.
-priv fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
+priv fn player_step(mut app: App, began: u64) -> Step
+    needs { Win, Callbacks, Com, std.Unsafe } fails { PlaybackFailure }
+{
     pump(mut app)
     service_picker(mut app)
     // A confirmation click and WM_CLOSE can arrive in the same pump.
@@ -501,19 +523,19 @@ priv fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Un
         app.m.done=false
         app.close_after_clear=true
     }
-    if app.m.done {return 1u8}
+    if app.m.done {return .Exit}
     let now=Win.ticks()
     if app.m.timeout>0 && app.m.timeout<=3600 {
-        if app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000 {return 1u8}
+        if app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000 {return .Exit}
         // A short measurement is a playback duration. Do not discard an
         // active Media Foundation cold start before its own open timeout.
         if idle_measurement(app.m,app.p.stats.started,app.start_pending,now-began) {
             let stage=app.m.diagnostics.stage
             if stage is .Failed(_) {
                 log("startup=failed stage=${describe_stage(stage).code}")
-                return 4u8
+                fail .Open
             }
-            return 1u8
+            return .Exit
         }
     }
     service_open(mut app)
@@ -536,11 +558,11 @@ priv fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Un
     if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
     if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}
     if app.m.config.resume && now>app.m.last_save+12000 && app.m.media!="" {save_state(mut app)}
-    if Win.minimized(app.s.hwnd)!=0 {pause_thumbnails(mut app.images);start_playback(mut app);Win.sleep(10);return 0u8}
+    if Win.minimized(app.s.hwnd)!=0 {pause_thumbnails(mut app.images);start_playback(mut app);Win.sleep(10);return .Running}
     if app.s.dirty || app.p.dirty {
         let old_w=app.g.px
         let old_h=app.g.py
-        if !refresh_size(mut app.s,mut app.g) {return 3u8}
+        if !refresh_size(mut app.s,mut app.g) {fail .Render}
         if app.g.px!=old_w || app.g.py!=old_h {
             clear_images(mut app.images)
             clear_overlay(mut app.p.overlay)
@@ -550,14 +572,14 @@ priv fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Un
     if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
     let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
     if active && !app.s.dirty && !app.p.dirty && app.p.v.pending==0 &&
-        catching_up(app.p.v,app.p.t.media) && now<app.last_frame+100 {return 0u8}
+        catching_up(app.p.v,app.p.t.media) && now<app.last_frame+100 {return .Running}
     if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}
     if active && (app.last_picture!=app.p.v.uploaded || now>=app.last_frame+40) {app.s.dirty=true}
-    if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});return 0u8}
-    if !draw_main(mut app,now) {return 3u8}
+    if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});return .Running}
+    if !draw_main(mut app,now) {fail .Render}
     start_playback(mut app)
     app.p.dirty=false
-    0u8
+    .Running
 }
 priv fn idle_measurement(m:Model,started:u64,priming:bool,elapsed:u64) -> bool {
     started==0 && !priming && m.pending=="" && elapsed>=m.timeout*1000+5000

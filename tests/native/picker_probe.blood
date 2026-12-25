@@ -14,8 +14,8 @@ priv fn wait_picker(mut app:App) -> u64 needs {Win,Callbacks,Com,std.Unsafe} {
 priv fn close_picker_test(mut app:App,closing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     while Win.ticks()-now<10000 {
-        let result=player_step(mut app,now)
-        if result!=0 {return closing && result==1 && app.m.done && app.picker.job.thread==0}
+        let result = player_step(mut app, now) ?? return false
+        if result is .Exit {return closing && app.m.done && app.picker.job.thread==0}
         if app.picker.job.thread==0 && !closing {return !app.m.done}
     }
     false

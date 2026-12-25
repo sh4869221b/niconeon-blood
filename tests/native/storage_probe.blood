@@ -33,3 +33,21 @@ priv fn probe_storage(dir:str) -> bool needs {Win} {
     log("probe=exclusive-atomic-replace-ok")
     true
 }
+
+// Exercise the same startup path without showing a message box in CI.
+// Only a brand-new subdirectory below the probe's disposable profile is used.
+priv fn probe_rejected_launch(root: str) -> bool needs { Win, Callbacks, Com, std.Unsafe } {
+    let profile = join_path(root, "startup-conflict")
+    if !normal_dir(profile, true) { return false }
+    let path = join_path(profile, "settings.json")
+    let broken = r#"{"version":2,"volume":25}"#
+    if !atomic_write(path, broken, .Create) { return false }
+    let app = App {}
+    let q = Launch { explicit: true, profile: profile.clone() }
+    let result = try setup(mut app, q)
+    if result is .Ok(_) { cleanup(mut app); return false }
+    if !(result is .Err(.Settings)) || app.pins.len() != 0 || app.s.hwnd != 0 ||
+        open_doc(path, 65536).raw != broken { return false }
+    log("probe=startup-rejects-future-version")
+    true
+}

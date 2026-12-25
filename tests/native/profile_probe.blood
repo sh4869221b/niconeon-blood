@@ -60,7 +60,7 @@ priv fn profile_settings(path:str,restore:bool,clearing:bool) -> bool needs {Win
 }
 priv fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let app=App {}
-    if !setup(mut app,q) {log("probe=profile-startup-failed");return false}
+    if (try setup(mut app, q)) is .Err(_) {log("probe=profile-startup-failed");return false}
     defer {cleanup(mut app)}
     if app.request!=0 || !app.m.config.restore_login || app.m.config.goal!=0 ||
         !child_shortcut(mut app,188,SETTINGS) || !child_click(mut app,SETTINGS,TAB_ID+3) ||
@@ -78,14 +78,13 @@ priv fn profile_logout(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let reserved=false
     let closing=false
     while Win.ticks()-began<65000 {
-        let result=player_step(mut app,began)
-        if result>1 {return false}
+        let result = player_step(mut app, began) ?? return false
         if !reserved && clearing_account(app.web) {
             if !profile_settings(q.profile,false,true) {log("probe=logout-reservation-missing");return false}
             reserved=true
         }
         if app.close_after_clear {closing=true}
-        if result==1 || app.m.done {
+        if result is .Exit || app.m.done {
             if !reserved || !closing || clearing_account(app.web) || !profile_settings(q.profile,false,false) {
                 log("probe=logout-close-sequence-failed")
                 return false
