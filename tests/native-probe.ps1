@@ -1,6 +1,9 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256)
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ZipSha256
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -46,6 +49,50 @@ try {
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
     }
+} finally {
+    if (-not $p.HasExited) { $p.Kill($true) }
+    $p.Dispose()
+}
+
+# Reopen the profile through the actual packaged entry point, with no
+# explicit movie. The probe saved a paused position and scrolled its one
+# selection out of the viewport. Verify both survive another process.
+$zip = Join-Path $PSScriptRoot '../dist/Niconeon-Blood-win-x64.zip'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $ZipSha256) { throw 'Portable hash mismatch' }
+$portable = Join-Path $trial 'reopen'
+Expand-Archive -LiteralPath $zip -DestinationPath $portable
+$panelFile = Join-Path $isolated 'file-panel.json'
+$old = Get-Content -Raw -LiteralPath $panelFile | ConvertFrom-Json
+if ($old.last_time -ne 50000000 -or -not $old.top -or -not $old.selected -or $old.selected -eq $old.top) {
+    throw 'Invalid initial panel fixture'
+}
+$start = [Diagnostics.ProcessStartInfo]::new()
+$start.FileName = Join-Path $portable 'BloodNiconeon.exe'
+$start.WorkingDirectory = $portable
+$start.UseShellExecute = $false
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
+$start.ArgumentList.Add('--profile-dir')
+$start.ArgumentList.Add($trial)
+$start.Environment['BLOOD_POC_SECONDS'] = '3'
+$start.Environment['BLOOD_TRACE'] = '1'
+$p = [Diagnostics.Process]::Start($start)
+$out = $p.StandardOutput.ReadToEndAsync()
+$err = $p.StandardError.ReadToEndAsync()
+try {
+    if (-not $p.WaitForExit(45000)) { throw 'Reopen timeout' }
+    $trace = $out.GetAwaiter().GetResult()
+    if ($p.ExitCode -ne 0 -or $trace -notmatch '(?m)^event=start .* media_ms=5000 ' -or
+        $trace -notmatch '(?m)^event=tick .* cues=1 ' -or $trace -notmatch '(?m)^event=close ') {
+        throw 'The portable app did not resume at 5 s with its local comment.'
+    }
+    $after = Get-Content -Raw -LiteralPath $panelFile | ConvertFrom-Json
+    foreach ($field in 'selected','top','last_path','width','columns','size','thumbs','folder','show') {
+        if ($old.$field -cne $after.$field) { throw "Reopening changed $field" }
+    }
+    if ($after.last_time -lt 55000000 -or ($old.weights -join ',') -cne ($after.weights -join ',') -or
+        $old.id.index -ne $after.id.index) { throw 'Panel or position did not persist' }
+    Write-Output 'probe=portable-restart-at-5s-panel-restored'
 } finally {
     if (-not $p.HasExited) { $p.Kill($true) }
     $p.Dispose()

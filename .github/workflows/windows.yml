@@ -65,8 +65,9 @@ jobs:
         env:
           SHA256: ${{ needs.build.outputs.sha256 }}
         run: ./tests/windows-smoke.ps1 -Sha256 $env:SHA256
-      - name: Verify COM, isolated history and WebView2 without account access
+      - name: Test Win32 input, file safety, history, offline WebView2 and a cold restart
         shell: pwsh
         env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
           PROBE_SHA256: ${{ needs.build.outputs.probe }}
-        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE_SHA256
+        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE_SHA256 -ZipSha256 $env:SHA256

@@ -52,7 +52,7 @@ fn reveal(mut lib: Library) {
 fn rebuild_library(mut lib: Library, focus: str, first: str) {
     let key = lib.prefs.sort
     let down = lib.prefs.descending
-    let filter = std.text.ascii_lower_str(lib.filter.trim())
+    let filter = std.text.ascii_lower_str(trim_field(lib.filter))
     lib.rows.sort_by(|a: Entry, b: Entry| -> Ordering { compare_entry(a,b,key,down) })
     lib.visible.clear()
     lib.cursor=0
@@ -130,6 +130,13 @@ fn read_folder(mut lib: Library, path: str, restore: bool) needs { Win } {
             }
         }
         rebuild_library(mut lib,focus,first)
+        // During startup we have not measured the actual client height.
+        // Defer end-of-folder clamping to draw_main with its real page size.
+        if first!="" {
+            for i in 0..lib.visible.len() {
+                if at(lib,i).name==first {lib.top=i;break}
+            }
+        }
     } else { rebuild_library(mut lib,"","") }
 }
 fn snapshot_library(mut lib: Library) {

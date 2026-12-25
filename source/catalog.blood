@@ -33,10 +33,36 @@ fn valid_duration(s: str) -> bool {
     for i in 0..parts.len() {
         let item = parts[i]
         if !digits(item) { return false }
+        // yt-dlp can emit unpadded h-M-s. The shorter m-ss and
+        // colon forms retain the original player's two-digit fields.
+        if i>0 && (parts.len()==2 || t.contains(":")) && item.len()!=2 {return false}
         if parts.len()==3 && i==0 { continue }
         if item.len()>2 || (std.text.parse_u64(item) ?? 60)>=60 { return false }
     }
     true
+}
+
+/// std.text.trim covers ASCII whitespace. Windows export templates can
+/// also pad either side of a column with IDEOGRAPHIC SPACE.
+fn field_space(c:u32) -> bool {
+    (c>=9 && c<=13) || c==32 || c==0x85 || c==0xa0 || c==0x1680 ||
+    (c>=0x2000 && c<=0x200a) || c==0x2028 || c==0x2029 || c==0x202f || c==0x205f || c==0x3000
+}
+fn code_bytes(c:u32) -> u64 {if c<128 {1} else if c<2048 {2} else if c<65536 {3} else {4}}
+fn trim_field(s:str) -> str {
+    let start=s.len()
+    let end:u64=0
+    let index:u64=0
+    for c in s.chars() {
+        let after=index+code_bytes(c)
+        if !field_space(c) {
+            if start==s.len() {start=index}
+            end=after
+        }
+        index=after
+    }
+    if end==0 {return ""}
+    s[start..end].clone()
 }
 
 /// Find the delimiter immediately after the date. U+FF5C in the title
@@ -46,18 +72,18 @@ fn split_video(name: str) -> Vec<str> {
     if !video_name(name) { return [] }
     let title = stem(name)
     if title.len()<=8 || !title.is_char_boundary(8) || !valid_date(title[0..8]) { return [] }
-    let rest = title[8..title.len()].trim()
+    let rest = trim_field(title[8..title.len()])
     for sep in ["｜","|","üb","│","∣","￨","¦"] {
         if !rest.starts_with(sep) { continue }
         let fields = title.split(sep)
         let n = fields.len()
         if n<5 || (n!=5 && sep!="｜") { return [] }
-        let video = fields[1].trim()
-        let author = fields[2].trim()
-        let text = std.text.join(fields.slice(3,n-1),sep).trim()
-        let time = fields[n-1].trim()
+        let video = trim_field(fields[1])
+        let author = trim_field(fields[2])
+        let text = trim_field(std.text.join(fields.slice(3,n-1),sep))
+        let time = trim_field(fields[n-1])
         if !valid_id(video) || author=="" || text=="" || !valid_duration(time) { return [] }
-        return [fields[0].trim(),video,author,text,time]
+        return [trim_field(fields[0]),video,author,text,time]
     }
     []
 }
@@ -104,7 +130,7 @@ fn ellipsis(s: str, units: u64) -> str {
     for c in s.chars() {
         if used+text_units(c)>prefix { break }
         used+=text_units(c)
-        a+=if c<128 {1u64} else if c<2048 {2u64} else if c<65536 {3u64} else {4u64}
+        a+=code_bytes(c)
     }
     let b=s.len()
     while b>a {
@@ -143,4 +169,23 @@ test "middle elision preserves Japanese suffix, hidden columns keep their weight
     assert visible_cols(p.columns).len()==3
     resize_columns(mut p.weights,0,3,3,4)
     assert p.weights[0]==120 && p.weights[3]==40 && p.weights[2]==60
+}
+
+test "Japanese full-width spaces and the original Windows and Shift-JIS display rules" {
+    for sep in ["｜","|","│","∣","￨","¦","üb"," ｜ ","　｜　"] {
+        for duration in ["7","59","4-02","14-58","1-04-02","0:03","1：05：00","0-0-7"] {
+            let base=std.text.join(["20240301","sm123","星空制作部","雲の旅 Part 12",duration.clone()],sep)
+            let f=split_video("$base.mp4")
+            assert f.len()==5
+            assert f[2]=="星空制作部" && f[3]=="雲の旅 Part 12" && f[4]==duration
+        }
+    }
+    for title in ["空｜山","｜空｜","空 ｜ 山｜海","空｜12-43","空｜｜海","が👩‍🚀｜第12話"] {
+        let name="20240301 ｜ sm123 ｜ 投稿者 ｜ $title ｜ 1-12-43.mp4"
+        let f=split_video(name)
+        assert f.len()==5 && f[3]==title
+    }
+    for bad in ["3:6","4-2","1:07:7","14-60","0-72-3"] {assert !valid_duration(bad)}
+    assert split_video("20240301｜sm123｜　｜山｜7.mp4").len()==0
+    assert split_video("20240301übsm123üb作者übPartüb12üb7.mp4").len()==0
 }
