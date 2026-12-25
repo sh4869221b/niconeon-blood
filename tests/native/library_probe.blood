@@ -73,7 +73,7 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
     let name="20240524｜sm9｜試験制作部｜このとても長い動画名｜後編 第12話｜0-0-16.mp4"
     let movie=join_path(dir,name)
     if !atomic_write(movie,video,false) || !atomic_write("${stem(movie)}.comments.json",
-        r#"[{"vposMs":5100,"body":"同期の確認","userId":"test-user","commands":["ue","yellow"]}]"#,false) {return false}
+        r#"[{"vposMs":4900,"body":"同期の確認","userId":"105","commands":["ue","yellow"]}]"#,false) {return false}
     for i in 100..143u64 {
         if !atomic_write(join_path(dir,"資料-$i.txt"),"fixture",false) {return false}
     }

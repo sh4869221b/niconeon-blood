@@ -47,6 +47,7 @@ struct Dialog {
     count:u64=0
     row_height:f32=38.0
     more:bool=false
+    notice:u64=0
     close:bool=false
     restore:bool=false
     detail:str=""

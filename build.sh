@@ -23,8 +23,8 @@ if [[ "$kind" == --probe ]]; then
   sed -i '/^pub fn main()/,$d' "$work/app/main.blood"
   cp "$root"/tests/native/*.blood "$work/app/"
 fi
-commit="$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || printf development)"
-if [[ "$commit" =~ ^[[:xdigit:]]{12}$ ]]; then sed -i "s/\"development\"/\"$commit\"/" "$work/app/version.blood"; fi
+commit="$(git -C "$root" rev-parse HEAD 2>/dev/null || printf development)"
+if [[ "$commit" =~ ^[[:xdigit:]]{40}$ ]]; then sed -i "s/\"development\"/\"$commit\"/" "$work/app/version.blood"; fi
 export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$work/zig-cache}"
 export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-$work/zig-local}"
 export BLOOD_CC="$work/blood-cc"
@@ -47,5 +47,6 @@ printf '%s\n' ir/*.ll | xargs -P 4 -n 1 bash -c '
   -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lcomdlg32 -lgdi32 -lwinhttp \
   -ldwmapi -luxtheme -lshlwapi -lcrypt32 -loleaut32 -lntdll -lwintrust -lwindowscodecs -limm32 -lcomctl32 \
   -lxaudio2_9 -lapi-ms-win-core-synch-l1-2-0
-cp "$root/testdata/sync.mp4" "$work/"
+cp "$root/testdata/sync.mp4" "$root/NOTICES.md" "$work/"
+cp -R "$root/notices" "$work/"
 sha256sum "$work/$artifact"

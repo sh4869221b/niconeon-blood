@@ -142,5 +142,8 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !test_small(mut app) {log("probe=player-controls");return false}
     if !probe_remove(mut app) {log("probe=file-actions-failed");return false}
     if !probe_library(mut app,video.data) {log("probe=library-failed");return false}
+    if !probe_settings(mut app) {log("probe=settings-failed");return false}
+    if !probe_lists(mut app) {log("probe=lists-failed");return false}
+    if !probe_diagnostics(mut app) {log("probe=diagnostics-failed");return false}
     true
 }

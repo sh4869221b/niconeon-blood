@@ -12,6 +12,16 @@ if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
     throw 'Native integration executable does not match the build.'
 }
 $trial = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonProbe-' + [guid]::NewGuid().ToString('N'))
+$zip = Join-Path $PSScriptRoot '../dist/Niconeon-Blood-win-x64.zip'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $ZipSha256) { throw 'Portable hash mismatch' }
+$portable = Join-Path $trial 'reopen'
+Expand-Archive -LiteralPath $zip -DestinationPath $portable
+$integration = Join-Path $trial 'integration'
+[void][IO.Directory]::CreateDirectory($integration)
+Copy-Item -LiteralPath (Join-Path $portable 'NOTICES.md') -Destination $integration
+Copy-Item -LiteralPath (Join-Path $portable 'notices') -Recurse -Destination $integration
+Copy-Item -LiteralPath $path -Destination $integration
+$path = Join-Path $integration 'NiconeonProbe.exe'
 $isolated = Join-Path $trial 'NiconeonBlood'
 [void][IO.Directory]::CreateDirectory($isolated)
 $shared = Join-Path $trial 'original.json'
@@ -46,6 +56,9 @@ try {
     if ($trace -match 'probe=recycle-unavailable-original-intact') {
         Write-Warning 'Recycle Bin unavailable. The synthetic original survived, positive transfer remains unverified.'
     }
+    if ($trace -notmatch 'probe=edit-theme-minimize-restore-ok' -or $trace -notmatch 'probe=diagnostics-and-licenses-ok') {
+        throw 'The secondary window checks did not finish.'
+    }
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
     }
@@ -57,10 +70,6 @@ try {
 # Reopen the profile through the actual packaged entry point, with no
 # explicit movie. The probe saved a paused position and scrolled its one
 # selection out of the viewport. Verify both survive another process.
-$zip = Join-Path $PSScriptRoot '../dist/Niconeon-Blood-win-x64.zip'
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $ZipSha256) { throw 'Portable hash mismatch' }
-$portable = Join-Path $trial 'reopen'
-Expand-Archive -LiteralPath $zip -DestinationPath $portable
 $panelFile = Join-Path $isolated 'file-panel.json'
 $old = Get-Content -Raw -LiteralPath $panelFile | ConvertFrom-Json
 if ($old.last_time -ne 50000000 -or -not $old.top -or -not $old.selected -or $old.selected -eq $old.top) {
@@ -87,6 +96,11 @@ try {
         throw 'The portable app did not resume at 5 s with its local comment.'
     }
     $after = Get-Content -Raw -LiteralPath $panelFile | ConvertFrom-Json
+    $settings = Get-Content -Raw -LiteralPath (Join-Path $isolated 'settings.json') | ConvertFrom-Json
+    if ($settings.theme -ne 2 -or $settings.volume -ne 73 -or $settings.fps -ne 30 -or $settings.font -ne 34 -or
+        $settings.speed -ne 115 -or -not $settings.offline -or $settings.rates -notcontains 115) {
+        throw 'Settings applied in the child window did not survive reopening'
+    }
     foreach ($field in 'selected','top','last_path','width','columns','size','thumbs','folder','show') {
         if ($old.$field -cne $after.$field) { throw "Reopening changed $field" }
     }

@@ -37,6 +37,8 @@ def package(exe):
     files["sync.mp4"] = (ROOT / "testdata/sync.mp4").read_bytes()
     assert hashlib.sha256(files["sync.mp4"]).hexdigest() == "dc59e4145d7a69f5a7137904264b3e83e3eb6ab266948c7cb090b6ed7ae65d21"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
+    if len(commit) != 40 or commit.encode("ascii") not in files[APP]:
+        raise ValueError("Build the executable again from this exact commit")
     files["COMMIT.txt"] = (commit + "\n").encode("ascii")
     files["SHA256SUMS.txt"] = "".join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n"
                                        for name in sorted(files)).encode("ascii")

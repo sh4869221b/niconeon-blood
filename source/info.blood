@@ -58,7 +58,7 @@ fn diagnostic_text(record:Diagnosis,now:u64,os:str) -> str {
     }
     let method=if record.stage!=OPEN_READY {"未確定"} else if record.gpu {"D3D11"} else {"CPU 変換"}
     let elapsed=if record.stage==OPEN_WAIT {now-record.since} else {record.elapsed}
-    "Niconeon Blood   $PROJECT_VERSION   ($COMMIT_ID)\r\n$os\r\nアプリ   Windows x64\r\n再生方式   Media Foundation / $method\r\n経路   ${route_text(record.route)}\r\n段階   $stage\r\n準備時間   ${elapsed/1000}.${(elapsed%1000)/100} 秒\r\nエラー分類   $error"
+    "Niconeon Blood   $PROJECT_VERSION\r\n$COMMIT_ID\r\n$os\r\nアプリ   Windows $ARCH_LABEL\r\n再生方式   Media Foundation / $method\r\n経路   ${route_text(record.route)}\r\n段階   $stage\r\n準備時間   ${elapsed/1000}.${(elapsed%1000)/100} 秒\r\nエラー分類   $error"
 }
 fn set_clip_value(format:u32,value:[u16]) -> bool needs {Win} {
     if format==0 {return false}
@@ -111,9 +111,10 @@ fn draw_shortcuts(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
 }
 fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     if d.kind==SHORTCUTS {draw_shortcuts(mut d,b);return}
+    if d.notice!=0 {draw_notice(mut d,b);return}
     let w=b.w
     let t=d.s.palette
-    let y=scroll_content(mut d,b,if d.more {401.0f32} else {355.0f32})
+    let y=scroll_content(mut d,b,if d.more {417.0f32} else {383.0f32})
     if d.more {
         let lines=d.detail.split("\r\n")
         for i in 0..lines.len() {
@@ -121,24 +122,31 @@ fn draw_info(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
             fit_label(mut d.s,r,lines[i],14.0,t.text,i==0)
             hit(mut d.s,40000+i,r,lines[i],false)
         }
-        option_hint(mut d.s,y+267.0,"コピーした内容は他のアプリからも読み取れます")
-        option_hint(mut d.s,y+291.0,"パス・動画ID・コメント・認証情報は含みません")
-        button(mut d.s,DIALOG_BACK,rect(20.0,y+337.0,77.0,35.0),"戻る",false)
-        button(mut d.s,INFO_REFRESH,rect(w-294.0,y+337.0,84.0,35.0),"更新",false)
-        primary(mut d.s,COPY_INFO,rect(w-200.0,y+337.0,178.0,35.0),"表示内容をコピー")
+        option_hint(mut d.s,y+294.0,"コピーした内容は他のアプリからも読み取れます")
+        option_hint(mut d.s,y+318.0,"パス・動画ID・コメント・認証情報は含みません")
+        button(mut d.s,DIALOG_BACK,rect(20.0,y+356.0,77.0,35.0),"戻る",false)
+        button(mut d.s,INFO_REFRESH,rect(w-294.0,y+356.0,84.0,35.0),"更新",false)
+        primary(mut d.s,COPY_INFO,rect(w-200.0,y+356.0,178.0,35.0),"表示内容をコピー")
     } else {
         draw_text(mut d.s,rect(22.0,y+5.0,w-44.0,56.0),"Niconeon  ·  Blood",28.0,t.text,0,true)
-        option_title(mut d.s,y+69.0,"$PROJECT_VERSION     Windows x64     $COMMIT_ID")
-        option_hint(mut d.s,y+104.0,"プレビュー版   ·   署名なし")
-        option_title(mut d.s,y+148.0,"使用しているソフトウェア")
-        option_hint(mut d.s,y+181.0,"Blood 0.0.22   ·   pkg/regex   ·   Zig 0.14.1")
-        option_hint(mut d.s,y+207.0,"Media Foundation   ·   D3D11   ·   DirectWrite   ·   XAudio2")
-        option_hint(mut d.s,y+233.0,"謝辞とライセンスは ZIP 内の NOTICES.md と notices をご覧ください")
-        primary(mut d.s,DETAILS,rect(22.0,y+287.0,200.0,37.0),"診断情報を表示")
+        option_title(mut d.s,y+63.0,"$PROJECT_VERSION     Windows $ARCH_LABEL    ·    試用版   署名なし")
+        option_hint(mut d.s,y+93.0,"github.com/sh4869221b/niconeon-blood")
+        let commit=rect(22.0,y+120.0,w-45.0,27.0)
+        fit_label(mut d.s,commit,COMMIT_ID,13.0,t.text,false)
+        hit(mut d.s,40016,commit,COMMIT_ID,false)
+        option_title(mut d.s,y+162.0,"再生方式と対応形式")
+        option_hint(mut d.s,y+194.0,"Media Foundation   ·   D3D11 / D2D   ·   XAudio2   ·   WSOLA")
+        option_hint(mut d.s,y+219.0,"MP4・M4V・MOV ほか   Windows のデコーダーに依存します")
+        option_hint(mut d.s,y+259.0,"Blood 0.0.22   ·   pkg/regex   ·   Zig 0.14.1")
+        primary(mut d.s,DETAILS,rect(22.0,y+309.0,175.0,37.0),"診断情報を表示")
+        button(mut d.s,SHOW_LEGAL,rect(211.0,y+309.0,176.0,37.0),"依存ライセンス",false)
     }
 }
 fn info_action(app:App,mut d:Dialog,id:u64) needs {Win} {
-    if id==DETAILS || id==INFO_REFRESH {
+    if id==SHOW_LEGAL || ((id==LEGAL_PREV || id==LEGAL_NEXT) && d.notice!=0) {
+        show_notice(mut d,id)
+    } else if id==DETAILS || id==INFO_REFRESH {
+        d.notice=0
         d.detail=diagnostic_text(app.m.diagnostics,Win.ticks(),os_build())
         d.more=true
         d.s.scroll=0
@@ -147,7 +155,9 @@ fn info_action(app:App,mut d:Dialog,id:u64) needs {Win} {
     } else if id==DIALOG_BACK {
         d.more=false
         d.s.scroll=0
-        d.s.focus=DETAILS
+        d.s.focus=if d.notice!=0 {SHOW_LEGAL} else {DETAILS}
+        d.notice=0
+        d.detail=""
         d.message=""
     } else if id==COPY_INFO && d.more {
         let ok=copy_visible_info(d.s.hwnd,d.detail)

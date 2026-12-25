@@ -1,0 +1,124 @@
+namespace player
+
+fn child_index(app:App,kind:u64) -> u64 {
+    for i in 0..app.windows.len() {if app.windows[i].kind==kind {return i}}
+    app.windows.len()
+}
+fn child_hwnd(app:App,kind:u64) -> u64 {
+    let i=child_index(app,kind)
+    if i>=app.windows.len() {return 0}
+    app.windows[i].s.hwnd
+}
+fn close_child(mut app:App,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=child_hwnd(app,kind)
+    if h==0 || Win.post(h,16,0,0)==0 {return false}
+    if !advance_test(mut app,125) || Win.is_window(h)!=0 {return false}
+    if app.m.popup.kind!=0 && !test_key(mut app,app.s.hwnd,27) {return false}
+    true
+}
+fn child_click(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let i=child_index(app,kind)
+    if i>=app.windows.len() {log("probe=missing-window-$kind");return false}
+    if !in_window(app.windows[i].s,id) && app.windows[i].scroll_max!=0 {
+        let _=test_key(mut app,app.windows[i].s.hwnd,35)
+        if !in_window(app.windows[i].s,id) {let _=test_key(mut app,app.windows[i].s.hwnd,36)}
+    }
+    if !post_click(app.windows[i].s,id,false) {log("probe=window-$kind-missing-$id");return false}
+    advance_test(mut app,100)
+}
+fn child_type(mut app:App,kind:u64,text:str,submit:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !child_click(mut app,kind,EDIT_FIELD) {return false}
+    let i=child_index(app,kind)
+    let edit=app.windows[i].s.edit
+    if edit==0 || Win.visible(edit)==0 || Win.title(edit,wide(text))==0 {log("probe=edit-missing");return false}
+    if !advance_test(mut app,60) || edit_value(app.windows[i].s)!=text {return false}
+    if submit {return test_key(mut app,edit,13)}
+    true
+}
+fn child_shortcut(mut app:App,key:u64,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    key_main(mut app,key,true,false,false)
+    if !advance_test(mut app,175) {return false}
+    let h=child_hwnd(app,kind)
+    h!=0 && Win.visible(h)!=0 && Win.minimized(h)==0
+}
+fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !click_option(mut app,MENU,SETTINGS) {return false}
+    let i=child_index(app,SETTINGS)
+    if i>=app.windows.len() {return false}
+    let h=app.windows[i].s.hwnd
+    let dpi=Win.dpi_for(h)
+    log("probe=settings-dpi-$dpi")
+    if !child_click(mut app,SETTINGS,THEME_ID+1) || app.m.config.theme!=1 {return false}
+    if !app.s.palette.contrast && (app.s.palette.dark || app.windows[i].s.palette.dark) {return false}
+    if !test_showpoint(mut app,"settings-light") {return false}
+    if !child_click(mut app,SETTINGS,THEME_ID+2) || app.m.config.theme!=2 || !app.s.palette.dark {return false}
+    if !child_click(mut app,SETTINGS,AUTO_FULL) || !app.m.config.auto_full || in_window(app.windows[i].s,HIDE_START) {return false}
+    if !child_click(mut app,SETTINGS,AUTO_FULL) || app.m.config.auto_full || !child_type(mut app,SETTINGS,"73",true) || app.m.start_volume!=73 {log("probe=volume-edit");return false}
+    if !child_click(mut app,SETTINGS,TAB_ID+1) || !child_type(mut app,SETTINGS,"1.15",false) {return false}
+    let _=Win.show(h,6)
+    if !advance_test(mut app,90) || Win.minimized(h)==0 || !child_shortcut(mut app,188,SETTINGS) {log("probe=restore-settings");return false}
+    if app.windows.len()!=1 || h!=child_hwnd(app,SETTINGS) || edit_value(app.windows[i].s)!="1.15" {log("probe=draft-lost");return false}
+    if !test_key(mut app,app.windows[i].s.edit,13) || app.m.config.speed!=115 || app.p.t.speed!=115 || !app.p.t.paused {log("probe=apply-rate");return false}
+    if !test_showpoint(mut app,"settings-speed") {return false}
+    if !child_click(mut app,SETTINGS,TAB_ID+2) || !child_click(mut app,SETTINGS,FPS_ID+1) || app.m.config.fps!=30 {return false}
+    if !child_type(mut app,SETTINGS,"34",true) || app.m.config.font!=34 {return false}
+    for control_id in [DENSITY,TOGGLE_COMMENTS] {
+        if !child_click(mut app,SETTINGS,control_id) {return false}
+        if control_id==DENSITY && (app.m.config.density || app.m.heat.max!=1) {return false}
+        if control_id==TOGGLE_COMMENTS && (app.m.config.comments || app.p.overlay.active.len()!=0 || app.m.rows.len()!=1) {return false}
+        if !child_click(mut app,SETTINGS,control_id) {return false}
+    }
+    if !app.m.config.comments || !app.m.config.density || app.p.overlay.active.len()!=1 || app.m.heat.max!=1 {log("probe=paused-overlay-refresh");return false}
+    if !test_showpoint(mut app,"settings-comments") {return false}
+    if !child_click(mut app,SETTINGS,TAB_ID+3) || !child_type(mut app,SETTINGS,"750",true) || app.m.config.goal!=750 {return false}
+    if area_for(app.windows[i].s,LOGIN).w!=0.0 || app.flow.past.phase!=0 || app.web.pending!=0 {return false}
+    if !child_click(mut app,SETTINGS,GOAL_ID) || app.m.config.goal!=0 {return false}
+    if !test_showpoint(mut app,"settings-offline") {return false}
+    log("probe=edit-theme-minimize-restore-ok")
+    true
+}
+fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !child_shortcut(mut app,76,COMMENT_LIST) || app.windows.len()!=2 {return false}
+    let i=child_index(app,COMMENT_LIST)
+    let h=child_hwnd(app,COMMENT_LIST)
+    let _=Win.show(h,6)
+    if !advance_test(mut app,80) || !child_shortcut(mut app,76,COMMENT_LIST) || h!=child_hwnd(app,COMMENT_LIST) || app.windows.len()!=2 {return false}
+    if !test_showpoint(mut app,"comment-list") {return false}
+    if app.windows[i].count!=1 || !child_click(mut app,COMMENT_LIST,LIST_ACTION) {return false}
+    if app.m.rows.len()!=0 || app.rules.entries.len()!=1 || app.m.heat.max!=0 || app.p.overlay.active.len()!=0 {log("probe=ng-hide");return false}
+    if !child_click(mut app,COMMENT_LIST,TAB_ID+1) || app.windows[i].count!=1 || !child_click(mut app,COMMENT_LIST,LIST_ACTION) {return false}
+    if app.m.rows.len()!=1 || app.rules.entries.len()!=0 || app.m.heat.max!=1 || app.p.overlay.active.len()!=1 {log("probe=ng-restore");return false}
+    if !child_click(mut app,COMMENT_LIST,TAB_ID) || !test_key(mut app,h,40) || !test_key(mut app,h,13) || app.p.t.media!=49000000 {log("probe=list-jump");return false}
+    if !close_child(mut app,COMMENT_LIST) || !close_child(mut app,SETTINGS) {return false}
+    focus_player(mut app,0)
+    if !test_key(mut app,app.s.hwnd,36) ||
+       !test_key(mut app,app.s.hwnd,39) || app.p.t.media!=5*SECOND {return false}
+    log("probe=comment-list-ng-and-seek-ok")
+    if !click_option(mut app,MENU,FILTERS) || !child_type(mut app,FILTERS,"[",true) || app.rules.patterns.len()!=0 {return false}
+    if !child_type(mut app,FILTERS,"^同期",true) || app.rules.patterns.len()!=1 || app.m.rows.len()!=0 || app.m.heat.max!=0 {return false}
+    if !test_showpoint(mut app,"comment-filter") {return false}
+    if !child_click(mut app,FILTERS,RULE_EDIT_ID) || !child_type(mut app,FILTERS,"テスト",true) || app.m.rows.len()!=1 {return false}
+    if !child_click(mut app,FILTERS,RULE_DEL_ID) || app.rules.patterns.len()!=0 || !close_child(mut app,FILTERS) {return false}
+    log("probe=filter-edit-reject-and-delete-ok")
+    true
+}
+fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !click_option(mut app,MENU,ABOUT) || !child_click(mut app,ABOUT,DETAILS) {return false}
+    let i=child_index(app,ABOUT)
+    if i>=app.windows.len() || !app.windows[i].more {return false}
+    if !test_showpoint(mut app,"about-details") {return false}
+    let info=app.windows[i].detail.clone()
+    if info.contains("制作部") || info.contains("sm9") || info.contains("テスト") || info.contains("同期の確認") ||
+       info.contains("NiconeonProbe-") || !info.contains(COMMIT_ID) {return false}
+    if !child_click(mut app,ABOUT,INFO_REFRESH) || !child_click(mut app,ABOUT,DIALOG_BACK) || !child_click(mut app,ABOUT,SHOW_LEGAL) {return false}
+    for j in 1..NOTICE_COUNT+1 {
+        if j==2 && !test_showpoint(mut app,"about-licenses") {return false}
+        if app.windows[i].notice!=j || app.windows[i].detail.len()<900 || app.windows[i].scroll_max==0 {log("probe=license-page-$j");return false}
+        if !test_key(mut app,app.windows[i].s.hwnd,35) || app.windows[i].s.scroll!=app.windows[i].scroll_max {return false}
+        if !child_click(mut app,ABOUT,LEGAL_NEXT) || app.windows[i].s.scroll!=0 {return false}
+    }
+    if !close_child(mut app,ABOUT) || !test_key(mut app,app.s.hwnd,112) || !close_child(mut app,SHORTCUTS) {return false}
+    log("probe=diagnostics-and-licenses-ok")
+    app.windows.len()==0 && app.m.config.offline && app.p.t.paused && app.p.t.media==5*SECOND
+}
+
