@@ -215,4 +215,3 @@ fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.U
     if s.width<NARROW_WINDOW {return}
     hit(mut s,SPLIT,rect(r.w-4.0,0.0,8.0,r.h),"ライブラリの幅を変更",true)
 }
-

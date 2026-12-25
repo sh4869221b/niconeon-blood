@@ -164,7 +164,8 @@ fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win
     }
     if !probe_late_open(mut app,first,second,broken) {log("probe=late-open-failed");return false}
     if app.m.media!=second || app.m.rows.len()!=0 || !app.flow.blocked || app.flow.warning=="" {return false}
-    if !test_showpoint(mut app,"latest-drop-wins") {return false}
+    if !app.m.status.starts_with("コメント未取得") || !app.m.status.contains(app.flow.warning) ||
+       !test_showpoint(mut app,"latest-drop-wins") {return false}
     if !probe_drop(h,first,false) || !settled(mut app) || app.m.media!=first || app.m.rows.len()!=2 {return false}
     if !test_key(mut app,h,32) || !app.p.t.paused {return false}
     log("probe=repeated-drops-ok")

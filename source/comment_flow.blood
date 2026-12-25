@@ -69,8 +69,15 @@ fn refresh_heat(mut app:App,width:f32) {
     app.m.heat=histogram(app.m.rows,ms,width)
     app.flow.last_heat_width=w
 }
+// The library has its own 「動画のみ」 switch. Its state is independent
+// of an unread sidecar, a failed lookup and a valid source with zero rows.
+fn source_heading(source:str,flow:CommentFlow,audio:bool) -> str {
+    if source!="" {return source.clone()}
+    let phase=if lookup_busy(flow) {"コメント"} else {"コメント未取得"}
+    if audio {phase} else {"$phase · 音声なし"}
+}
 fn refresh_badge(mut app:App) {
-    let tag=if app.m.source!="" {app.m.source.clone()} else if app.p.audio_ok {"動画のみ"} else {"音声なし"}
+    let tag=source_heading(app.m.source,app.flow,app.p.audio_ok)
     if app.flow.source!=0 {
         let n=app.m.rows.len()
         let count=app.m.all.len()
@@ -281,4 +288,14 @@ test "explicit ID or refresh works with the overlay hidden, automatic work waits
     f.op=0
     f.blocked=true
     assert !fetch_ready(f,"sm9",true,false)
+}
+
+test "unread comments are distinct from a valid empty source and the video filter" {
+    let f=CommentFlow {}
+    assert source_heading("",f,true)=="コメント未取得"
+    assert source_heading("",f,false)=="コメント未取得 · 音声なし"
+    f.op=CACHE
+    assert source_heading("",f,true)=="コメント"
+    f.source=CACHE
+    assert source_heading("保存分",f,true)=="保存分"
 }

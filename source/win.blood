@@ -327,4 +327,3 @@ fn query(p: u64, iid: Guid) -> u64 needs { Com, std.Unsafe } {
 }
 
 fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
-

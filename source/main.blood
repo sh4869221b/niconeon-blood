@@ -285,8 +285,6 @@ fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.m.pending=""
     app.m.notice=""
     app.m.video_id=video_id(app.m.media)
-    app.m.source="動画のみ"
-    app.m.status=if app.p.audio_ok {"動画のみ"} else {"音声なし"}
     app.m.rows.clear()
     app.m.all.clear()
     app.m.heat=Heatmap {}

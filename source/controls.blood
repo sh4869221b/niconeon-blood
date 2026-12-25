@@ -23,6 +23,19 @@ fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
     let extra=if hidden {" · 弾幕オフ"} else if offline {" · オフライン"} else {""}
     "$name $count 件$extra"
 }
+// A centred ellipsis can hide the count even after shortening the
+// provenance. Measure each complete alternative before drawing the link.
+// Keep alerts intact and retain the full text in the keyboard/mouse hint.
+fn source_caption(mut s:Screen,status:str,id:u64,n:u64,offline:bool,hidden:bool,warning:bool,width:f32) -> str needs {Com,std.Unsafe} {
+    let room=width-29.0
+    if warning || id==0 || text_glyph(mut s,status,11.5,false).w<=room {return status.clone()}
+    let brief=brief_source(id,n,offline,hidden)
+    if brief=="" {return status.clone()}
+    if text_glyph(mut s,brief,11.5,false).w<=room {return brief}
+    let plain=brief_source(id,n,false,false)
+    if text_glyph(mut s,plain,11.5,false).w<=room {return plain}
+    "$n 件"
+}
 fn source_link(mut s:Screen,r:Rect,text:str,full_text:str,warning:bool) needs {Com,std.Unsafe} {
     let t=s.palette
     let hot=s.hot==COMMENT_LIST || s.down==COMMENT_LIST
@@ -49,14 +62,11 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u
     } else {
         let name=basename(m.media)
         let text_area=header_title(r,x,m.full,m.dragging==NG_DROP)
-        let measured=text_glyph(mut s,m.status,11.5,false).w
-        let brief=if !warning && measured+29.0>text_area.w {
-            brief_source(source_id,m.rows.len(),m.config.offline,!m.config.comments)
-        } else {""}
-        let source=header_source(text_area,if brief!="" {text_glyph(mut s,brief,11.5,false).w} else {measured})
+        let caption=source_caption(mut s,m.status,source_id,m.rows.len(),m.config.offline,!m.config.comments,warning,text_area.w)
+        let source=header_source(text_area,text_glyph(mut s,caption,11.5,false).w)
         if source.w>0.0 {
             text_area.h=24.0
-            source_link(mut s,source,if brief!="" {brief} else {m.status},m.status,warning)
+            source_link(mut s,source,caption,m.status,warning)
         }
         fit_label(mut s,text_area,name,14.0,t.text,true)
         hit(mut s,902,text_area,name,false)

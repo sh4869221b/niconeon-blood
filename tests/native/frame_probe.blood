@@ -77,6 +77,22 @@ fn bottom_clean(frame:[u8],g:Graphics,r:Rect,scale:f32) -> bool {
     }
     true
 }
+// Test with the same DirectWrite font and scaling used in the real header.
+// Width 141 is the available title area on the 150% Windows CI frame.
+fn probe_header_count(mut s:Screen) -> bool needs {Com,std.Unsafe} {
+    for width in [90.0f32,115.0f32,141.0f32,210.0f32,450.0f32] {
+        for n in [0u64,2u64,15000u64] {
+            let full="同名ファイル · ID一致  $n 件   ·   オフライン"
+            let text=source_caption(mut s,full,SIDECAR,n,true,false,false,width)
+            let w=text_glyph(mut s,text,11.5,false).w
+            let link=header_source(rect(58.0,3.0,width,48.0),w)
+            if !text.contains("$n 件") || w>link.w-31.0 {return false}
+            if width>=450.0 && text!=full {return false}
+            if source_caption(mut s,full,SIDECAR,n,true,false,true,width)!=full {return false}
+        }
+    }
+    true
+}
 fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
     let scale=factor.to_f32()/100.0
     app.s.palette=theme
@@ -90,6 +106,8 @@ fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,Frame
     app.m.config.density=true
     let shown=snapshot(mut app)
     if shown.len()==0 || !test_controls(app.s) || app.p.overlay.active.len()!=2 || app.m.heat.counts.len()!=16 {return false}
+    if !probe_header_count(mut app.s) {log("probe=header-count-failed-$factor");return false}
+    log("probe=header-count-$factor-ok")
     if env("NICONEON_SAVE_FRAMES")=="1" {
         let path=join_path(app.m.profile,"frame-$factor-${app.g.px}x${app.g.py}.bgra")
         if !atomic_write(path,shown,false) {return false}

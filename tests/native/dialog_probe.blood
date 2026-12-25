@@ -156,4 +156,3 @@ fn probe_diagnostics(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=diagnostics-and-licenses-ok")
     app.windows.len()==0 && app.m.config.offline && app.p.t.paused && app.p.t.media==5*SECOND
 }
-
