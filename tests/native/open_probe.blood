@@ -22,7 +22,7 @@ priv fn probe_late_open(mut app:App,first:str,second:str,broken:str) -> bool nee
     q.path=0
     q.stop=stop
     std.ffi.MutPtr.from_raw<OpenPacket>(block).write(q)
-    request_media(mut app,first,ROUTE_DROP)
+    request_media(mut app,first,.Drop)
     app.opening=Opening {generation:app.m.generation,task:Job {block,cancel:stop,thread:hold}}
     let h=app.s.hwnd
     let ok=probe_drop(h,broken,false) && probe_drop(h,first,false) && probe_drop(h,second,false) &&

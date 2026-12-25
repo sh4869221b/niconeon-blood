@@ -263,7 +263,7 @@ priv fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     release_session(mut app.p)
     release_picture(mut app.g)
     app.start_pending=false
-    mark_open(mut app.m,OPEN_STOP)
+    mark_open(mut app.m,.Stopped)
     app.m.media=""
     app.m.video_id=""
     app.m.source=""
@@ -452,12 +452,12 @@ priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe
     if !graphics(app.s.hwnd,mut app.g) {return false}
     if app.m.lib.prefs.show { read_saved_library(mut app.m.lib,absolute(q.media)) }
     if q.media!="" {
-        request_media(mut app,q.media,if q.demo {ROUTE_DEMO} else {ROUTE_START})
+        request_media(mut app,q.media,if q.demo {.Demo} else {.Startup})
         app.m.pending_demo=q.demo
     }
     else if app.m.config.resume && app.m.lib.prefs.last_path!="" {
         let path=app.m.lib.prefs.last_path.clone()
-        if normal_dir(parent_dir(path),false) && same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,ROUTE_RESUME); app.restart_at=app.m.lib.prefs.last_time }
+        if normal_dir(parent_dir(path),false) && same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,.Resume); app.restart_at=app.m.lib.prefs.last_time }
     }
     if !q.demo && can_restore(app.m.config) {app.request=RESTORE_LOGIN}
     else if app.m.config.clear_login {app.m.login_status=WEB_PURGE_ERROR}
@@ -509,8 +509,8 @@ priv fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Un
         // active Media Foundation cold start before its own open timeout.
         if idle_measurement(app.m,app.p.stats.started,app.start_pending,now-began) {
             let stage=app.m.diagnostics.stage
-            if stage==OPEN_FAILED || stage==OPEN_TIMEOUT || stage==OPEN_THREAD || stage==OPEN_PATH {
-                log("startup=failed stage=$stage")
+            if stage is .Failed(_) {
+                log("startup=failed stage=${describe_stage(stage).code}")
                 return 4u8
             }
             return 1u8

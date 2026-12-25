@@ -178,7 +178,7 @@ priv struct Model {
     video_id:str=""
     pending:str=""
     generation:u64=0
-    prepared:u64=0
+    software_retry: bool = false
     notice:str=""
     problem:bool=false
     full:bool=false

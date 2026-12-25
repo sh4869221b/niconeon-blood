@@ -166,7 +166,7 @@ priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,s
     if Win.post(h,0x200,0,local_point(app.s,cx(pic),cy(pic)))==0 || !advance_test(mut app,150) {return false}
     if app.s.hot!=THUMB_ID+pos || !test_showpoint(mut app,"thumbnail-hover") {return false}
     if !post_click(app.s,ROW_ID+pos,true) || !settled(mut app) || app.m.media!=movie || app.m.rows.len()!=1 ||
-       app.m.diagnostics.route!=ROUTE_LIBRARY || !test_key(mut app,h,32) || !app.p.t.paused {log("probe=double-click");return false}
+       app.m.diagnostics.route!=OpenRoute.Library || !test_key(mut app,h,32) || !app.p.t.paused {log("probe=double-click");return false}
     if !test_key(mut app,h,36) || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
     let muted=app.m.config.muted
     if !test_click(mut app,ROW_ID+pos) || !test_key(mut app,h,32) || !test_key(mut app,h,77) ||

@@ -1,41 +1,68 @@
 namespace player
 
-priv const ROUTE_START:u64=1
-priv const ROUTE_PICK:u64=2
-priv const ROUTE_DROP:u64=3
-priv const ROUTE_LIBRARY:u64=4
-priv const ROUTE_DEMO:u64=5
-priv const ROUTE_RESUME:u64=6
-priv const OPEN_READY:u64=1
-priv const OPEN_FAILED:u64=2
-priv const OPEN_CANCELLED:u64=3
-priv const OPEN_WAIT:u64=4
-priv const OPEN_PATH:u64=5
-priv const OPEN_TIMEOUT:u64=6
-priv const OPEN_THREAD:u64=7
-priv const OPEN_STOP:u64=8
-priv const INFO_REFRESH:u64=37200
+priv const INFO_REFRESH: u64 = 37200
+
+@derive(Copy, Eq)
+priv enum OpenRoute { Unselected, Startup, Picker, Drop, Library, Demo, Resume }
+
+@derive(Copy)
+priv enum DecodePath { Hardware, Software }
+
+@derive(Copy)
+priv enum OpenFailure { Decoder, Input, Timeout, Worker }
+
+@derive(Copy)
+priv enum OpenStage { Idle, Waiting, Ready(DecodePath), Failed(OpenFailure), Cancelled, Stopped }
 
 /// No path, media identifiers, user data or raw errors enter this record.
+/// Only a successfully staged session has a confirmed decode path.
 @derive(Copy)
 priv struct Diagnosis {
-    route:u64=0
-    stage:u64=0
-    since:u64=0
-    elapsed:u64=0
-    gpu:bool=false
+    route: OpenRoute = .Unselected
+    stage: OpenStage = .Idle
+    since: u64 = 0
+    elapsed: u64 = 0
 }
-priv fn mark_open(mut m:Model,stage:u64) needs {Win} {
-    m.diagnostics.stage=stage
-    m.diagnostics.elapsed=Win.ticks()-m.diagnostics.since
-    if env("BLOOD_TRACE")=="1" {log("startup=stage route=${m.diagnostics.route} stage=$stage elapsed_ms=${m.diagnostics.elapsed}")}
-}
-priv fn route_text(route:u64) -> str {
+
+/// Keep v1 numeric trace identifiers at the diagnostics boundary.
+priv struct ReportItem { code: u64, label: str, problem: str = "なし" }
+
+priv fn describe_route(route: OpenRoute) -> ReportItem {
     match route {
-        ROUTE_START=>"起動時の指定",ROUTE_PICK=>"ファイル選択",ROUTE_DROP=>"ドロップ",
-        ROUTE_LIBRARY=>"ライブラリ",ROUTE_DEMO=>"同期デモ",ROUTE_RESUME=>"前回の続き",_=>"未選択"
+        .Unselected => ReportItem { code: 0, label: "未選択" }
+        .Startup => ReportItem { code: 1, label: "起動時の指定" }
+        .Picker => ReportItem { code: 2, label: "ファイル選択" }
+        .Drop => ReportItem { code: 3, label: "ドロップ" }
+        .Library => ReportItem { code: 4, label: "ライブラリ" }
+        .Demo => ReportItem { code: 5, label: "同期デモ" }
+        .Resume => ReportItem { code: 6, label: "前回の続き" }
     }
 }
+
+priv fn describe_stage(stage: OpenStage) -> ReportItem {
+    match stage {
+        .Idle => ReportItem { code: 0, label: "待機中" }
+        .Ready(_) => ReportItem { code: 1, label: "再生準備完了" }
+        .Failed(.Decoder) => ReportItem { code: 2, label: "動画の読み込み", problem: "ファイル・形式・デコード" }
+        .Cancelled => ReportItem { code: 3, label: "中止" }
+        .Waiting => ReportItem { code: 4, label: "動画の準備中" }
+        .Failed(.Input) => ReportItem { code: 5, label: "入力確認", problem: "入力対象外" }
+        .Failed(.Timeout) => ReportItem { code: 6, label: "動画の準備", problem: "タイムアウト" }
+        .Failed(.Worker) => ReportItem { code: 7, label: "準備開始", problem: "ワーカー起動" }
+        .Stopped => ReportItem { code: 8, label: "再生を閉じました" }
+    }
+}
+
+priv fn mark_open(mut m: Model, stage: OpenStage) needs { Win } {
+    m.diagnostics.stage = stage
+    m.diagnostics.elapsed = Win.ticks() - m.diagnostics.since
+    if env("BLOOD_TRACE") == "1" {
+        let route = describe_route(m.diagnostics.route).code
+        let state = describe_stage(stage).code
+        log("startup=stage route=$route stage=$state elapsed_ms=${m.diagnostics.elapsed}")
+    }
+}
+
 priv fn machine_type(code:u16) -> str {
     match code {0x8664=>"x64",0xaa64=>"ARM64",0x014c=>"x86",_=>"不明"}
 }
@@ -49,18 +76,14 @@ priv fn os_build() -> str needs {Win} {
     "Windows ${version[1]}.${version[2]}.${version[3]}   ${machine_type(native[0])}"
 }
 priv fn diagnostic_text(record:Diagnosis,now:u64,os:str) -> str {
-    let stage=match record.stage {
-        OPEN_READY=>"再生準備完了",OPEN_WAIT=>"動画の準備中",OPEN_CANCELLED=>"中止",
-        OPEN_THREAD=>"準備開始",OPEN_PATH=>"入力確認",OPEN_FAILED=>"動画の読み込み",
-        OPEN_TIMEOUT=>"動画の準備",OPEN_STOP=>"再生を閉じました",_=>"待機中"
+    let stage = describe_stage(record.stage)
+    let method = match record.stage {
+        .Ready(.Hardware) => "D3D11"
+        .Ready(.Software) => "CPU 変換"
+        .Idle | .Failed(_) | .Waiting | .Cancelled | .Stopped => "未確定"
     }
-    let error=match record.stage {
-        OPEN_THREAD=>"ワーカー起動",OPEN_PATH=>"入力対象外",OPEN_FAILED=>"ファイル・形式・デコード",
-        OPEN_TIMEOUT=>"タイムアウト",_=>"なし"
-    }
-    let method=if record.stage!=OPEN_READY {"未確定"} else if record.gpu {"D3D11"} else {"CPU 変換"}
-    let elapsed=if record.stage==OPEN_WAIT {now-record.since} else {record.elapsed}
-    "Niconeon Blood   $PROJECT_VERSION\r\n$COMMIT_ID\r\n$os\r\nアプリ   Windows $ARCH_LABEL\r\n再生方式   Media Foundation / $method\r\n経路   ${route_text(record.route)}\r\n段階   $stage\r\n準備時間   ${elapsed/1000}.${(elapsed%1000)/100} 秒\r\nエラー分類   $error"
+    let elapsed = if record.stage is .Waiting { now - record.since } else { record.elapsed }
+    "Niconeon Blood   $PROJECT_VERSION\r\n$COMMIT_ID\r\n$os\r\nアプリ   Windows $ARCH_LABEL\r\n再生方式   Media Foundation / $method\r\n経路   ${describe_route(record.route).label}\r\n段階   ${stage.label}\r\n準備時間   ${elapsed/1000}.${(elapsed%1000)/100} 秒\r\nエラー分類   ${stage.problem}"
 }
 priv fn set_clip_value(format:u32,value:[u16]) -> bool needs {Win} {
     if format==0 {return false}
@@ -173,9 +196,28 @@ priv fn info_action(app:App,mut d:Dialog,id:u64) needs {Win} {
     }
 }
 test "diagnostics use only a bounded route, state and elapsed time" {
-    let d=Diagnosis {route:ROUTE_DROP,stage:OPEN_FAILED,since:12,elapsed:3850}
+    let d=Diagnosis {route:.Drop,stage:.Failed(.Decoder),since:12,elapsed:3850}
     let text=diagnostic_text(d,90000,"Windows test")
     assert text.contains("3.8 秒") && text.contains("ドロップ") && text.contains("デコード")
     assert !text.contains("90000") && !text.contains("sm9") && !text.contains("\\")
     assert machine_type(0xaa64)=="ARM64" && machine_type(0x8664)=="x64"
+}
+
+test "only a ready stage identifies the decoder and trace codes stay compatible" {
+    let stages: Vec<OpenStage> = [
+        .Idle, .Ready(.Hardware), .Failed(.Decoder), .Cancelled, .Waiting,
+        .Failed(.Input), .Failed(.Timeout), .Failed(.Worker), .Stopped
+    ]
+    for i in 0..stages.len() {
+        let stage = stages[i]
+        let item = describe_stage(stage)
+        assert item.code == i
+        assert (item.problem != "なし") == (stage is .Failed(_))
+        let text = diagnostic_text(Diagnosis { stage }, 1000, "Windows test")
+        assert text.contains(item.label) && text.contains(item.problem)
+        assert text.contains("D3D11") == (stage is .Ready(.Hardware))
+    }
+    let cpu = Diagnosis { stage: .Ready(.Software) }
+    assert describe_stage(cpu.stage).code == 1
+    assert diagnostic_text(cpu, 0, "Windows test").contains("CPU 変換")
 }

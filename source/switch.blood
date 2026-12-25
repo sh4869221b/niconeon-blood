@@ -184,31 +184,31 @@ priv fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com
 priv fn cancel_open(mut app:App) needs { Win } {
     app.m.pending_demo=false
     app.restart_at=0
-    if app.m.pending!="" {mark_open(mut app.m,OPEN_CANCELLED)}
+    if app.m.pending!="" {mark_open(mut app.m,.Cancelled)}
     app.m.generation+=1
     app.m.pending=""
     if app.opening.task.thread!=0 { let _=Win.signal(app.opening.task.cancel) }
 }
-priv fn request_media(mut app:App,raw:str,route:u64) needs { Win } {
+priv fn request_media(mut app:App,raw: str, route: OpenRoute) needs { Win } {
     cancel_open(mut app)
-    app.m.diagnostics=Diagnosis {route,stage:OPEN_WAIT,since:Win.ticks()}
+    app.m.diagnostics=Diagnosis {route,stage:.Waiting,since:Win.ticks()}
     app.s.dirty=true
     let path=absolute(raw)
     if path=="" || !video_name(path) || !normal_dir(parent_dir(path),false) {
-        mark_open(mut app.m,OPEN_PATH)
+        mark_open(mut app.m,.Failed(.Input))
         tell(mut app.m,"対応するローカル動画を選んでください",true)
         return
     }
     app.m.pending=path
     app.m.notice=""
     app.m.problem=false
-    app.m.prepared=0
+    app.m.software_retry = false
 }
 priv fn current_generation(active:u64,candidate:u64,pending:str) -> bool {
     active==candidate && pending!=""
 }
 priv fn open_expired(m:Model,now:u64) -> bool {
-    m.pending!="" && m.diagnostics.stage==OPEN_WAIT && now>=m.diagnostics.since &&
+    m.pending!="" && m.diagnostics.stage is .Waiting && now>=m.diagnostics.since &&
         now-m.diagnostics.since>=30000
 }
 priv fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
@@ -222,7 +222,7 @@ priv fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     // and a possible second attempt with software conversion.
     if open_expired(app.m,Win.ticks()) {
         cancel_open(mut app)
-        mark_open(mut app.m,OPEN_TIMEOUT)
+        mark_open(mut app.m,.Failed(.Timeout))
         tell(mut app.m,"動画の準備がタイムアウトしました",true)
         app.s.dirty=true
     }
@@ -236,20 +236,24 @@ priv fn service_open(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
         let hardware=app.opening.gpu
         let packet=finish_open(mut app.opening)
         if !current { drop_packet(packet) }
-        else if stage_session(mut app,packet,hardware) { mark_open(mut app.m,OPEN_READY); app.m.diagnostics.gpu=hardware; opened(mut app); return }
+        else if stage_session(mut app,packet,hardware) {
+            mark_open(mut app.m, .Ready(if hardware { .Hardware } else { .Software }))
+            opened(mut app)
+            return
+        }
         else if !hardware {
-            mark_open(mut app.m,OPEN_FAILED)
+            mark_open(mut app.m,.Failed(.Decoder))
             tell(mut app.m,"この動画を開けません。形式またはファイルを確認してください",true)
             app.m.pending=""
             app.s.dirty=true
-        } else { app.m.prepared=1 }
+        } else { app.m.software_retry = true }
     }
     if app.m.pending!="" {
-        let manager=if app.m.prepared==0 && app.g.vd!=0 && app.g.vc!=0 && env("BLOOD_SOFTWARE")!="1" {app.g.manager} else {0u64}
+        let manager=if !app.m.software_retry && app.g.vd!=0 && app.g.vc!=0 && env("BLOOD_SOFTWARE")!="1" {app.g.manager} else {0u64}
         app.opening=prepare_open(app.m.pending,manager,app.m.generation)
         if app.opening.task.thread==0 {
             app.m.pending=""
-            mark_open(mut app.m,OPEN_THREAD)
+            mark_open(mut app.m,.Failed(.Worker))
             tell(mut app.m,"再生準備を開始できませんでした",true)
             app.s.dirty=true
         }
@@ -263,9 +267,9 @@ test "only the newest still-pending generation is eligible for commit" {
 test "latest open owns a single timeout across earlier readers and codec fallback" {
     let m=Model {}
     m.pending="local.mp4"
-    m.diagnostics=Diagnosis {stage:OPEN_WAIT,since:2500}
+    m.diagnostics=Diagnosis {stage:.Waiting,since:2500}
     assert !open_expired(m,2499) && !open_expired(m,32499)
-    m.prepared=1
+    m.software_retry = true
     assert open_expired(m,32500)
     m.pending=""
     assert !open_expired(m,32501)

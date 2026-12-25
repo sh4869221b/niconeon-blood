@@ -118,7 +118,7 @@ priv fn drop_media(mut app:App) needs {Win} {
         navigate(mut app,real)
         return
     }
-    request_media(mut app,path,ROUTE_DROP)
+    request_media(mut app,path,.Drop)
 }
 priv fn is_mouse(id:u32) -> bool {
     id==0x200 || id==0x201 || id==0x202 || id==0x203 || id==0x204 || id==0x205 || id==0x20a || id==0x2a3
