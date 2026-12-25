@@ -54,7 +54,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 
 | 項目 | 対応・制約 |
 | --- | --- |
-| テーマ・拡大表示 | `mygo/internal/windows/system.go` と `mygo/ui/preferences.go` の設定項目を調査。`theme`、`paint`、`ui`、`dialogs`、`web_session` でシステム・ライト・ダーク、選択と非アクティブ、ヒント、スクロールバー、フォーカス、入力、DWM、コントラスト、動き・透明効果を扱う。[画面](UI.md) は Wine で 100% と 150%。Windows 実機での配色変更と DPI 移動は未確認 |
+| テーマ・拡大表示 | `mygo/internal/windows/system.go` と `mygo/ui/preferences.go` の設定項目を調査。`theme`、`paint`、`ui`、`dialogs`、`web_session` でシステム・ライト・ダーク、選択と非アクティブ、ヒント、スクロールバー、フォーカス、入力、DWM、コントラスト、動き・透明効果を扱う。[画面](UI.md) は Wine の 96 / 144 DPI と Windows CI の 100% / 150% 描画。Windows 実機での配色変更と DPI 移動は未確認 |
 | アプリアイコンと版 | `app_icon.go` の 7 サイズの画像を保持。EXE のアイコン・製品バージョン、各ウィンドウの大小アイコンを検査 |
 | 設定・診断とライセンス | `settings*.go`、`profile_windows.go`、`diagnostics.go`、`app_about_window.go` を参照。`storage`、`settings`、`info`、`license_view`。試用先の分離、破損時の保護、診断表示とコピー、ライセンス閲覧。Go 版のプロファイル、NG やログインを自動移行しない |
 | 性能最適化の範囲 | 共有版の先読みや配置再利用を調査。Blood 版では可視範囲のレイアウト保持、固定コメントの先読み、再構築開始点と混雑時の計算を制限。共有版のバックグラウンド区間計算や全ベンチマークの同等性は未検証 |

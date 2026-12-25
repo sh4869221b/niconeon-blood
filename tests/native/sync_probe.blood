@@ -1,0 +1,78 @@
+namespace player
+
+// Measure only the fixed, pre-existing testdata/sync.mp4 fixture. These tests
+// never submit the PCM to a voice and do not emit any audio files. The source
+// has one short pulse per second with an accent every fourth second.
+fn fixture_period(pcm:[u8],start:u64) -> u64 {
+    // Use an independent, normalized 20 ms autocorrelation window. The first
+    // strong positive maximum is the fundamental, not a multiple of a period.
+    let best=0u64
+    let score=0.80
+    for lag in 36..100u64 {
+        let dot=0.0
+        let norm=1.0
+        for i in 0..960u64-lag {
+            let x=unpack_pcm(pcm,(start+i)*2,2).to_f64()
+            let y=unpack_pcm(pcm,(start+i+lag)*2,2).to_f64()
+            dot+=x*y
+            norm+=x*x+y*y
+        }
+        let r=2.0*dot/norm
+        if r>score {best=lag;score=r}
+        else if best>0 && r<0.65 {break}
+    }
+    best
+}
+fn check_sync_clips(pcm:[u8],speed:u64) -> bool needs {Win} {
+    let largest=0u64
+    let pitch_error=0u64
+    let first=0u64
+    let last=0u64
+    // Inspect all 16 consecutive regions, including the first (AAC priming)
+    // and the last (tail padding). Scan 20 ms windows at 5 ms intervals.
+    for i in 0..16u64 {
+        let expect=i*4800000/speed
+        let at=if expect>4800 {expect-4800} else {0u64}
+        let end=std.num.min((i+1)*4800000/speed-4800,pcm.len()/2)
+        let start=0u64
+        let peak=0u64
+        let onset=0u64
+        while at+960<=end {
+            let energy=0u64
+            for j in at..at+960 {
+                let sample=unpack_pcm(pcm,j*2,2)
+                energy+=(sample*sample).to_u64()
+            }
+            if energy>peak {start=at;peak=energy}
+            if onset==0 && energy>960*500*500 {onset=at+1}
+            at+=240
+        }
+        if onset==0 || peak<960*1000*1000 {log("probe=sync-no-pulse-$speed-$i");return false}
+        let delta=distance(onset-1,expect)
+        if delta>largest {largest=delta}
+        if delta>4800 {log("probe=sync-time-$speed-$i-$delta");return false}
+        if i==0 {first=onset-1}
+        if i==15 {last=onset-1}
+        let lag=fixture_period(pcm,start)
+        let hz=if i%4==0 {880u64} else {660u64}
+        if lag==0 || distance(48000,lag*hz)*100>lag*hz*3 {
+            log("probe=sync-pitch-$speed-$i-$lag")
+            return false
+        }
+        let bp=distance(48000,lag*hz)*10000/(lag*hz)
+        if bp>pitch_error {pitch_error=bp}
+    }
+    if last<=first || distance((last-first)*speed,15*4800000)>15*48000 {return false}
+    log("probe=sync-pcm-$speed-16-max-delay-${largest/48}-ms-pitch-$pitch_error-bp")
+    true
+}
+fn probe_sync_pcm(path:str) -> bool needs {Win,Com,std.Unsafe} {
+    let source=FixturePCM {}
+    if !fixture_input(path,2,mut source) {log("probe=sync-decode-failed");return false}
+    for speed in [100u64,50u64,75u64,115u64,125u64,175u64,200u64] {
+        let pcm:Vec<u8>=[]
+        if !render_fixture(source,2,speed,mut pcm) || !check_sync_clips(pcm,speed) {return false}
+    }
+    log("probe=sync-pcm-112-pitches-and-rate-ok")
+    true
+}

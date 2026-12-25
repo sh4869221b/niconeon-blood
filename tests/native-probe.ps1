@@ -56,6 +56,9 @@ try {
         $trace -notmatch 'probe=temporary-file-permanent-ok' -or $trace -notmatch 'probe=file-actions-ok') {
         throw 'NTFS file operation checks did not complete.'
     }
+    if ($trace -notmatch 'probe=sync-pcm-112-pitches-and-rate-ok') {
+        throw 'The decoded synchronization fixture did not pass all seven pitch and timing checks.'
+    }
     if ($trace -match 'probe=voice-endpoint-unavailable') {
         Write-Warning 'No XAudio2 device for real voice handoff. The detached-control path is checked independently.'
     } elseif ($trace -notmatch 'probe=voice-switch-and-rollback-ok') {
@@ -84,6 +87,10 @@ try {
         }
     }
     $checkProfile = $trace -match 'probe=webview2-blank-page-ok'
+    if ($checkProfile -and ($trace -notmatch 'probe=webview2-origin-rejected' -or
+                           $trace -notmatch 'probe=webview2-synthetic-page-decoded')) {
+        throw 'The script origin or synthetic response check was skipped.'
+    }
     if ($checkProfile -and $trace -notmatch 'probe=webview2-folder-verified') {
         throw 'The actual user data folder and profile were not verified.'
     }

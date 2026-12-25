@@ -55,7 +55,7 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,FrameRea
     if q.media!="" && env("NICONEON_TEST_VOICE")=="1" {
         let clip=join_path(parent_dir(absolute(q.media)),"sync.mp4")
         if basename(q.media)!="silent.mp4" || !normal_dir(parent_dir(clip),false) ||
-            !probe_voice(clip) {log("probe=voice-check-failed");return 13u8}
+            !probe_sync_pcm(clip) || !probe_voice(clip) {log("probe=voice-check-failed");return 13u8}
     }
     if !probe_virtual_folder() {log("probe=virtual-folder-failed");return 10u8}
     if !probe_handlers() {log("probe=com-handler-failed");return 4u8}
