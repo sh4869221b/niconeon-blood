@@ -67,7 +67,7 @@ priv fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source
         logo(p,x+12.0,27.0,0.84,t.accent)
         draw_text(mut s,rect(x+33.0,5.0,maxf(1.0,r.w-200.0),44.0),"Niconeon",18.0,t.text,0,true)
     } else {
-        let name=basename(m.media)
+        let name = basename(m.media).to_owned()
         let text_area=header_title(r,x,m.full,m.dragging==NG_DROP)
         // Preserve the title width, source/count and priority of warnings.
         // On narrow screens the full identity is in the link hint and list.

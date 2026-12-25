@@ -76,7 +76,7 @@ priv fn sample_color(mut s:MovieScan,mdia:MovieBox) -> VideoColor needs {Win} {
     fill_color(color,avcc_color(movie_slice(mut s,config.body,config.end,8192)))
 }
 priv fn movie_color(file:u64,stop:u64,size:u64,path:str) -> VideoColor needs {Win} {
-    let name=std.text.ascii_lower_str(basename(path))
+    let name=std.text.ascii_lower_str(basename(path).to_owned())
     let missing=VideoColor {}
     if !name.ends_with(".mp4") && !name.ends_with(".mov") && !name.ends_with(".m4v") {return missing}
     let s=MovieScan {file,stop}

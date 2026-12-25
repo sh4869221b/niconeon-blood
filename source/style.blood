@@ -7,8 +7,7 @@ priv const MAX_SIDECAR:u64=16777216
 priv const NO_COLOR:u32=0x1000000
 priv fn blank_text(text:str) -> bool {
     for c in text.chars() {
-        if c>32 && c!=0x85 && c!=0xa0 && c!=0x1680 && (c<0x2000 || c>0x200a) &&
-            c!=0x2028 && c!=0x2029 && c!=0x202f && c!=0x205f && c!=0x3000 {return false}
+        if c > 32 && !std.text.is_whitespace(c) { return false }
     }
     true
 }

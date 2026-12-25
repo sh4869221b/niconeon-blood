@@ -1,10 +1,13 @@
 namespace player
 
+/// Unseen rows have no parsing result. A plain name has been checked
+/// and is intentionally displayed as-is, even with metadata columns on.
+priv enum RowTitle { Unread, Plain, Columns(VideoFields) }
+
 priv struct Entry {
     name: str
     folded: str = ""
-    title: Vec<str> = []
-    formatted: bool = false
+    title: RowTitle = .Unread
     video: str = ""
     dir: bool = false
     id: Identity = Identity {}
@@ -76,7 +79,7 @@ priv fn resize_page(mut lib:Library,new_page:u64) {
 priv fn rebuild_library(mut lib: Library, focus: str, first: str) {
     let key = lib.prefs.sort
     let down = lib.prefs.descending
-    let filter = std.text.ascii_lower_str(trim_field(lib.filter))
+    let filter = std.text.ascii_lower_str(trim_field(lib.filter).to_owned())
     let code=sort_code(key,down)
     if lib.ordered!=code || lib.ordered_count!=lib.rows.len() {
         lib.rows.sort_by(|a: Entry, b: Entry| -> Ordering { compare_entry(a,b,key,down) })
@@ -248,12 +251,16 @@ priv fn materialize_view(mut lib:Library) {
     let end=std.num.min(lib.visible.len(),lib.top+lib.page)
     for pos in lib.top..end {
         let i=lib.visible[pos]
-        if lib.rows[i].formatted || lib.rows[i].dir {continue}
-        let title=split_video(lib.rows[i].name)
-        let movie=if video_name(lib.rows[i].name) {video_id(lib.rows[i].name)} else {""}
-        lib.rows[i].title=move title
-        lib.rows[i].video=movie
-        lib.rows[i].formatted=true
+        if lib.rows[i].dir || !(lib.rows[i].title is .Unread) { continue }
+        let fields = split_video(lib.rows[i].name)
+        if video_name(lib.rows[i].name) {
+            let id = resolved_id(lib.rows[i].name, fields)
+            lib.rows[i].video = move id
+        }
+        lib.rows[i].title = match move fields {
+            .Some(columns) => RowTitle.Columns(move columns)
+            .None => RowTitle.Plain
+        }
     }
 }
 

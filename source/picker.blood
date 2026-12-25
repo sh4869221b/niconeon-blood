@@ -138,7 +138,7 @@ priv fn service_picker(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     if p.mode==OPEN {request_media(mut app,result.path,ROUTE_PICK)}
     else if p.mode==FOLDER {navigate(mut app,result.path)}
     else if p.mode==OPEN_COMMENTS {
-        if app.m.video_id=="" && filename_id(app.m.media)=="!" {
+        if app.m.video_id=="" && filename_id(app.m.media) is .Conflict {
             tell(mut app.m,"動画名に複数の動画IDがあります。動画IDを指定してください",true)
             return
         }

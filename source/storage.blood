@@ -25,7 +25,7 @@ priv fn slash_at(name: str) -> u64 {
     while n > 0 && name.byte(n-1) != 92 && name.byte(n-1) != 47 { n -= 1 }
     n
 }
-priv fn basename(path: str) -> str { path[slash_at(path)..path.len()].clone() }
+priv fn basename(path: str) -> view str from { path } { path[slash_at(path)..path.len()] }
 priv fn parent_dir(path: str) -> str {
     let n = slash_at(path)
     if n == 0 { return "" }
@@ -36,14 +36,14 @@ priv fn join_path(dir: str, name: str) -> str {
     if dir.ends_with("\\") { return "$dir$name" }
     "$dir\\$name"
 }
-priv fn stem(name: str) -> str {
+priv fn stem(name: str) -> view str from { name } {
     let n = name.len()
     let start = slash_at(name)
     while n > start {
         n -= 1
-        if name.byte(n) == 46 { return name[0..n].clone() }
+        if name.byte(n) == 46 { return name[0..n] }
     }
-    name.clone()
+    name[0..name.len()]
 }
 
 priv fn ordinary_part(part:str) -> bool {

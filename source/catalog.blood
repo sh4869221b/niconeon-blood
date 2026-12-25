@@ -44,59 +44,79 @@ priv fn valid_duration(s: str) -> bool {
     true
 }
 
-/// std.text.trim covers ASCII whitespace. Windows export templates can
-/// also pad either side of a column with IDEOGRAPHIC SPACE.
-priv fn field_space(c:u32) -> bool {
-    (c>=9 && c<=13) || c==32 || c==0x85 || c==0xa0 || c==0x1680 ||
-    (c>=0x2000 && c<=0x200a) || c==0x2028 || c==0x2029 || c==0x202f || c==0x205f || c==0x3000
-}
-priv fn code_bytes(c:u32) -> u64 {if c<128 {1} else if c<2048 {2} else if c<65536 {3} else {4}}
-priv fn trim_field(s:str) -> str {
-    let start=s.len()
-    let end:u64=0
-    let index:u64=0
-    for c in s.chars() {
-        let after=index+code_bytes(c)
-        if !field_space(c) {
-            if start==s.len() {start=index}
-            end=after
-        }
-        index=after
+/// Borrow the original UTF-8 slice, including a possible empty slice.
+/// Unicode White_Space includes the ideographic space used by templates.
+priv fn trim_field(s: str) -> view str from { s } {
+    let first = s.len()
+    let end = s.len()
+    for pair in s.char_indices() {
+        let (i, c) = pair
+        if std.text.is_whitespace(c) { continue }
+        if first == s.len() { first = i }
+        end = i + std.text.scalar_len(s.byte(i))
     }
-    if end==0 {return ""}
-    s[start..end].clone()
+    s[first..end]
 }
 
-/// Find the delimiter immediately after the date. U+FF5C in the title
-/// is content. The first three separators and the last are structural.
-/// Never reconstruct a filesystem path from these display-only strings.
-priv fn split_video(name: str) -> Vec<str> {
-    if !video_name(name) { return [] }
-    let title = stem(name)
-    if title.len()<=8 || !title.is_char_boundary(8) || !valid_date(title[0..8]) { return [] }
-    let rest = trim_field(title[8..title.len()])
-    for sep in ["｜","|","üb","│","∣","￨","¦"] {
-        if !rest.starts_with(sep) { continue }
-        let fields = title.split(sep)
-        let n = fields.len()
-        if n<5 || (n!=5 && sep!="｜") { return [] }
-        let video = trim_field(fields[1])
-        let author = trim_field(fields[2])
-        let text = trim_field(std.text.join(fields.slice(3,n-1),sep))
-        let time = trim_field(fields[n-1])
-        if !valid_id(video) || author=="" || text=="" || !valid_duration(time) { return [] }
-        return [trim_field(fields[0]),video,author,text,time]
-    }
-    []
+priv struct VideoFields {
+    date: str
+    video: str
+    author: str
+    title: str
+    duration: str
 }
+
+/// Only the presenter knows the column order. Ownership stays in the row.
+priv fn column_text(fields: VideoFields, index: u64) -> view str from { fields }
+    requires index < 5
+{
+    match index {
+        0 => fields.date
+        1 => fields.video
+        2 => fields.author
+        3 => fields.title
+        _ => fields.duration
+    }
+}
+
+/// A template describes display metadata, never a path. Only the first
+/// three fullwidth bars and the final bar delimit fields. An ambiguous
+/// legacy separator inside the title must fall back to the real name.
+priv fn split_video(name: str) -> Option<VideoFields> {
+    if !video_name(name) { return .None }
+    let base = stem(name)
+    if base.len() <= 8 || !base.is_char_boundary(8) || !valid_date(base[0..8]) { return .None }
+    let tail = trim_field(base[8..base.len()])
+    let sep = for mark in ["｜", "|", "üb", "│", "∣", "￨", "¦"] {
+        if tail.starts_with(mark) { break mark.clone() }
+    } else { return .None }
+    let id_end = tail.find_sub_in(sep.len(), tail.len(), sep)?
+    let author_start = id_end + sep.len()
+    let author_end = tail.find_sub_in(author_start, tail.len(), sep)?
+    let title_start = author_end + sep.len()
+    let title_end = tail.rfind(sep) ?? return .None
+    if title_end <= title_start { return .None }
+    let video = trim_field(tail[sep.len()..id_end])
+    let author = trim_field(tail[author_start..author_end])
+    let title = trim_field(tail[title_start..title_end])
+    let duration = trim_field(tail[title_end + sep.len()..tail.len()])
+    if !valid_id(video) || author == "" || title == "" || !valid_duration(duration) { return .None }
+    if sep != "｜" && title.contains(sep) { return .None }
+    .Some(VideoFields {
+        date: base[0..8].clone()
+        video: video.to_owned()
+        author: author.to_owned()
+        title: title.to_owned()
+        duration: duration.to_owned()
+    })
+}
+
 priv fn col_name(i: u64) -> str {
     match i { 0=>"投稿日",1=>"動画ID",2=>"投稿者名",3=>"動画名",4=>"時間",_=>"ファイル名" }
 }
 priv fn column_on(mask: u64, i: u64) -> bool { (mask & (1u64 << i)) != 0 }
 priv fn visible_cols(mask: u64) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for i in 0..5u64 { if column_on(mask,i) { out.push(i) } }
-    out
+    [i for i in 0..5u64 if column_on(mask, i)]
 }
 priv fn resize_columns(mut weights: Vec<u64>, left: u64, right: u64, pos: u64, span: u64) {
     if weights.len()!=5 || left>=right || right>=5 || span<2 { return }
@@ -121,7 +141,7 @@ priv fn episode_digits(s:str,full:bool) -> bool {
 }
 priv fn episode_tail(s:str) -> u64 {
     if !s.contains("第") && !s.contains("art") && !s.contains("ART") {return s.len()}
-    let base=if video_name(s) {stem(s)} else {s.clone()}
+    let base = if video_name(s) { stem(s).to_owned() } else { s.clone() }
     if base.ends_with("話") {
         let at=std.text.rfind(base,"第") ?? base.len()
         if at!=0 && at+6<base.len() && episode_digits(base[at+3..base.len()-3],true) {return at}
@@ -181,17 +201,18 @@ priv fn ellipsis(s:str,units:u64) -> str {ellipsis_for(s,units,episode_tail(s))}
 
 test "first three and last fullwidth delimiters keep symbols inside Japanese titles" {
     let name = "20240229｜sm987｜ 星空制作部 ｜雲の旅｜後編｜第12話｜1-04-02.mp4"
-    let columns = split_video(name)
-    assert columns.len()==5 && columns[3]=="雲の旅｜後編｜第12話" && columns[2]=="星空制作部" && columns[4]=="1-04-02"
+    let columns = split_video(name).get()?
+    assert columns.title == "雲の旅｜後編｜第12話" && columns.author == "星空制作部" && columns.duration == "1-04-02"
+    assert columns.date == "20240229" && columns.video == "sm987"
     assert basename(name)==name
     for sep in ["｜","|","üb","│","∣","￨","¦"] {
         let s=std.text.join(["20260102","so8","投稿者","テスト","1：04：02.M4V"],sep)
-        assert split_video(s).len()==5
+        assert split_video(s) is .Some(_)
     }
-    assert split_video("20260229｜sm9｜人｜動画｜3-12.mp4").len()==0
-    assert split_video("20261102|sm9|人|動画|分割|3-12.mp4").len()==0
-    assert split_video("20261102｜sm9｜人｜動画｜0-60-0.mp4").len()==0
-    assert split_video("日本語ファイル名.mp4").len()==0
+    assert split_video("20260229｜sm9｜人｜動画｜3-12.mp4") is .None
+    assert split_video("20261102|sm9|人|動画|分割|3-12.mp4") is .None
+    assert split_video("20261102｜sm9｜人｜動画｜0-60-0.mp4") is .None
+    assert split_video("日本語ファイル名.mp4") is .None
     assert valid_duration("2-3-4") && !valid_duration("1-04:15")
 }
 
@@ -209,19 +230,17 @@ test "Japanese full-width spaces and the original Windows and Shift-JIS display 
     for sep in ["｜","|","│","∣","￨","¦","üb"," ｜ ","　｜　"] {
         for duration in ["7","59","4-02","14-58","1-04-02","0:03","1：05：00","0-0-7"] {
             let base=std.text.join(["20240301","sm123","星空制作部","雲の旅 Part 12",duration.clone()],sep)
-            let f=split_video("$base.mp4")
-            assert f.len()==5
-            assert f[2]=="星空制作部" && f[3]=="雲の旅 Part 12" && f[4]==duration
+            let f = split_video("$base.mp4").get()?
+            assert f.author == "星空制作部" && f.title == "雲の旅 Part 12" && f.duration == duration
         }
     }
     for title in ["空｜山","｜空｜","空 ｜ 山｜海","空｜12-43","空｜｜海","が👩‍🚀｜第12話"] {
         let name="20240301 ｜ sm123 ｜ 投稿者 ｜ $title ｜ 1-12-43.mp4"
-        let f=split_video(name)
-        assert f.len()==5 && f[3]==title
+        assert split_video(name).get()?.title == title
     }
     for bad in ["3:6","4-2","1:07:7","14-60","0-72-3"] {assert !valid_duration(bad)}
-    assert split_video("20240301｜sm123｜　｜山｜7.mp4").len()==0
-    assert split_video("20240301übsm123üb作者übPartüb12üb7.mp4").len()==0
+    assert split_video("20240301｜sm123｜　｜山｜7.mp4") is .None
+    assert split_video("20240301übsm123üb作者übPartüb12üb7.mp4") is .None
 }
 
 test "middle ellipsis and tooltips never split voiced kana, coupled emoji or flags" {
@@ -250,4 +269,31 @@ test "only a final marked episode number is reserved with its optional movie ext
     for title in ["第1話の続き","A Part 1234567","本編 Part 1.5","本編Part2","再生 第1回","本編 第1234567話"] {
         assert episode_tail(title)==title.len()
     }
+}
+
+test "template boundaries preserve Japanese titles and reject ambiguous IDs" (seed: u64, mut t: std.Tape) {
+    let parts = ["春", "空　の　色", "が", "👩‍🚀", "第２話", "｜", "後編", "12-59"]
+    let title = "先頭｜${parts[t.pick(parts.len())]}｜${parts[t.pick(parts.len())]}｜末尾"
+    let seconds = t.uint_span(0, 59)
+    let id = "sm${t.uint_span(1, 999999)}"
+    let path = "20240229　｜　$id　｜　作者　｜　$title　｜　1-2-$seconds.mp4"
+    let f = split_video(path).get()?
+    assert f.video == id && f.title == title && f.duration == "1-2-$seconds"
+    assert f.author == "作者" && f.date == "20240229"
+    assert video_id(path) == id
+    assert filename_id("C:\\sm9\\$path") is .Found(_)
+    let conflict = "$path [so${seed % 999 + 1}].mp4"
+    assert filename_id(conflict) is .Conflict
+    assert video_id(conflict) == ""
+    assert filename_id("C:\\sm9\\観測記録.mp4") is .Missing
+}
+
+test "template rejects incomplete fields without slicing through a scalar" {
+    for name in ["20240229｜sm9｜作者｜タイトル.mp4", "2024022春｜sm9｜誰｜何｜1.mp4",
+                 "20240229｜sm9｜作者｜｜1.mp4", "20240229｜sm9｜作者｜　｜1.mp4",
+                 "20240229｜sm9｜作者｜後編｜.mp4", "20240229｜sm9｜作者｜.mp4"] {
+        assert split_video(name) is .None
+    }
+    assert trim_field("　 \u{00a0}\u{0085}文字\u{202f}　") == "文字"
+    assert trim_field("　　") == "" && trim_field("") == ""
 }

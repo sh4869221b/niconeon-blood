@@ -103,8 +103,12 @@ priv fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad
 priv fn parse_sidecar(bytes:[u8],video:str,filename:str) -> Batch fails {std.json.Bad} {
     if bytes.len()>MAX_SIDECAR {return Batch {error:"コメントファイルは 16 MiB までです"}}
     let start=if bytes.len()>=3 && bytes[0]==239 && bytes[1]==187 && bytes[2]==191 {3u64} else {0u64}
-    let id=filename_id(filename)
-    if id=="!" || (video!="" && id!="" && video!=id) {return Batch {error:ID_MISMATCH}}
+    let id = match filename_id(filename) {
+        .Conflict => return Batch {error: ID_MISMATCH}
+        .Found(value) if video != "" && video != value => return Batch {error: ID_MISMATCH}
+        .Found(value) => value.clone()
+        .Missing => ""
+    }
     let root=std.json.Cursor.new(bytes[start..bytes.len()])
     let out=Batch {}
     loop {

@@ -41,7 +41,7 @@ priv fn read_runtime(machine:bool) -> str needs {Win} {
     if Win.reg_string(key,wide(RUNTIME_KEY),wide("EBWebView"),0x20002,0,mut path,mut size)!=0 {return ""}
     let version=utf16z(path)
     if !local_absolute(version) || !normal_dir(version,false) {return ""}
-    let parts=basename(version).split(".")
+    let parts = basename(version).to_owned().split(".")
     if parts.len()!=4 {return ""}
     for v in parts {if !digits(v) || v.len()>10 {return ""}}
     version

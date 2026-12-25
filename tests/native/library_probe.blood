@@ -159,7 +159,9 @@ priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,s
     if !probe_movies_only(mut app,name) {log("probe=movie-filter-failed");return false}
     if !probe_columns(mut app) {log("probe=column-controls-failed");return false}
     let pos=pos_of(app.m.lib,name)
-    if pos>=app.m.lib.page || at(app.m.lib,pos).title[3]!="このとても長い動画名｜後編 第12話" {return false}
+    if pos >= app.m.lib.page { return false }
+    let .Columns(fields) = at(app.m.lib, pos).title else { return false }
+    if fields.title != "このとても長い動画名｜後編 第12話" { return false }
     let pic=area_for(app.s,THUMB_ID+pos)
     if Win.post(h,0x200,0,local_point(app.s,cx(pic),cy(pic)))==0 || !advance_test(mut app,150) {return false}
     if app.s.hot!=THUMB_ID+pos || !test_showpoint(mut app,"thumbnail-hover") {return false}

@@ -60,7 +60,7 @@ priv fn history_view(flow:CommentFlow) -> bool {
     flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
 }
 priv fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
-    let name=if app.m.media=="" {"動画が選択されていません"} else {basename(app.m.media)}
+    let name=if app.m.media=="" {"動画が選択されていません"} else {basename(app.m.media).to_owned()}
     let title=rect(20.0,b.y+6.0,b.w-172.0,28.0)
     fit_label(mut d.s,title,name,14.0,d.s.palette.text,true)
     hit(mut d.s,982,title,name,false)

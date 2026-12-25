@@ -14,11 +14,11 @@ priv fn probe_virtual_folder() -> bool needs {Win} {
     rebuild_library(mut lib,"","")
     materialize_view(mut lib)
     if lib.visible.len()!=n || at(lib,0).video!="sm980000000" ||
-        at(lib,0).title.len()!=5 || at(lib,12).formatted {return false}
+        !(at(lib,0).title is .Columns(_)) || !(at(lib,12).title is .Unread) {return false}
     select_row(mut lib,n-1,false,false,false)
     materialize_view(mut lib)
     let touched=0u64
-    for row in lib.rows {if row.formatted {touched+=1}}
+    for row in lib.rows {if !(row.title is .Unread) {touched+=1}}
     if touched!=24 || lib.top!=n-12 || at(lib,n-1).video!="sm980049999" {return false}
     let id=at(lib,lib.cursor).id
     sort_library(mut lib,2,false)
