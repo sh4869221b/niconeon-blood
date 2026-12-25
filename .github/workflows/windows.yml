@@ -168,7 +168,7 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw 'Bucket checkout' }
           }
           $path = "$bucket/bucket/niconeon-blood.json"
-          if ((git -C $bucket hash-object --path=bucket/niconeon-blood.json $path) -cne '93a67e0c9165ea9457183d81596be2fec9c06890') { throw 'Manifest differs from the verified bucket blob' }
+          if ((git -C $bucket hash-object --path=bucket/niconeon-blood.json $path) -cne 'f17f53337798f981245aad9fe5005175b80dc25c') { throw 'Manifest differs from the verified bucket blob' }
           $m = Get-Content $path -Raw | ConvertFrom-Json
           if ($m.version -cne '0.1.0' -or $m.architecture.'64bit'.hash -cne 'ca88584e541c945a8c435c9740c135b09cf22024cf58791db31fccf6b3c7d832' -or
               $m.architecture.'64bit'.url -cne 'https://github.com/sh4869221b/niconeon-blood/releases/download/v0.1.0/Niconeon-Blood-win-x64.zip') { throw 'Unexpected release identity' }
