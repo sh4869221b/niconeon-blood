@@ -197,8 +197,8 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         load_by_id(mut app,previous)
         return
     }
-    if id==OPEN || id==FOLDER || id==OPEN_COMMENTS {
-        begin_picker(mut app,id)
+    if picker_mode(id) is .Some(mode) {
+        begin_picker(mut app, mode)
         return
     }
     if id==MENU || id==SORT || id==RATE || id==COLUMNS || id==COMMENT_MENU {

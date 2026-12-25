@@ -20,6 +20,14 @@ priv fn close_picker_test(mut app:App,closing:bool) -> bool needs {Win,Callbacks
     }
     false
 }
+priv fn expected_picker(p: Picker, kind: u64) -> bool {
+    match p.origin {
+        .Idle => false
+        .Folder(_) => kind == FOLDER
+        .Media => kind == OPEN
+        .Comments { .. } => kind == OPEN_COMMENTS
+    }
+}
 priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let owner=app.s.hwnd
     if !app.p.t.paused {return false}
@@ -30,9 +38,9 @@ priv fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,st
             key_main(mut app, KeyStroke { key: 79, ctrl: true })
         } else {run_command(mut app,kind)}
         let thread = app.picker.job.thread
-        if thread==0 || app.picker.mode!=kind {log("probe=picker-missing-$kind");return false}
+        if thread==0 || !expected_picker(app.picker, kind) {log("probe=picker-missing-$kind");return false}
         run_command(mut app,OPEN)
-        if thread!=app.picker.job.thread || kind!=app.picker.mode {return false}
+        if thread!=app.picker.job.thread || !expected_picker(app.picker, kind) {return false}
         let h=wait_picker(mut app)
         if h==0 || Win.window_tid(h,0)!=Win.job_tid(thread) || Win.get_window(h,4)!=owner {
             log("probe=picker-hwnd-$kind");return false

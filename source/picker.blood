@@ -2,20 +2,47 @@ namespace player
 
 /// The Shell owns its modal loop on a separate STA. Keep the owner thread
 /// free to render, service audio and reject stale selections.
+@derive(Copy, Eq, std.Json)
+priv enum PickerMode { Media, Folder, Comments }
 @derive(Copy, std.Json)
-priv struct PickerRequest {owner:u64,mode:u64}
+priv struct PickerRequest { owner: u64, mode: PickerMode }
 @derive(std.Json)
-priv struct PickerResult {path:str="",failed:bool=false}
-priv struct Picker {
-    job:Job=Job {}
-    mode:u64=0
-    generation:u64=0
-    directory:u64=0
-    media:str=""
-    video:str=""
-    closing:bool=false
-    next_close:u64=0
+priv enum PickerResult { Selected(str), Cancelled, Failed }
+
+/// A stale folder and a stale comment selection have different causes.
+/// Keep the corresponding context on the owner thread, off the wire.
+priv enum PickerOrigin {
+    Idle
+    Media
+    Folder(u64)
+    Comments { media: str, video: str }
 }
+
+priv struct Picker {
+    job: Job = Job {}
+    origin: PickerOrigin = .Idle
+    generation: u64 = 0
+    closing: bool = false
+    next_close: u64 = 0
+}
+
+priv fn picker_mode(id: u64) -> Option<PickerMode> {
+    match id {
+        OPEN => .Some(.Media)
+        FOLDER => .Some(.Folder)
+        OPEN_COMMENTS => .Some(.Comments)
+        _ => .None
+    }
+}
+
+priv fn picker_origin(mode: PickerMode, m: Model) -> PickerOrigin {
+    match mode {
+        .Media => .Media
+        .Folder => .Folder(m.lib.generation)
+        .Comments => .Comments { media: m.media.clone(), video: m.video_id.clone() }
+    }
+}
+
 priv fn file_filter(dlg:u64,comments:bool) -> bool needs {Win,Com,std.Unsafe} {
     let label=wide(if comments {"ニコニココメント (JSON)"} else {"動画ファイル"})
     let filter=wide(if comments {"*.json"} else {"*.mp4;*.mkv;*.mov;*.wmv;*.avi;*.m4v;*.webm"})
@@ -27,36 +54,39 @@ priv fn file_filter(dlg:u64,comments:bool) -> bool needs {Win,Com,std.Unsafe} {
     Win.copy_wide(p+n,filter,filter.len()*2)
     Com.picker_types(slot(dlg,4),dlg,1,[p,p+n])>=0
 }
-priv fn shell_select(request:PickerRequest,stop:u64) -> PickerResult needs {Win,Com,std.Unsafe} {
-    let fail=PickerResult {failed:true}
-    if request.owner==0 || Win.is_window(request.owner)==0 || cancelled(stop) {return fail}
-    let p:[u64;1]=[0]
-    if Win.co_create(CLSID_FILE_OPEN,0,1,IID_FILE_OPEN,mut p)!=0 || p[0]==0 {return fail}
-    let dlg=p[0]
-    defer {release(dlg)}
-    let mode=request.mode
-    let title=match mode {OPEN=>"動画を開く",FOLDER=>"フォルダーを選択",OPEN_COMMENTS=>"コメントを開く",_=>return fail}
-    let opts:[u32;1]=[0]
-    if Com.wv_value(slot(dlg,10),dlg,mut opts)<0 {return fail}
+priv fn shell_select(request: PickerRequest, stop: u64) -> PickerResult needs { Win, Com, std.Unsafe } {
+    if cancelled(stop) { return .Cancelled }
+    if request.owner == 0 || Win.is_window(request.owner) == 0 { return .Failed }
+    let p: [u64;1] = [0]
+    if Win.co_create(CLSID_FILE_OPEN, 0, 1, IID_FILE_OPEN, mut p) != 0 || p[0] == 0 { return .Failed }
+    let dlg = p[0]
+    defer { release(dlg) }
+    let title = match request.mode {
+        .Media => "動画を開く"
+        .Folder => "フォルダーを選択"
+        .Comments => "コメントを開く"
+    }
+    let opts: [u32;1] = [0]
+    if Com.wv_value(slot(dlg,10), dlg, mut opts) < 0 { return .Failed }
     // FORCEFILESYSTEM, PATHMUSTEXIST, NOCHANGEDIR, NODEREFERENCELINKS,
     // DONTADDTORECENT and either PICKFOLDERS or FILEMUSTEXIST.
-    let flags=opts[0] | 0x2100848 | if mode==FOLDER {0x20u32} else {0x1000u32}
-    if Com.toggle(slot(dlg,9),dlg,flags)<0 || Com.wv_text(slot(dlg,17),dlg,wide(title))<0 {return fail}
-    if mode!=FOLDER && !file_filter(dlg,mode==OPEN_COMMENTS) {return fail}
-    if cancelled(stop) {return PickerResult {}}
-    let result=Com.dialog(slot(dlg,3),dlg,request.owner)
-    if result== -2147023673 || cancelled(stop) {return PickerResult {}}
-    if result!=0 || Com.out(slot(dlg,20),dlg,mut p)!=0 || p[0]==0 {return fail}
-    let item=p[0]
-    defer {release(item)}
-    let path=shell_path(item)
-    if !local_absolute(path) {return fail}
-    PickerResult {path}
+    let flags = opts[0] | 0x2100848 | if request.mode is .Folder { 0x20u32 } else { 0x1000u32 }
+    if Com.toggle(slot(dlg,9), dlg, flags) < 0 || Com.wv_text(slot(dlg,17), dlg, wide(title)) < 0 { return .Failed }
+    if request.mode != .Folder && !file_filter(dlg, request.mode is .Comments) { return .Failed }
+    if cancelled(stop) { return .Cancelled }
+    let result = Com.dialog(slot(dlg,3), dlg, request.owner)
+    if result == -2147023673 || cancelled(stop) { return .Cancelled }
+    if result != 0 || Com.out(slot(dlg,20), dlg, mut p) != 0 || p[0] == 0 { return .Failed }
+    let item = p[0]
+    defer { release(item) }
+    let path = shell_path(item)
+    if !local_absolute(path) { return .Failed }
+    .Selected(move path)
 }
 @c_fn("bn_picker")
 pub fn picker_thread(block:u64) -> u32 {
     provide {std.Unsafe} {provide {Win,Com} {
-        let request=std.json.decode_bytes<PickerRequest>(input_copy(block)) ?? PickerRequest {owner:0,mode:0}
+        let request=std.json.decode_bytes<PickerRequest>(input_copy(block)) ?? return 1u32
         let stop=std.ffi.Ptr.from_raw<u64>(block).read()
         if cancelled(stop) || Win.co(0,6)<0 {return 1u32}
         defer {Win.unco()}
@@ -89,13 +119,14 @@ priv fn picker_window(job:Job,owner:u64) -> u64 needs {Win} {
     }
     0
 }
-priv fn picker_current(p:Picker,m:Model) -> bool {
-    if p.closing || m.modal!=0 || m.generation!=p.generation {return false}
-    if p.mode==OPEN_COMMENTS {
-        return m.pending=="" && !m.demo && m.media!="" && m.media==p.media && m.video_id==p.video
+priv fn picker_current(p: Picker, m: Model) -> bool {
+    if p.closing || m.modal != 0 || m.generation != p.generation { return false }
+    match p.origin {
+        .Idle => false
+        .Media => true
+        .Folder(epoch) => m.lib.generation == epoch
+        .Comments { media, video } => m.pending == "" && !m.demo && m.media != "" && m.media == media && m.video_id == video
     }
-    if p.mode==FOLDER {return m.lib.generation==p.directory}
-    p.mode==OPEN
 }
 priv fn dismiss_picker(mut p:Picker,owner:u64) needs {Win} {
     if p.job.thread==0 {return}
@@ -109,14 +140,13 @@ priv fn picker_failure(mut app:App) {
     tell(mut app.m,"選択画面を開けないか、ローカルの項目を確認できませんでした",true)
     app.s.dirty=true
 }
-priv fn begin_picker(mut app:App,mode:u64) needs {Win,Callbacks,std.Unsafe} {
+priv fn begin_picker(mut app:App,mode:PickerMode) needs {Win,Callbacks,std.Unsafe} {
     if app.picker.job.thread!=0 || app.m.modal!=0 {return}
-    if mode==OPEN_COMMENTS && (app.m.media=="" || app.m.demo || app.m.pending!="") {return}
+    if mode is .Comments && (app.m.media=="" || app.m.demo || app.m.pending!="") {return}
     let q=PickerRequest {mode,owner:app.s.hwnd}
     let job=submit(Callbacks.picker_fn().raw(),std.json.encode(q))
     if job.thread==0 {picker_failure(mut app);return}
-    app.picker=Picker {job,mode,generation:app.m.generation,directory:app.m.lib.generation,
-        media:app.m.media.clone(),video:app.m.video_id.clone()}
+    app.picker = Picker { job, origin: picker_origin(mode, app.m), generation: app.m.generation }
     log("input=picker")
 }
 priv fn service_picker(mut app:App) needs {Win,Callbacks,std.Unsafe} {
@@ -131,20 +161,27 @@ priv fn service_picker(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     let bytes=collect(mut p.job, if current { .Receive } else { .Discard })
     if p.closing {app.m.done=true;return}
     if !current {return}
-    let result=std.json.decode_bytes<PickerResult>(bytes) ?? PickerResult {failed:true}
-    app.s.dirty=true
-    if result.failed {picker_failure(mut app);return}
-    if result.path=="" {return}
-    if p.mode==OPEN {request_media(mut app,result.path,.Picker)}
-    else if p.mode==FOLDER {navigate(mut app,result.path)}
-    else if p.mode==OPEN_COMMENTS {
-        if app.m.video_id=="" && filename_id(app.m.media) is .Conflict {
-            tell(mut app.m,"動画名に複数の動画IDがあります。動画IDを指定してください",true)
-            return
+    let result = std.json.decode_bytes<PickerResult>(bytes) ?? PickerResult.Failed
+    app.s.dirty = true
+    let path = match result {
+        .Cancelled => return
+        .Failed => { picker_failure(mut app); return }
+        .Selected(name) => name
+    }
+    if !local_absolute(path) { picker_failure(mut app); return }
+    match p.origin {
+        .Idle => return
+        .Media => request_media(mut app, path, .Picker)
+        .Folder(_) => navigate(mut app, path)
+        .Comments { .. } => {
+            if app.m.video_id == "" && filename_id(app.m.media) is .Conflict {
+                tell(mut app.m,"動画名に複数の動画IDがあります。動画IDを指定してください",true)
+                return
+            }
+            stop_lookup(mut app.flow)
+            app.flow.auto = false
+            start_lookup(mut app, .Manual, path)
         }
-        stop_lookup(mut app.flow)
-        app.flow.auto=false
-        start_lookup(mut app, .Manual, result.path)
     }
 }
 /// Normal shutdown goes through service_picker. On a device or render
@@ -162,7 +199,8 @@ priv fn finish_picker(mut p:Picker,owner:u64) needs {Win,std.Unsafe} {
 }
 test "picker results belong to the media, folder and video ID that opened them" {
     let m=Model {media:"one.mp4",video_id:"sm9",generation:4}
-    let p=Picker {mode:OPEN_COMMENTS,media:"one.mp4",video:"sm9",generation:4}
+    assert !picker_current(Picker {}, m)
+    let p = Picker { origin: picker_origin(.Comments, m), generation: 4 }
     assert picker_current(p,m)
     m.video_id="sm10"
     assert !picker_current(p,m)
@@ -172,15 +210,31 @@ test "picker results belong to the media, folder and video ID that opened them" 
     m.pending=""
     m.media="other.mp4"
     assert !picker_current(p,m)
-    p.mode=FOLDER
+    p.origin = picker_origin(.Folder, m)
     assert picker_current(p,m)
     m.lib.generation+=1
     assert !picker_current(p,m)
-    p.mode=OPEN
+    p.origin = .Media
     assert picker_current(p,m)
     m.generation+=1
     assert !picker_current(p,m)
     p.generation=m.generation
     p.closing=true
     assert !picker_current(p,m)
+}
+
+test "picker responses distinguish cancellation from failure and a path" {
+    for mode in [PickerMode.Media, PickerMode.Folder, PickerMode.Comments] {
+        let query = PickerRequest { owner: 4, mode }
+        let back = std.json.decode<PickerRequest>(std.json.encode(query))?
+        assert back.owner == 4 && back.mode == mode
+    }
+    let name = "C:\\動画\\日付｜sm9｜作者｜タイトル｜0-1-0.mp4"
+    let selected = std.json.encode(PickerResult.Selected(name.clone()))
+    let .Selected(path) = std.json.decode<PickerResult>(selected)? else { assert false; return }
+    assert path == name
+    assert std.json.decode<PickerResult>(std.json.encode(PickerResult.Cancelled))? is .Cancelled
+    assert std.json.decode<PickerResult>(std.json.encode(PickerResult.Failed))? is .Failed
+    assert (try std.json.decode<PickerResult>(r#"{"failed":false}"#)) is .Err(_)
+    assert picker_mode(CANCEL) is .None
 }
