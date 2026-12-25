@@ -8,7 +8,9 @@ fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
 fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
     let _=attempt_seek(mut app,requested)
 }
-// Return whether the reader accepted the new timeline. A rejected
+const SEEK_REFUSED:str="位置を変更できません。元の位置を維持します"
+const SEEK_UNREADABLE:str="指定した位置を読み込めませんでした"
+// Signal success only once the new picture is ready. A rejected
 // operation must not stop, unmute, re-time, or tear down current playback.
 fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
     if app.m.media=="" || app.p.t.length==0 {return false}
@@ -16,22 +18,24 @@ fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
     let end=app.p.t.length
     let target=std.num.min(requested,end-std.num.min(end,SECOND/10))
     if !video_seek(mut app.p.v,target) {
-        tell(mut app.m,"位置を変更できません。元の位置を維持します",true)
+        tell(mut app.m,SEEK_REFUSED,true)
         app.s.dirty=true
         return false
     }
-    if !prime_seek(mut app.p,mut app.g,target) {
+    let ready=prime_seek(mut app.p,mut app.g,target)
+    if !ready {
         app.p.t.paused=true
         app.p.t.by_audio=false
         after_play(mut app,false)
-        tell(mut app.m,"指定した位置を読み込めませんでした",true)
+        tell(mut app.m,SEEK_UNREADABLE,true)
     } else {
+        if app.m.notice==SEEK_REFUSED || app.m.notice==SEEK_UNREADABLE {tell(mut app.m,"",false)}
         app.p.seek_to_end=requested>=end
         if ended && !app.p.t.paused && !app.p.seek_to_end {start_visibility(mut app)}
     }
     app.m.overlay_revision+=1
     mark_dirty(mut app)
-    true
+    ready
 }
 fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
     let n=std.num.min(value,100u64)

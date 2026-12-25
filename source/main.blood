@@ -313,10 +313,14 @@ fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
     let pos=app.restart_at
     app.restart_at=0
     // If the input cannot seek, start normally from the first picture.
-    if pos>0 && pos+SECOND<app.p.t.length && attempt_seek(mut app,pos) {
-        update_title(app.p)
-        report(app.p,"start")
-        return
+    if pos>0 && pos+SECOND<app.p.t.length {
+        // After an accepted seek with unreadable preroll, keep the error
+        // paused. The original first frame and voice are no longer valid.
+        if attempt_seek(mut app,pos) || app.p.t.paused {
+            update_title(app.p)
+            report(app.p,"start")
+            return
+        }
     }
     if app.p.t.by_audio && !play_audio(mut app.p.a,true) { lose_audio(mut app.p) }
     anchor(mut app.p.t,0,std.perf.now_ns())

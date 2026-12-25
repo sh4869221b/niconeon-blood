@@ -157,8 +157,11 @@ fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.
     if id==CURRENT_ROW {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000));return}
     if id==SELECTED_ROW && d.tab==0 && d.selected<app.m.rows.len() {
         let ms=app.m.rows[d.selected].ms
-        user_seek(mut app,ms*10000)
-        say(mut d,"${time_text(ms)} に移動しました",false)
+        if app.m.media=="" || app.p.t.length==0 {
+            say(mut d,"再生位置を変更できる動画がありません",true)
+        } else if attempt_seek(mut app,ms*10000) {
+            say(mut d,"${time_text(app.p.t.media/10000)} に移動しました",false)
+        } else {say(mut d,app.m.notice,true)}
         return
     }
     if id>=LIST_ACTION && id<LIST_ACTION+d.count {

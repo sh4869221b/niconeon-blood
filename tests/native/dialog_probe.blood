@@ -125,7 +125,17 @@ fn probe_lists(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !child_click(mut app,COMMENT_LIST,TAB_ID+1) || app.windows[i].count!=1 || !child_click(mut app,COMMENT_LIST,LIST_ACTION) {return false}
     if app.m.rows.len()!=1 || app.rules.entries.len()!=0 || app.m.hidden_counts!="" ||
         app.m.heat.max!=1 || app.p.overlay.active.len()!=1 {log("probe=ng-restore");return false}
-    if !child_click(mut app,COMMENT_LIST,TAB_ID) || !test_key(mut app,h,40) || !test_key(mut app,h,13) || app.p.t.media!=49000000 {log("probe=list-jump");return false}
+    if !child_click(mut app,COMMENT_LIST,TAB_ID) || !test_key(mut app,h,40) {return false}
+    let saved_reader=app.p.v.reader
+    let before_jump=app.p.t.media
+    app.p.v.reader=0
+    let rejected=test_key(mut app,h,13)
+    app.p.v.reader=saved_reader
+    if !rejected || saved_reader==0 || app.p.t.media!=before_jump || !app.windows[i].problem ||
+        app.windows[i].message!=SEEK_REFUSED {log("probe=list-refusal");return false}
+    if !test_key(mut app,h,13) || app.p.t.media!=49000000 || app.windows[i].problem ||
+        !app.windows[i].message.contains("移動しました") || app.m.notice==SEEK_REFUSED {log("probe=list-jump");return false}
+    log("probe=comment-list-seek-refusal-and-retry-ok")
     if !close_child(mut app,COMMENT_LIST) || !close_child(mut app,SETTINGS) {return false}
     focus_player(mut app,0)
     if !test_key(mut app,app.s.hwnd,36) ||
