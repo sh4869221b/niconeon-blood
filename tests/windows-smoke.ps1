@@ -1,0 +1,92 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$archive = Join-Path $root 'dist/Niconeon-Blood-win-x64.zip'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $Sha256) {
+    throw 'The ZIP does not match the Linux build.'
+}
+$trial = Join-Path ([IO.Path]::GetTempPath()) ('Niconeon-' + [guid]::NewGuid().ToString('N'))
+$dest = Join-Path $trial 'portable'
+Expand-Archive -LiteralPath $archive -DestinationPath $dest
+foreach ($line in Get-Content -LiteralPath (Join-Path $dest 'SHA256SUMS.txt')) {
+    if ($line -cnotmatch '^([0-9a-f]{64})  ((?:notices/)?[A-Za-z0-9_.-]+)$') { throw 'Invalid manifest entry' }
+    $hash = $Matches[1]
+    $name = $Matches[2]
+    if ((Get-FileHash -LiteralPath (Join-Path $dest $name) -Algorithm SHA256).Hash -ne $hash) {
+        throw "File changed $name"
+    }
+}
+if ((Get-Content -Raw (Join-Path $dest 'COMMIT.txt')).Trim() -ne (git rev-parse HEAD)) {
+    throw 'Tests and EXE are from different commits.'
+}
+
+function Invoke-PlayerTrial {
+    param([string]$Movie, [string]$Speed, [int]$ExpectedCues, [string]$Name)
+    $profile = Join-Path $trial $Name
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $dest 'BloodNiconeon.exe'
+    $start.WorkingDirectory = $dest
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.ArgumentList.Add('--profile-dir')
+    $start.ArgumentList.Add($profile)
+    $start.ArgumentList.Add($Movie)
+    $start.Environment['BLOOD_TRACE'] = '1'
+    $start.Environment['BLOOD_POC_SPEED'] = $Speed
+    $start.Environment['BLOOD_POC_SECONDS'] = '4'
+    $p = [Diagnostics.Process]::Start($start)
+    $std = $p.StandardOutput.ReadToEndAsync()
+    $err = $p.StandardError.ReadToEndAsync()
+    try {
+        if (-not $p.WaitForExit(45000)) { throw "Player timeout $Name" }
+        $trace = $std.GetAwaiter().GetResult()
+        if ($p.ExitCode -ne 0 -or $trace -notmatch '(?m)^event=start ' -or $trace -notmatch '(?m)^event=close ') {
+            Write-Output $trace
+            throw "Player failed $Name, exit code $($p.ExitCode)"
+        }
+        $rows = @($trace -split '\r?\n' | Where-Object { $_ -match '^event=tick ' })
+        if ($rows.Count -lt 2) { throw "No presentation ticks $Name" }
+        $values = @{}
+        foreach ($field in $rows[-1].Split(' ')) {
+            $key, $value = $field.Split('=', 2)
+            $values[$key] = $value
+        }
+        if ([int]$values.cues -ne $ExpectedCues -or [int]$values.media_ms -lt 900 -or
+            [int]$values.presents -lt 3 -or [int]$values.uploaded -lt 3 -or [int]$values.length_ms -ne 16000 -or
+            [int]$values.rate_pct -ne ([int]$Speed * 100)) {
+            Write-Output $trace
+            throw "Presentation, decoding, speed or cue assertion failed $Name"
+        }
+        if ($ExpectedCues -gt 0 -and ([int]$values.visible_max -eq 0 -or [int]$values.comment_frames -lt 3)) {
+            throw "Overlay was never published $Name"
+        }
+        if ($trace -match '765432109876|sm900900900|fixture-privacy-check') { throw 'A trace leaked input data.' }
+        $panel = Get-Content -Raw -LiteralPath (Join-Path $profile 'NiconeonBlood/file-panel.json') | ConvertFrom-Json
+        if ($panel.last_path -ne $Movie) { throw 'Unexpected selected media path.' }
+        Write-Output "$Name $($rows[-1])"
+        if ($values.audio_master -ne 'true' -and $Name -eq 'with-audio') {
+            Write-Output '::notice::No active XAudio2 voice. Real audio and pitch are verified separately on a machine with an output endpoint.'
+        }
+    } finally {
+        if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+        $p.Dispose()
+    }
+}
+
+$movie = Join-Path $trial '試験 A｜長い名前｜区切り.mp4'
+Copy-Item -LiteralPath (Join-Path $root 'testdata/silent.mp4') -Destination $movie
+$sidecar = [IO.Path]::ChangeExtension($movie, '.comments.json')
+@'
+[{"body":"fixture-privacy-check","commands":["ue","yellow"],"vposMs":0,"userId":"765432109876"},
+ {"body":"下固定","commands":["shita","small"],"vposMs":500},
+ {"body":"右から左","commands":["cyan","big"],"vposMs":2400}]
+'@ | Set-Content -LiteralPath $sidecar -Encoding utf8BOM
+Invoke-PlayerTrial -Movie $movie -Speed '1' -ExpectedCues 3 -Name 'silent'
+'{"body":' | Set-Content -LiteralPath $sidecar -Encoding utf8
+Invoke-PlayerTrial -Movie $movie -Speed '2' -ExpectedCues 0 -Name 'broken'
+Invoke-PlayerTrial -Movie (Join-Path $dest 'sync.mp4') -Speed '2' -ExpectedCues 0 -Name 'with-audio'
