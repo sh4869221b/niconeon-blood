@@ -18,6 +18,7 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         item(mut menu,FILTERS,"本文フィルター","",false,true)
         if m.undo!="" { item(mut menu,UNDO_NG,"NG登録を取り消す","Ctrl+Z",false,true) }
         item(mut menu,OFFLINE,"オフラインモード","",c.offline,true)
+        if ready {item(mut menu,RATE_EDIT,"速度を編集","${speed_text(c.speed)}×",false,true)}
         item(mut menu,SETTINGS,"設定","Ctrl+,",false,true)
         item(mut menu,SHORTCUTS,"ショートカットキー","F1",false,true)
         item(mut menu,ABOUT,"バージョン情報","",false,true)

@@ -345,7 +345,7 @@ fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
 }
 fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     if !app.m.full {
-        let library=app.s.focus==LIBRARY || app.s.focus==SEARCH || app.s.focus==FOLDER_ENTER || app.s.focus==SPLIT
+        let library=library_control(app.s.focus)
         if app.s.width<NARROW_WINDOW && library {app.m.drawer=true}
         if app.s.width>=NARROW_WINDOW && app.m.drawer {
             app.m.drawer=false

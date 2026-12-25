@@ -11,6 +11,21 @@ const SEEK_LESS:u64=447
 const FINISH:u64=448
 const SPLIT_MORE:u64=449
 const SPLIT_LESS:u64=450
+const TOGGLE_ROW:u64=451
+
+fn library_control(id:u64) -> bool {
+    id==LIBRARY || id==FOLDER_ENTER || id==SPLIT || id==SEARCH ||
+        id==FOLDER || id==PARENT || id==REFRESH || id==SORT || id==DIRECTION ||
+        id==COLUMNS || id==CLEAR_SEARCH || id==VIDEOS_ONLY || id==CLOSE_DIALOG
+}
+// A focused volume slider supports fine and coarse steps. The video
+// surface retains the existing five-point Up/Down shortcut.
+fn keyboard_gain(current:u64,focus:u64,key:u64,up:bool) -> u64 {
+    if focus!=VOLUME {return move_by(current,5,100,up)}
+    if key==36 {return 0}
+    if key==35 {return 100}
+    move_by(current,if key==33 || key==34 {10u64} else {1u64},100,up)
+}
 fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
     if focus==SEARCH {return 0}
     if key==9 && !ctrl {return TAB_NEXT}
@@ -32,6 +47,7 @@ fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
         if key==33 || key==34 || key==35 || key==36 || key==38 || key==40 {return NAV_LIST}
         if repeat {return 0}
         if key==65 && ctrl && !shift {return SELECT_ALL}
+        if key==32 && ctrl && !shift {return TOGGLE_ROW}
         if key==46 && !ctrl {return if shift {PERMANENT} else {RECYCLE}}
         if !ctrl && !shift {
             if key==13 || (key==32 && focus==FOLDER_ENTER) {return if focus==FOLDER_ENTER {FOLDER_ENTER} else {PLAY_ROW}}
@@ -40,14 +56,22 @@ fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
         }
         return 0
     }
+    if library_control(focus) {
+        if ctrl || shift {return 0}
+        if focus==SPLIT {
+            if key==37 || key==39 {return if key==37 {SPLIT_LESS} else {SPLIT_MORE}}
+        } else if !repeat && (key==13 || key==32) {return focus}
+        return 0
+    }
     if ctrl {return key_action(key,true,shift,repeat)}
     if shift {return if key==83 && !repeat {STOP} else {0u64}}
     if focus==VOLUME {
-        if key==37 || key==40 {return VOLUME_LESS}
-        if key==38 || key==39 {return VOLUME_MORE}
+        if key==37 || key==40 || key==34 || key==36 {return VOLUME_LESS}
+        if key==38 || key==39 || key==33 || key==35 {return VOLUME_MORE}
     }
-    if focus==SPLIT && (key==37 || key==39) {return if key==37 {SPLIT_LESS} else {SPLIT_MORE}}
     if focus==SEEK {
+        if key==40 {return BACK}
+        if key==38 {return FORWARD}
         if key==33 {return SEEK_MORE}
         if key==34 {return SEEK_LESS}
         if key==35 {return FINISH}
@@ -106,9 +130,16 @@ fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Cal
         select_at(mut app,pos,shift,ctrl,ctrl && !shift)
         return
     }
+    if cmd==TOGGLE_ROW {
+        let pos=app.m.lib.cursor
+        if pos<app.m.lib.visible.len() {select_at(mut app,pos,false,true,false)}
+        return
+    }
     if cmd==SELECT_ALL {select_all(mut app.m.lib);mark_dirty(mut app);return}
     if cmd==VOLUME_MORE || cmd==VOLUME_LESS {
-        set_gain(mut app,move_by(app.m.config.volume,5,100,cmd==VOLUME_MORE),false)
+        let value=keyboard_gain(app.m.config.volume,app.s.focus,key,cmd==VOLUME_MORE)
+        set_gain(mut app,value,false)
+        if app.s.focus==VOLUME {app.s.key_hint=VOLUME}
         return
     }
     if cmd==SEEK_MORE || cmd==SEEK_LESS || cmd==FINISH {
@@ -228,4 +259,29 @@ test "input context owns overlapping shortcuts and destructive keys" {
     assert shortcut(SEEK,37,false,false,false)==BACK
     for k in [32u64,37u64,39u64,77u64,67u64] {assert shortcut(LIBRARY,k,false,false,false)==0}
     for k in 0..256u64 {assert shortcut(SEARCH,k,false,false,false)==0}
+}
+
+test "file controls, cursor toggle and slider keys stay in their own context" {
+    for focus in [LIBRARY,FOLDER_ENTER] {
+        assert shortcut(focus,32,true,false,false)==TOGGLE_ROW
+        assert shortcut(focus,32,true,true,false)==0
+        assert shortcut(focus,32,true,false,true)==0
+    }
+    for focus in [FOLDER,PARENT,REFRESH,SORT,DIRECTION,COLUMNS,CLEAR_SEARCH,VIDEOS_ONLY,CLOSE_DIALOG] {
+        for key in [37u64,39u64,38u64,40u64,77u64,67u64,36u64,46u64] {
+            assert shortcut(focus,key,false,false,false)==0
+        }
+        assert shortcut(focus,32,false,false,false)==focus
+    }
+    assert shortcut(SPLIT,37,false,false,false)==SPLIT_LESS
+    assert shortcut(SPLIT,32,false,false,false)==0
+    assert shortcut(SEEK,38,false,false,false)==FORWARD
+    assert shortcut(SEEK,40,false,false,true)==BACK
+    assert shortcut(SEEK,36,false,false,false)==START && shortcut(SEEK,35,false,false,false)==FINISH
+    for key in [37u64,40u64,34u64,36u64] {assert shortcut(VOLUME,key,false,false,true)==VOLUME_LESS}
+    for key in [39u64,38u64,33u64,35u64] {assert shortcut(VOLUME,key,false,false,true)==VOLUME_MORE}
+    assert keyboard_gain(49,VOLUME,40,false)==48 && keyboard_gain(49,0,40,false)==44
+    assert keyboard_gain(97,VOLUME,33,true)==100 && keyboard_gain(4,VOLUME,34,false)==0
+    assert keyboard_gain(47,VOLUME,36,false)==0 && keyboard_gain(47,VOLUME,35,true)==100
+    assert shortcut(0,32,true,false,false)==0 && shortcut(SEARCH,32,true,false,false)==0
 }

@@ -99,6 +99,21 @@ fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     key_main(mut app,9,false,true,false)
     if app.s.focus!=VOLUME || app.s.key_hint!=VOLUME {return false}
     log("probe=keyboard-transport-hints-ok")
+    let saved=app.m.config.volume
+    let muted=app.m.config.muted
+    let keys=[36u64,39u64,33u64,40u64,35u64,37u64,34u64,38u64]
+    let values=[0u64,1u64,11u64,10u64,100u64,99u64,89u64,90u64]
+    for i in 0..keys.len() {
+        if !test_key(mut app,h,keys[i]) || app.m.config.volume!=values[i] || app.p.t.media!=position ||
+           !app.p.t.paused || app.s.focus!=VOLUME || app.s.key_hint!=VOLUME {return false}
+    }
+    set_gain(mut app,saved,muted)
+    focus_player(mut app,SEEK)
+    if !test_key(mut app,h,36) || !test_key(mut app,h,38) || app.p.t.media!=5*SECOND ||
+       !test_key(mut app,h,40) || app.p.t.media!=0 || !app.p.t.paused || app.m.config.volume!=saved {return false}
+    user_seek(mut app,position)
+    if !advance_test(mut app,80) || position!=app.p.t.media || !app.p.t.paused {return false}
+    log("probe=slider-keyboard-isolation-ok")
     if !test_click(mut app,PANEL) || !app.m.drawer || area_for(app.s,LIBRARY).w==0.0 {return false}
     if !test_showpoint(mut app,"drawer") {return false}
     if !test_key(mut app,h,27) || app.m.drawer || app.m.lib.prefs.width!=initial || !test_controls(app.s) {return false}

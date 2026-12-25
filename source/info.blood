@@ -88,11 +88,17 @@ fn key_guide() -> Vec<str> {
      "Ctrl + L|コメント一覧・NGユーザー","Ctrl + Z|最後の NG 登録を取り消す","F11|全画面の切り替え","Esc|キャンセル・全画面を終了",
      "ライブラリ","Ctrl + O|ファイルを開く","Ctrl + B|ライブラリの開閉","Ctrl + F|ライブラリの検索",
      "↑   ↓   PgUp   PgDn|行移動・ページ移動","Home   End|先頭・末尾へ移動","Shift + 移動|範囲を選択",
+     "Ctrl + 移動|選択を保ってカーソルを移動","Ctrl + Space|現在の行の選択を切り替え",
      "Ctrl + A|全選択","Enter|再生・フォルダーに移動","Backspace   F5|親へ移動・再読み込み",
      "Delete|ごみ箱に移動する前に確認","Shift + Delete|完全に削除する前に確認",
      "各コントロール","F1|ショートカットキー","Ctrl + ,|設定","Shift + F10|右クリックメニュー",
      "Tab   Shift + Tab|次・前の操作に移動","Space   Enter|フォーカス中のボタンを実行",
-     "シークバー   PgUp / PgDn|30 秒進む・戻る","音量   ←   →|音量を変更","境界   ←   →|ライブラリの幅を変更"]
+     "境界   ←   →|ライブラリの幅を変更",
+     "シークバーを選択中","←   ↓   /   →   ↑|5 秒戻す・進む","PgUp   /   PgDn|30 秒進む・戻る",
+     "Home   /   End|先頭・末尾へ移動","音量を選択中","←   ↓   /   →   ↑|1 % 下げる・上げる",
+     "PgUp   /   PgDn|10 % 上げる・下げる","Home   /   End|最小・最大にする",
+     "別ウィンドウ","Ctrl + Tab|設定・一覧の次のタブへ","Ctrl + Shift + Tab|前のタブへ",
+     "コメント一覧   Enter|記録時刻に移動","コメント一覧   N|選択した投稿者を NG 登録"]
 }
 fn draw_shortcuts(mut d:Dialog,b:Rect) needs {Com,std.Unsafe} {
     let entries=key_guide()
