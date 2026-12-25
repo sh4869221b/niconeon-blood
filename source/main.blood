@@ -44,7 +44,7 @@ fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
-    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()}")
+    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()} tiles=${p.overlay.gallery.made} draws=${p.overlay.gallery.reused} tile_off=${p.overlay.gallery.disabled}")
 }
 
 fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
@@ -125,24 +125,39 @@ fn seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com,
     true
 }
 
+fn record_interval(mut s:Stats,now:u64,playing:bool) {
+    s.presents+=1
+    if !playing {s.last=0;return}
+    if s.last!=0 {
+        let us=(now-s.last)/1000
+        let bin=if us>=250000 {250u64} else {(us+999)/1000}
+        s.intervals[bin]+=1
+        s.samples+=1
+        if us>25000 {s.slow+=1}
+        s.peak_us=std.num.max(s.peak_us,us)
+    }
+    s.last=now
+}
+test "idle repaints do not inflate active playback frame intervals" {
+    let s=Stats {}
+    record_interval(mut s,1000000,true)
+    record_interval(mut s,17500000,true)
+    record_interval(mut s,23000000,false)
+    record_interval(mut s,2100000000,false)
+    record_interval(mut s,3100000000,true)
+    assert s.presents==5 && s.samples==1 && p95(s)==17 && s.slow==0
+    record_interval(mut s,3132000000,true)
+    assert s.samples==2 && s.peak_us==32000 && s.slow==1
+}
 fn rendered(mut p: Playback) needs { Win } {
     let now = std.perf.now_ns()
     p.dirty = false
-    p.stats.presents += 1
-    if p.stats.last != 0 {
-        let us = (now-p.stats.last)/1000
-        let bin = if us >= 250000 { 250u64 } else { (us+999)/1000 }
-        p.stats.intervals[bin] += 1
-        p.stats.samples += 1
-        if us > 25000 { p.stats.slow += 1 }
-        if us > p.stats.peak_us { p.stats.peak_us = us }
-    }
+    record_interval(mut p.stats,now,!p.t.paused && !p.t.ended)
     p.stats.comment_ms=if p.overlay.track.cues.len()==0 {p.t.media/10000} else {p.overlay.clock}
     if p.t.media > p.v.pts {
         let lag = (p.t.media-p.v.pts)/10000
         if lag > p.stats.peak_lag { p.stats.peak_lag = lag }
     }
-    p.stats.last = now
     if p.overlay.active.len() > p.stats.visible_max { p.stats.visible_max = p.overlay.active.len() }
     if now >= p.stats.next_report {
         if p.stats.trace { report(p,"tick") }
@@ -298,12 +313,16 @@ fn start_playback(mut app:App) needs { Win,Com,std.Unsafe } {
 fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
     if app.start_pending || app.m.media=="" || app.p.t.paused || app.p.t.ended {return}
     tick(mut app.p)
+    let before=app.p.v.decoded
     if !frame(mut app.p.v,mut app.g,app.p.t.media) {
         pause(mut app.p,true)
         after_play(mut app,false)
         tell(mut app.m,"映像を読み取れませんでした",true)
         return
     }
+    // Keep draining bounded batches while behind. A pending future
+    // frame past the container duration must still allow a normal end.
+    if app.p.v.decoded!=before && app.p.v.pending==0 && catching_up(app.p.v,app.p.t.media) {return}
     if reached_end(app.p.t,app.p.v.eof,app.p.v.pending!=0) {
         app.p.t.ended=true
         update_title(app.p)
@@ -340,7 +359,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         image(app.s.paint,app.g.picture,area)
         let plane=comment_window(f,area)
         paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,area.h,app.p.t.media,
-            app.p.t.paused || app.p.t.ended || app.p.dirty,std.perf.now_ns())
+            app.p.t.paused || app.p.t.ended || app.p.dirty,std.perf.now_ns(),app.s.scale)
     } else { draw_empty(mut app.s,app.m,f.viewport) }
     if !f.hidden {
         draw_header(mut app.s,app.m,f,ready)
@@ -482,13 +501,19 @@ fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe}
     if app.m.config.resume && now>app.m.last_save+12000 && app.m.media!="" {save_state(mut app)}
     if Win.minimized(app.s.hwnd)!=0 {pause_thumbnails(mut app.images);start_playback(mut app);Win.sleep(10);return 0u8}
     if app.s.dirty || app.p.dirty {
-        let before=app.g.rt
+        let old_w=app.g.px
+        let old_h=app.g.py
         if !refresh_size(mut app.s,mut app.g) {return 3u8}
-        if before!=app.g.rt {clear_images(mut app.images)}
+        if app.g.px!=old_w || app.g.py!=old_h {
+            clear_images(mut app.images)
+            clear_overlay(mut app.p.overlay)
+        }
     }
     if poll_images(mut app.images,app.g.rt,app.m.profile) {app.s.dirty=true}
     if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
     let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
+    if active && !app.s.dirty && !app.p.dirty && app.p.v.pending==0 &&
+        catching_up(app.p.v,app.p.t.media) && now<app.last_frame+100 {return 0u8}
     if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}
     if active && (app.last_picture!=app.p.v.uploaded || now>=app.last_frame+40) {app.s.dirty=true}
     if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});return 0u8}

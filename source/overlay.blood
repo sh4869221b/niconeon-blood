@@ -4,6 +4,7 @@ namespace player
 struct Placement {
     ready:bool=false
     rect:Extent=Extent {}
+    caption:Caption=Caption {}
     glyph:Glyph=Glyph {}
 }
 @derive(Copy)
@@ -18,6 +19,9 @@ struct Overlay {
     time:u64=0
     revision:u64=0
     font:u64=0
+    target:u64=0
+    scale:f32=0.0
+    gallery:Gallery=Gallery {}
     width:f32=0.0
     height:f32=0.0
     picture_height:f32=0.0
@@ -53,6 +57,7 @@ fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
         release(o.plan[i].glyph.layout)
         o.plan[i]=Placement {}
     }
+    reset_gallery(mut o.gallery)
     o.live.clear()
     o.active.clear()
     o.next=0
@@ -60,6 +65,7 @@ fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
 }
 fn clear_overlay(mut o:Overlay) needs {Com,std.Unsafe} {
     reset_plan(mut o)
+    release_gallery(mut o.gallery)
     o=Overlay {}
 }
 fn measure_label(p:Paint,r:Comment,w:f32,h:f32,picture_height:f32,font:u64) -> Glyph needs {Com,std.Unsafe} {
@@ -211,15 +217,18 @@ fn advance_overlay(mut o:Overlay,media:u64,ns:u64,fps:u64,force:bool) {
     }
     o.age_us=(ns-o.sampled_at)/1000
 }
-fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32,media:u64,force:bool,ns:u64) needs {Com,std.Unsafe} {
+fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32,media:u64,force:bool,ns:u64,scale:f32) needs {Com,std.Unsafe} {
     if !model.config.comments || model.rows.len()==0 || area.h<5.0 || area.w<5.0 {
         if o.track.cues.len()!=0 {clear_overlay(mut o)}
         return
     }
     let reset=o.revision!=model.overlay_revision || o.track.cues.len()!=model.rows.len()
-    let resized=o.width!=area.w || o.height!=area.h || o.picture_height!=picture_height || o.font!=model.config.font
+    let resized=o.target!=p.rt || o.scale!=scale || o.width!=area.w || o.height!=area.h || o.picture_height!=picture_height || o.font!=model.config.font
     if reset || resized {
         reset_plan(mut o)
+        if o.target!=p.rt || o.scale!=scale {release_gallery(mut o.gallery)}
+        o.target=p.rt
+        o.scale=scale
         o.revision=model.overlay_revision
         o.font=model.config.font
         o.width=area.w
@@ -236,8 +245,9 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32
     let ms=o.sample+LEAD
     plan_until(mut o,p,model.rows,ms)
     o.active.clear()
-    clip(p,area)
     let first=scan_from(o.track.cues,ms)
+    prepare_tiles(mut o,p,model.rows,first,ms,scale)
+    clip(p,area)
     for i in first..o.next {
         let c=o.track.cues[i]
         if c.end<=ms {continue}
@@ -247,7 +257,12 @@ fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32
         let x=x_at(c,ms,b.w,area.w)
         if x>=area.w || x+b.w<=0.0 {continue}
         let r=rect(x+area.x,b.y+area.y,b.w,b.h)
-        paint_label(p,plan.glyph.layout,r,model.rows[c.row].rgb,o.live.len()>HISTORY_BUDGET)
+        let rgb=model.rows[c.row].rgb
+        let tile=plan.caption
+        if !o.gallery.disabled && tile.page<PLATES {
+            draw_tile(p,o.gallery.pages[tile.page],tile,r,scale)
+            o.gallery.reused+=1
+        } else {paint_label(p,plan.glyph.layout,r,rgb,o.live.len()>HISTORY_BUDGET)}
         o.active.push(Visible {area:r,row:c.row})
     }
     unclip(p)

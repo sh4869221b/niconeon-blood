@@ -186,6 +186,10 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn bitmap_dpi(arg0: u64, arg1: u64, @ptr mut arg2: [f32], @ptr mut arg3: [f32])
+    @indirect fn draw_part(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [f32], arg4: f32, arg5: u32, @ptr arg6: [f32])
+    @indirect fn text_mode(arg0: u64, arg1: u64, arg2: u32)
+    @indirect fn compatible(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [u32], @ptr arg4: [u32], arg5: u32, @ptr mut arg6: [u64]) -> i32
     @indirect fn wv_event(arg0: u64, arg1: u64, arg2: u64, @ptr mut arg3: [u64]) -> i32
     @indirect fn wv_pair(arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> i32
     @indirect fn wv_address(arg0: u64, arg1: u64, arg2: u64) -> i32

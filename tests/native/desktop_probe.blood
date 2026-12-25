@@ -102,6 +102,7 @@ fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs {Win
     if !test_click(mut app,PAUSE) || !app.p.t.paused {log("probe=pause");return false}
     if !test_click(mut app,START) || !test_click(mut app,FORWARD) || app.p.t.media!=5*SECOND {log("probe=seek");return false}
     if !test_click(mut app,BACK) || app.p.t.media!=0 || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
+    if !probe_tiles(mut app) {log("probe=caption-images-failed");return false}
     let frame=app.g.picture
     let pos=app.p.t.media
     if !probe_drop(h,second,true) || !advance_test(mut app,100) || app.m.media!=first || app.m.pending!="" {return false}

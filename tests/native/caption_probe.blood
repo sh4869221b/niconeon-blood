@@ -1,0 +1,32 @@
+namespace player
+
+fn probe_tiles(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !app.p.t.paused || app.p.t.media!=5*SECOND || app.p.overlay.active.len()!=2 {return false}
+    let n=app.p.overlay.gallery.made
+    let draws=app.p.overlay.gallery.reused
+    if n<2 || draws<2 || app.p.overlay.gallery.disabled {return false}
+    let before=app.p.overlay.active.clone()
+    app.s.dirty=true
+    if !advance_test(mut app,80) || app.p.overlay.gallery.made!=n ||
+        app.p.overlay.gallery.reused<draws+2 || app.p.overlay.active.len()!=2 {return false}
+    for index in 0..2u64 {
+        let c=app.p.overlay.plan[index].caption
+        if c.page>=PLATES || c.x+c.w>PLATE_WIDTH || c.y+c.h>PLATE_HEIGHT ||
+            app.p.overlay.gallery.pages[c.page].bitmap==0 {return false}
+    }
+    // Treat a failed allocation as a cold direct-layout path. Neither
+    // placement, the hit targets nor the audio clock may change.
+    app.p.overlay.gallery.disabled=true
+    app.s.dirty=true
+    let last=app.p.overlay.gallery.reused
+    if !advance_test(mut app,90) || app.p.overlay.gallery.reused!=last ||
+        app.p.overlay.active.len()!=2 || app.p.t.media!=5*SECOND {return false}
+    for i in 0..2u64 {
+        let a=before[i].area
+        let b=app.p.overlay.active[i].area
+        if a.x!=b.x || a.y!=b.y || a.w!=b.w || a.h!=b.h || before[i].row!=app.p.overlay.active[i].row {return false}
+    }
+    app.p.overlay.gallery.disabled=false
+    log("probe=caption-atlas-and-direct-fallback-ok")
+    true
+}

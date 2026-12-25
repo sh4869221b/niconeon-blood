@@ -1,0 +1,174 @@
+namespace player
+
+// A small ring of transparent D2D surfaces stores finished outlines.
+// Allocate at most 8 * 2048 * 256 * 4 = 16 MiB of BGRA pixels. No per-cue
+// COM texture allocation or reading back a frame from the GPU.
+const PLATES:u64=8
+const PLATE_WIDTH:u32=2048
+const PLATE_HEIGHT:u32=256
+@derive(Copy)
+struct Caption {
+    page:u64=PLATES
+    x:u32=0
+    y:u32=0
+    w:u32=0
+    h:u32=0
+    padding:f32=0.0
+}
+@derive(Copy)
+struct Shelf {
+    x:u32=0
+    y:u32=0
+    line:u32=0
+    expiry:u64=0
+}
+@derive(Copy)
+struct Plate {
+    rt:u64=0
+    ink:u64=0
+    bitmap:u64=0
+    per_dip:f32=1.0
+    shelf:Shelf=Shelf {}
+}
+struct Gallery {
+    pages:[Plate;8]=[Plate {};8]
+    current:u64=0
+    made:u64=0
+    reused:u64=0
+    disabled:bool=false
+}
+fn caption_rect(image:Caption,r:Rect,scale:f32) -> Rect {
+    rect(r.x-image.padding,r.y-image.padding,image.w.to_f32()/scale,image.h.to_f32()/scale)
+}
+fn caption_size(w:f32,h:f32,scale:f32) -> Caption {
+    if scale<0.5 || scale>5.0 || w<=0.0 || h<=0.0 {return Caption {}}
+    let padding=boundf(h*0.16,5.0,20.0)
+    let width=(w+padding*2.0)*scale
+    let height=(h+padding*2.0)*scale
+    if width>=PLATE_WIDTH.to_f32() || height>=PLATE_HEIGHT.to_f32() {return Caption {}}
+    Caption {w:width.to_u32()+1,h:height.to_u32()+1,padding}
+}
+fn reserve_caption(mut s:Shelf,mut tile:Caption,expiry:u64) -> bool {
+    if tile.w==0 || tile.w>PLATE_WIDTH || tile.h==0 || tile.h>PLATE_HEIGHT {return false}
+    let x=s.x
+    let y=s.y
+    let line=s.line
+    if x+tile.w>PLATE_WIDTH {y+=line;x=0;line=0}
+    if y+tile.h>PLATE_HEIGHT {return false}
+    tile.x=x
+    tile.y=y
+    s.x=x+tile.w
+    s.y=y
+    s.line=std.num.max(line,tile.h)
+    s.expiry=std.num.max(s.expiry,expiry)
+    true
+}
+fn reset_gallery(mut g:Gallery) {
+    g.current=0
+    for i in 0..PLATES {g.pages[i].shelf=Shelf {}}
+}
+fn release_gallery(mut g:Gallery) needs {Com,std.Unsafe} {
+    for page in g.pages {
+        release(page.bitmap)
+        release(page.ink)
+        release(page.rt)
+    }
+    g=Gallery {}
+}
+fn create_plate(p:Paint,mut page:Plate,scale:f32) -> bool needs {Com,std.Unsafe} {
+    let out:[u64;1]=[0]
+    if Com.compatible(slot(p.rt,12),p.rt,0,[PLATE_WIDTH,PLATE_HEIGHT],[87,1],0,mut out)<0 || out[0]==0 {return false}
+    page.rt=out[0]
+    if Com.brush(slot(page.rt,8),page.rt,[1.0,1.0,1.0,1.0],0,mut out)<0 || out[0]==0 {return false}
+    page.ink=out[0]
+    Com.scale_dpi(slot(page.rt,51),page.rt,96.0*scale,96.0*scale)
+    Com.text_mode(slot(page.rt,34),page.rt,2)
+    if Com.out(slot(page.rt,57),page.rt,mut out)<0 || out[0]==0 {return false}
+    page.bitmap=out[0]
+    // GetBitmap reports the creation DPI, not a later SetDpi override.
+    let dx:[f32;1]=[0.0]
+    let dy:[f32;1]=[0.0]
+    Com.bitmap_dpi(slot(page.bitmap,7),page.bitmap,mut dx,mut dy)
+    if dx[0]!=dy[0] || dx[0]<48.0 {return false}
+    page.per_dip=dx[0]/96.0
+    true
+}
+fn finish_plate(mut g:Gallery,index:u64) needs {Com,std.Unsafe} {
+    if index<PLATES {
+        let rt=g.pages[index].rt
+        if Com.end_draw(slot(rt,49),rt,0,0)<0 {g.disabled=true}
+    }
+}
+fn prepare_tiles(mut o:Overlay,p:Paint,rows:[Comment],first:u64,ms:u64,scale:f32) needs {Com,std.Unsafe} {
+    if o.gallery.disabled {return}
+    let writing=PLATES
+    let warmed=0u64
+    for i in first..o.next {
+        let c=o.track.cues[i]
+        let plan=o.plan[i]
+        if c.end<=ms+150 || plan.caption.page<PLATES || plan.glyph.layout==0 {continue}
+        let tile=caption_size(plan.rect.w,plan.rect.h,scale)
+        if tile.w==0 {continue}
+        let k=o.gallery.current
+        if !reserve_caption(mut o.gallery.pages[k].shelf,mut tile,c.end) {
+            k=(k+1)%PLATES
+            if o.gallery.pages[k].shelf.expiry>ms {break}
+            o.gallery.pages[k].shelf=Shelf {}
+            if !reserve_caption(mut o.gallery.pages[k].shelf,mut tile,c.end) {continue}
+            o.gallery.current=k
+        }
+        if writing!=k {
+            finish_plate(mut o.gallery,writing)
+            writing=PLATES
+            if o.gallery.disabled {break}
+            if o.gallery.pages[k].rt==0 && !create_plate(p,mut o.gallery.pages[k],scale) {
+                o.gallery.disabled=true
+                break
+            }
+            writing=k
+            let rt=o.gallery.pages[k].rt
+            Com.begin(slot(rt,48),rt)
+            if tile.x==0 && tile.y==0 {Com.clear(slot(rt,47),rt,rgba(0,0.0))}
+        }
+        let page=o.gallery.pages[k]
+        let local=Paint {rt:page.rt,ink:page.ink}
+        let r=rect(tile.x.to_f32()/scale,tile.y.to_f32()/scale,tile.w.to_f32()/scale,tile.h.to_f32()/scale)
+        clip(local,r)
+        let bounds=rect(r.x+tile.padding,r.y+tile.padding,plan.rect.w,plan.rect.h)
+        paint_label(local,plan.glyph.layout,bounds,rows[c.row].rgb,o.live.len()>HISTORY_BUDGET)
+        unclip(local)
+        tile.page=k
+        o.plan[i].caption=tile
+        o.gallery.made+=1
+        warmed+=1
+        if warmed>=64 {break}
+    }
+    finish_plate(mut o.gallery,writing)
+}
+fn draw_tile(p:Paint,page:Plate,tile:Caption,r:Rect,scale:f32) needs {Com,std.Unsafe} {
+    let dest=caption_rect(tile,r,scale)
+    let k=page.per_dip
+    let src=[tile.x.to_f32()/k,tile.y.to_f32()/k,(tile.x+tile.w).to_f32()/k,(tile.y+tile.h).to_f32()/k]
+    Com.draw_part(slot(p.rt,26),p.rt,page.bitmap,[dest.x,dest.y,right(dest),bottom(dest)],1.0,1,src)
+}
+test "caption bitmaps account for DPI, outlines and the per-label budget" {
+    for dpi in [1.0f32,1.5f32,2.0f32] {
+        let c=caption_size(155.25,28.0,dpi)
+        let r=rect(-20.5,12.25,155.25,28.0)
+        let dest=caption_rect(c,r,dpi)
+        assert dest.x<r.x && dest.y<r.y && right(dest)>right(r) && bottom(dest)>bottom(r)
+        assert c.w.to_f32()==dest.w*dpi && c.h.to_f32()==dest.h*dpi
+    }
+    assert caption_size(60000.0,10.0,1.0).w==0
+    assert caption_size(1000.0,500.0,1.0).w==0
+}
+test "packing never overlaps labels or invalidates a live page" {
+    let s=Shelf {}
+    let row=Caption {w:1024,h:128}
+    for i in 0..4u64 {
+        assert reserve_caption(mut s,mut row,1000-i)
+        assert row.x.to_u64()==i%2*1024 && row.y.to_u64()==i/2*128
+    }
+    assert s.expiry==1000 && !reserve_caption(mut s,mut row,4000)
+    assert s.x==2048 && s.y==128 && s.expiry==1000
+}

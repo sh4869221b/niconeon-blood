@@ -97,11 +97,31 @@ fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } 
     seek_reader(v.reader,target)
 }
 
+// A slow presentation can span more than twelve 30 fps input frames
+// at 2x. Enlarge the decoder budget only while it is falling behind.
+// Never upload every dropped intermediate sample while catching up.
+fn catching_up(v:Video,time:u64) -> bool {
+    v.ready && !v.eof && time>v.pts+SECOND*15/100
+}
+test "the fast path drains more than one normal video batch after a late draw" {
+    let v=Video {ready:true,pts:2*SECOND}
+    assert !catching_up(v,2*SECOND+SECOND/10)
+    assert catching_up(v,3*SECOND)
+    v.eof=true
+    assert !catching_up(v,3*SECOND)
+    v.eof=false
+    v.ready=false
+    assert !catching_up(v,3*SECOND)
+}
+
 fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std.Unsafe } {
     let latest: u64 = 0
     let stamp: u64 = 0
     let start = std.perf.now_ns()
-    for i in 0..12u64 {
+    let late=catching_up(v,time)
+    let reads=if late {96u64} else {12u64}
+    let budget=if late {48000000u64} else {11000000u64}
+    for i in 0..reads {
         if v.pending == 0 {
             if v.eof { break }
             let sample = read_sample(v.reader,VIDEO)
@@ -122,7 +142,7 @@ fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std
         latest = v.pending
         stamp = v.next_pts
         v.pending = 0
-        if std.perf.now_ns()-start >= 11000000 { break }
+        if std.perf.now_ns()-start >= budget { break }
     }
     if latest != 0 {
         let ok = if v.cpu.enabled { software_frame(mut v.cpu,g,latest) } else { upload(g,latest) }

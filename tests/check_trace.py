@@ -30,6 +30,7 @@ def check(path, expect_end, expect_switch):
         require(n['underruns'] == 0, 'audio starvation')
         require(0 <= n['played'] <= n['submitted_out'], 'output count')
         require(0 <= n['input_used'] <= n['rendered_in'] <= n['pcm_in'], 'source count')
+        require(n.get('peak_lag_ms', 0) <= 250, 'presented video exceeds 250 ms behind media')
         if active or event == 'end':
             pct = n.get('rate_pct', n.get('speed', 1) * 100)
             require(abs(n['submitted_out']*pct - n['rendered_in']*100) < max(100, pct), 'ratio')
@@ -67,6 +68,7 @@ def check(path, expect_end, expect_switch):
             expected = min(n['audio_ms'], end) if end else n['audio_ms']
             require(n['media_ms'] == expected, 'audio clock (use aligned test tracks)')
             max_lag = max(max_lag,abs(n['media_ms']-n['video_ms']))
+            require(max_lag <= 250, 'video clock outside 250 ms tolerance')
         if event in ('speed','seek'):
             require(active and n['played'] == 0 and n['queued'] > 0, 'new voice not primed')
             if event == 'speed':

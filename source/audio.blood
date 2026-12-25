@@ -264,11 +264,33 @@ fn refresh_audio(mut a: Audio) needs { Win, Com, std.Unsafe } {
     }
 }
 
+// WSOLA emits ~20 ms hops. Allow a 600 ms source voice queue for
+// cold text/compositor work and transient decoder stalls. The original
+// PCM stays available until heard. Pause, seek and rate changes discard
+// or rebuild the old queue immediately, so this is not control latency.
+fn enough_audio(a:Audio) -> bool {
+    a.count>=30 || a.submitted-a.played>=a.rate*3/5
+}
+test "PCM reserve covers a 500 ms cold render without exhausting the ring" {
+    for hz in [8000u64,44100u64,48000u64,192000u64] {
+        let a=Audio {rate:hz,fmt:shape(hz,4,2),played:hz,submitted:hz}
+        while !enough_audio(a) {
+            a.count+=1
+            a.submitted+=a.fmt.hop
+        }
+        assert a.count==30 && a.count<a.buffers.len()
+        assert ticks_at(a.submitted-a.played,hz)>=SECOND/2
+        a.count-=1
+        a.played+=a.fmt.hop
+        assert !enough_audio(a)
+    }
+}
+
 fn fill_audio(mut a: Audio) -> bool needs { Win, Com, std.Unsafe } {
     refresh_audio(mut a)
     if a.running && a.count > 0 && std.perf.now_ns()-a.progress_ns > 2000000000 { log("error=audio-stalled"); return false }
     for i in 0..96u64 {
-        if source_done(a) || a.count >= 24 || a.submitted-a.played >= a.rate/3 { break }
+        if source_done(a) || enough_audio(a) { break }
         let take = next_take(a)
         if take > 0 {
             if !submit_hop(mut a,take) { return false }
