@@ -72,6 +72,7 @@ try {
         throw 'The secondary window checks did not finish.'
     }
     foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok','refused-seek-preserves-frame','late-first-frame-discarded',
+                          'full-hd-pixel-stripes-and-portrait-ok',
                           'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
                           'main-loading','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok','readable-toggle-heatmap-and-seek-ok',
                           'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',

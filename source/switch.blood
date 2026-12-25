@@ -109,6 +109,7 @@ fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
     release(g.video)
     g.picture=0
     g.video=0
+    g.raster=Raster {}
     g.shared=false
 }
 fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
@@ -117,11 +118,6 @@ fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool)
     dest.rt=src.rt
     dest.vc=src.vc
     dest.vd=src.vd
-    let td:[u32;11]=[1280,720,1,1,87,1,0,0,40,0,0]
-    let ptr:[u64;1]=[0]
-    if Com.texture(slot(src.dev,5),src.dev,td,0,mut ptr)<0 {return false}
-    dest.video=ptr[0]
-    let _=share_picture(mut dest)
     v.cpu.enabled=!gpu
     if !format_video(mut v,mut dest) {return false}
     if gpu { return dest.shared && upload(dest,sample) }
@@ -131,6 +127,7 @@ fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool)
 fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe } {
     release_picture(mut dest)
     dest.video=src.video
+    dest.raster=src.raster
     dest.shared=src.shared
     dest.picture=src.picture
     dest.output=src.output
@@ -176,6 +173,7 @@ fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.
     app.p=move next
     app.m.active_id=q.id
     log(if gpu {"video=GPU"} else {"video=CPU"})
+    log("picture=staged width=${app.g.raster.w} height=${app.g.raster.h}")
     true
 }
 

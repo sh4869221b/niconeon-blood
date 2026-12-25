@@ -13,6 +13,7 @@ struct Graphics {
     swap: u64 = 0
     back: u64 = 0
     video: u64 = 0
+    raster: Raster = Raster {}
     picture: u64 = 0
     shared: bool = false
     auxiliary: bool = false
@@ -80,9 +81,6 @@ fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
     let p: [u64;1] = [0]
     if failed(Com.out_guid(slot(g.swap,9),g.swap,0,IID_ID3D11Texture2D,mut p),"back") { return false }
     g.back = p[0]
-    let td: [u32;11] = [1280,720,1,1,87,1,0,0,40,0,0]
-    if failed(Com.texture(slot(g.dev,5),g.dev,td,0,mut p),"texture") { return false }
-    g.video = p[0]
     if failed(Win.d2d(0,IID_ID2D1Factory,0,mut p),"D2D") { return false }
     g.d2d = p[0]
     let surface = query(g.back,IID_IDXGISurface)
@@ -99,13 +97,25 @@ fn graphics(hwnd: u64, mut g: Graphics) -> bool needs { Win, Com, std.Unsafe } {
     g.dw = p[0]
     if failed(Com.font(slot(g.dw,15),g.dw,wide(font_family(g.dw)),0,400,0,5,28.0,wide("ja-jp"),mut p),"font") { return false }
     g.font = p[0]
-    if !share_picture(mut g) { return true }
     let token: [u32;1] = [0]
     if mt == 0 || failed(Win.manager(mut token,mut p),"MF-manager") { return true }
     g.manager = p[0]
     if failed(Com.reset(slot(g.manager,7),g.manager,g.dev,token[0]),"DXGI-reset") { return true }
     g.vd = query(g.dev,IID_ID3D11VideoDevice)
     g.vc = query(g.ctx,IID_ID3D11VideoContext)
+    true
+}
+
+fn allocate_picture(mut g:Graphics,size:Raster) -> bool needs {Win,Com,std.Unsafe} {
+    if size.w==0 || size.h==0 {return false}
+    if g.video!=0 && g.raster.w==size.w && g.raster.h==size.h {return true}
+    let td:[u32;11]=[size.w,size.h,1,1,87,1,0,0,40,0,0]
+    let ptr:[u64;1]=[0]
+    if failed(Com.texture(slot(g.dev,5),g.dev,td,0,mut ptr),"texture") {return false}
+    release_picture(mut g)
+    g.video=ptr[0]
+    g.raster=size
+    let _=share_picture(mut g)
     true
 }
 
@@ -117,7 +127,7 @@ fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool n
         return true
     }
     release_processor(mut g)
-    let desc: [u32;10] = [0,60,1,width,height,60,1,1280,720,0]
+    let desc: [u32;10] = [0,60,1,width,height,60,1,g.raster.w,g.raster.h,0]
     let p: [u64;1] = [0]
     if failed(Com.enum_video(slot(g.vd,10),g.vd,desc,mut p),"VP-enum") { return false }
     g.enumerator = p[0]
@@ -128,8 +138,8 @@ fn processor(mut g: Graphics, width: u32, height: u32, area:VideoArea) -> bool n
     let v = g.vc
     Com.stream_format(slot(v,27),v,g.processor,0,0)
     Com.stream_rect(slot(v,30),v,g.processor,0,1,source)
-    Com.stream_rect(slot(v,31),v,g.processor,0,1,[0,0,1280,720])
-    Com.target_rect(slot(v,13),v,g.processor,1,[0,0,1280,720])
+    Com.stream_rect(slot(v,31),v,g.processor,0,1,[0,0,g.raster.w,g.raster.h])
+    Com.target_rect(slot(v,13),v,g.processor,1,[0,0,g.raster.w,g.raster.h])
     g.width = width
     g.height = height
     true
@@ -183,14 +193,15 @@ fn share_picture(mut g: Graphics) -> bool needs { Com,std.Unsafe } {
 }
 
 fn standalone_bitmap(mut g: Graphics, bgra: [u32]) -> bool needs { Com,std.Unsafe } {
-    if bgra.len()!=1280*720 { return false }
+    let size=g.raster
+    if size.w==0 || size.h==0 || bgra.len()!=size.w.to_u64()*size.h.to_u64() {return false}
     if g.picture==0 {
         let out: [u64;1]=[0]
-        if Com.image_data(slot(g.rt,4),g.rt,pair(1280,720),bgra,5120,BITMAP_PROPS,mut out)<0 { return false }
+        if Com.image_data(slot(g.rt,4),g.rt,pair(size.w,size.h),bgra,size.w*4,BITMAP_PROPS,mut out)<0 { return false }
         g.picture=out[0]
         return true
     }
-    Com.upload_data(slot(g.picture,10),g.picture,0,bgra,5120)>=0
+    Com.upload_data(slot(g.picture,10),g.picture,0,bgra,size.w*4)>=0
 }
 
 fn resize_graphics(mut g: Graphics, width: u32, height: u32) -> bool needs { Win,Com,std.Unsafe } {

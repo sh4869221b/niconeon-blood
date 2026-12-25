@@ -103,3 +103,43 @@ test "use native dimensions only for plausible macroblock padding and honor non-
     let frame=fit_video(rect(0.0,0.0,1600.0,900.0),d)
     assert frame.w==1200.0 && frame.h==900.0 && frame.x==200.0
 }
+
+// The display rectangle uses the sample aspect ratio. This staging bitmap
+// only stores source pixels. Avoid both fixed 720p scaling and unnecessary
+// enlargement before the final Direct2D interpolation.
+@derive(Copy)
+struct Raster {w:u32=0,h:u32=0}
+fn output_raster(view:VideoArea,cpu:bool) -> Raster {
+    if view.w==0 || view.h==0 {return Raster {}}
+    let wide=view.w>=view.h
+    let major=if cpu {1920u64} else {4096u64}
+    let minor=if cpu {1080u64} else {2160u64}
+    let bound_x=if wide {major} else {minor}
+    let bound_y=if wide {minor} else {major}
+    let w=view.w.to_u64()
+    let h=view.h.to_u64()
+    if w<=bound_x && h<=bound_y {return Raster {w:view.w,h:view.h}}
+    if w*bound_y>=h*bound_x {
+        return Raster {w:bound_x.to_u32(),h:std.num.max(1u64,(h*bound_x+w/2)/w).to_u32()}
+    }
+    Raster {w:std.num.max(1u64,(w*bound_y+h/2)/h).to_u32(),h:bound_y.to_u32()}
+}
+test "staging surfaces retain small and Full HD detail with bounded 4K GPU and portrait sizes" {
+    for cpu in [true,false] {
+        for area in [VideoArea {w:480,h:270},VideoArea {w:1920,h:1080},VideoArea {w:1080,h:1920},
+                    VideoArea {w:720,h:480,pixel_x:8,pixel_y:9}, VideoArea {w:343,h:197}] {
+            let size=output_raster(area,cpu)
+            assert size.w==area.w && size.h==area.h
+        }
+    }
+    let uhd=VideoArea {w:3840,h:2160}
+    let large=output_raster(uhd,false)
+    let small=output_raster(uhd,true)
+    assert large.w==3840 && large.h==2160 && small.w==1920 && small.h==1080
+    let rotated=output_raster(VideoArea {w:2160,h:3840},true)
+    assert rotated.w==1080 && rotated.h==1920
+    let resized=output_raster(VideoArea {w:7680,h:4320},false)
+    assert resized.w==3840 && resized.h==2160
+    assert output_raster(VideoArea {w:1,h:8192},true).w==1
+    assert output_raster(VideoArea {},false).h==0
+}

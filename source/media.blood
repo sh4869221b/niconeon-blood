@@ -67,6 +67,7 @@ struct Video {
     view: VideoArea = VideoArea {}
     reader: u64 = 0
     pending: u64 = 0
+    changed: bool = false
     next_pts: u64 = 0
     pts: u64 = 0
     eof: bool = false
@@ -90,9 +91,11 @@ fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.Unsafe
     let h = (size[0] & 0xffffffffu64).to_u32()
     if w<2 || h<2 || w>16384 || h>16384 {return false}
     let area=display_area(r,t,w,h)
+    let size=output_raster(area,v.cpu.enabled)
+    if !allocate_picture(mut g,size) {return false}
     v.view=area
     if v.cpu.enabled { return configure_software(mut v.cpu,t,w,h,area) }
-    processor(mut g,w,h,area)
+    g.shared && processor(mut g,w,h,area)
 }
 fn video_seek(mut v: Video, target: u64) -> bool needs { Win, Com, std.Unsafe } {
     // A refused seek must leave the future sample, last picture and voice
@@ -134,11 +137,9 @@ fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std
             if v.eof { break }
             let sample = read_sample(v.reader,VIDEO)
             if sample.error { release(latest); return false }
-            if sample.changed && !format_video(mut v,mut g) {
-                release(latest)
-                release(sample.ptr)
-                return false
-            }
+            // A future sample can change format. Do not reinterpret the
+            // old picture or its stride until this sample actually becomes due.
+            if sample.changed {v.changed=true}
             v.eof = sample.end
             v.pending = sample.ptr
             v.next_pts = sample.pts
@@ -147,6 +148,10 @@ fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std
         }
         if v.next_pts > time && (v.ready || latest != 0) { break }
         if latest != 0 { release(latest); v.skipped += 1 }
+        if v.changed {
+            if !format_video(mut v,mut g) {return false}
+            v.changed=false
+        }
         latest = v.pending
         stamp = v.next_pts
         v.pending = 0
