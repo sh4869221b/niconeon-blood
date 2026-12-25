@@ -228,7 +228,8 @@ priv struct Document {
 priv fn open_doc(path: str, limit: u64) -> Document needs { Win } {
     let bytes = try { read_bytes(path, limit, .Profile)? } catch {
         ReadFailure.Missing => return Document { path: path.clone(), writable: true, limit }
-        _ => return Document { path: path.clone(), limit }
+        ReadFailure.UnsafePath | ReadFailure.Access(_) | ReadFailure.Size | ReadFailure.Incomplete =>
+            return Document { path: path.clone(), limit }
     }
     let raw = std.bytes.to_str(bytes) ?? return Document { path: path.clone(), limit }
     let writable = raw != ""

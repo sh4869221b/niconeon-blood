@@ -7,6 +7,7 @@ namespace player
 @derive(Copy)
 priv struct MovieBox { kind: u32 = 0, body: u64 = 0, end: u64 }
 priv struct MovieScan { file: u64, stop: u64, remaining: u64 = 192 }
+@derive(Copy)
 priv enum MovieIssue { Bounds, Exhausted, Cancelled, Read, Absent }
 
 priv fn movie_box(header: [u8], at: u64, end: u64) -> MovieBox fails { MovieIssue } {

@@ -8,6 +8,7 @@ priv struct ColorBits {
     bit: u64 = 0
 }
 
+@derive(Copy)
 priv enum SpsIssue { InvalidNal, Truncated, OutOfRange, UnsupportedProfile, MissingSignal }
 
 priv fn take_bits(mut fields: ColorBits, n: u64) -> u64 fails { SpsIssue } {

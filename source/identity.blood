@@ -8,7 +8,8 @@ priv fn profile_key(profile:str) -> Vec<u8> needs {Win} {
     let path=join_path(profile,"poster.key")
     let bytes = try { read_bytes(path, 32, .Profile)? } catch {
         ReadFailure.Missing => return create_profile_key(profile, path)
-        _ => return []
+        ReadFailure.UnsafePath | ReadFailure.Access(_) | ReadFailure.Size | ReadFailure.Incomplete =>
+            return []
     }
     if bytes.len() != 32 { return [] }
     move bytes

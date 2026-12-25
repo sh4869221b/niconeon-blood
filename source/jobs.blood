@@ -45,7 +45,8 @@ priv fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {W
     if !std.text.ascii_lower_str(q.file).ends_with(".json") {return CommentData {error:"ローカルの JSON ファイルを選んでください"}}
     let data = try { read_bytes(q.file, MAX_SIDECAR, .Local)? } catch {
         ReadFailure.Missing => return CommentData { missing: true, error: "コメントファイルが見つかりません" }
-        _ => return CommentData { error: "コメントファイルを読み取れません。上限は 16 MiB です" }
+        ReadFailure.UnsafePath | ReadFailure.Access(_) | ReadFailure.Size | ReadFailure.Incomplete =>
+            return CommentData { error: "コメントファイルを読み取れません。上限は 16 MiB です" }
     }
     if cancelled(stop) {return CommentData {}}
     let batch=parse_sidecar(data, q.video, q.file) ?? Batch {error:BAD_FILE}
