@@ -38,11 +38,25 @@ fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,Callb
     web.env=web_take(web.pending)
     release(web.pending)
     web.pending=0
+    if right_environment(web.env,get_id(profile,true)) || !right_environment(web.env,web.folder) {
+        log("probe=webview2-wrong-environment")
+        return false
+    }
     if !make_controller(mut web) || !await_browser(web.pending,30000) {log("probe=controller-unavailable");return false}
     web.controller=web_take(web.pending)
     release(web.pending)
     web.pending=0
     if !configure_web(mut web) {log("probe=controller-settings-failed");return false}
+    let actual=web_output(web.view,105)
+    if actual==0 {return false}
+    defer {release(actual)}
+    let pins:Vec<u64>=[]
+    defer {release_pins(pins)}
+    if owned_profile(mut pins,actual,get_id(app_dir(),true)) {
+        log("probe=webview2-foreign-folder-accepted")
+        return false
+    }
+    log("probe=webview2-folder-verified")
     if web.mode==LOGOUT_YES {
         if !await_browser(web.pending,30000) {log("probe=clear-browsing-data-failed");return false}
         log("probe=webview2-clear-data-ok")

@@ -66,6 +66,9 @@ try {
         if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }
     }
     $checkProfile = $trace -match 'probe=webview2-blank-page-ok'
+    if ($checkProfile -and $trace -notmatch 'probe=webview2-folder-verified') {
+        throw 'The actual user data folder and profile were not verified.'
+    }
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
     }

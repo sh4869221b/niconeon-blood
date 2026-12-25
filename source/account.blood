@@ -19,8 +19,9 @@ fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Unsafe}
         if d.kind==LOGIN_VIEW && d.s.hwnd==app.web.hwnd {d.close=true}
     }
     if app.web.phase==WEB_HISTORY {app.flow.page_result="\"network\""}
+    let wrong=app.web.wrong_folder
     release_browser(mut app.web)
-    account_status(mut app,status,problem)
+    account_status(mut app,if wrong {WEB_FOLDER_ERROR} else {status},problem || wrong)
 }
 fn hide_login(mut web:Browser) needs {Win,Com,std.Unsafe} {
     web.hidden=true

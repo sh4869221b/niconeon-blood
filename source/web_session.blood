@@ -23,6 +23,9 @@ struct Browser {
     pending:u64=0
     delegate:u64=0
     env:u64=0
+    folder:Identity=Identity {}
+    pins:Vec<u64>=[]
+    wrong_folder:bool=false
     controller:u64=0
     view:u64=0
     profile:u64=0
@@ -106,19 +109,60 @@ fn release_browser(mut web:Browser) needs {Win,Com,std.Unsafe} {
     if web.controller!=0 {let _=Com.wv_verb(slot(web.controller,24),web.controller)}
     release(web.controller)
     release(web.env)
+    release_pins(web.pins)
     web=Browser {}
 }
 fn browser_begin(mut web:Browser,entry:u64,profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if web.hwnd==0 || entry==0 {return false}
     let data=join_path(profile,"WebView2")
-    if !normal_dir(data,true) {return false}
+    if !normal_dir(data,true) {web.wrong_folder=true;return false}
+    web.folder=get_id(data,true)
+    if web.folder.index==0 || !pin_directory(mut web.pins,data,web.folder) {
+        web.wrong_folder=true
+        return false
+    }
     web.pending=web_handler(WEB_ENV)
     if web.pending==0 {return false}
     web.deadline=Win.ticks()+25000
     web.phase=WEB_SET_UP
     Com.wv_environment(entry,1,0,wide(data),0,web.pending)>=0
 }
+/// Verify the actual runtime location before creating the controller.
+/// The requested path alone is not proof that the system honored it.
+fn web_directory(p:u64,method:u64) -> str needs {Win,Com,std.Unsafe} {
+    let raw=web_output(p,method)
+    if raw==0 {return ""}
+    defer {Win.free_wave(raw)}
+    let text=from_wide(raw)
+    if text.ends_with("\\") && text.len()>3 {text=text[0..text.len()-1].clone()}
+    if normal_dir(text,false) {text} else {""}
+}
+fn right_environment(env:u64,expected:Identity) -> bool needs {Win,Com,std.Unsafe} {
+    let env7=web_interface(env,WEB_ENV7)
+    if env7==0 {return false}
+    defer {release(env7)}
+    let data=web_directory(env7,15)
+    data!="" && same_id(expected,get_id(data,true))
+}
+/// Reject a foreign or transient profile before navigation, theme changes
+/// or clearing data. Retain the checked directories until the view closes.
+fn owned_profile(mut pins:Vec<u64>,profile:u64,expected:Identity) -> bool needs {Win,Com,std.Unsafe} {
+    if profile==0 {return false}
+    let transient:[u32;1]=[0]
+    if Com.wv_value(slot(profile,4),profile,mut transient)<0 || transient[0]!=0 {return false}
+    let actual=web_directory(profile,5)
+    if actual=="" {return false}
+    let id=get_id(actual,true)
+    if id.index==0 || !pin_directory(mut pins,actual,id) {return false}
+    let ancestor=parent_dir(actual)
+    while ancestor.len()>3 {
+        if same_id(expected,get_id(ancestor,true)) {return true}
+        ancestor=parent_dir(ancestor)
+    }
+    false
+}
 fn make_controller(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !right_environment(web.env,web.folder) {web.wrong_folder=true;return false}
     web.pending=web_handler(WEB_CONTROLLER)
     if web.env==0 || web.pending==0 {return false}
     web.phase=WEB_MAKE_VIEW
@@ -133,10 +177,10 @@ fn configure_web(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     defer {release(core)}
     web.view=web_interface(core,WEB_CORE)
     if web.view==0 {return false}
+    let profile=web_output(web.view,105)
+    defer {release(profile)}
+    if !owned_profile(mut web.pins,profile,web.folder) {web.wrong_folder=true;return false}
     if web.mode==LOGOUT_YES {
-        let profile=web_output(web.view,105)
-        if profile==0 {return false}
-        defer {release(profile)}
         web.profile=web_interface(profile,WEB_PROFILE2)
         if web.profile==0 {return false}
         web.pending=web_handler(WEB_CLEARED)
