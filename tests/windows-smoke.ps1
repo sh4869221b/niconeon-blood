@@ -143,8 +143,8 @@ if ($report.schema_version -ne 1 -or $report.commit -cne (git rev-parse HEAD) -o
 }
 
 # Test Windows PowerShell 5.1, the default shell on the target device.
-$demoDir = Join-Path $trial 'demo-metrics'
-& powershell.exe -NoProfile -NonInteractive -File (Join-Path $dest 'Measure.ps1') -Demo -Speed 2 -CommentFPS 120 -Seconds 11 -OutDir $demoDir
+$demoDir = Join-Path $dest 'measurements'
+& powershell.exe -NoProfile -NonInteractive -File (Join-Path $dest 'Measure.ps1') -Demo -Speed 2 -CommentFPS 120 -Seconds 11
 if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell bundled demo measurement failed.' }
 $report = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $demoDir -Filter '*.json').FullName | ConvertFrom-Json
 if ($report.input_kind -cne 'demo' -or $report.configured_fps -ne 120 -or $report.rate_pct -ne 200 -or

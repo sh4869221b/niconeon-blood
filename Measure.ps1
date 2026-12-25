@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory=$true,ParameterSetName='File')][string]$Video,
     [Parameter(Mandatory=$true,ParameterSetName='Demo')][switch]$Demo,
-    [string]$Exe = (Join-Path $PSScriptRoot 'BloodNiconeon.exe'),
+    [string]$Exe,
     [ValidateRange(0.5,2.0)][decimal]$Speed = 1,
     [ValidateSet(0,30,60,120)][int]$CommentFPS = 0,
     [ValidateRange(5,3600)][int]$Seconds = 60,
@@ -11,9 +11,13 @@ param(
     [switch]$AvoidOverlap,
     [switch]$Software,
     [switch]$RequireAudio,
-    [string]$OutDir = (Join-Path $PSScriptRoot 'measurements')
+    [string]$OutDir
 )
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 can bind defaults before populating PSScriptRoot
+# when launched with -File. Resolve both paths inside the script body.
+if (-not $Exe) { $Exe = Join-Path $PSScriptRoot 'BloodNiconeon.exe' }
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'measurements' }
 
 # Keep the shareable report independent of paths, titles and raw logs.
 # Take numeric fields from the first natural end, not extra idle seconds.
