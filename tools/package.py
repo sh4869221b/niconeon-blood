@@ -20,6 +20,8 @@ FILES = (
     "docs/BUILD.md", "docs/NUCBOX.md", "docs/PARITY.md", "docs/UI.md",
     "docs/ISSUES.md", "docs/VERIFICATION.md",
     "docs/screenshots/bad-sidecar.png",
+    "docs/screenshots/burst-all.png",
+    "docs/screenshots/burst-clear.png",
     "docs/screenshots/columns.png",
     "docs/screenshots/comments.png",
     "docs/screenshots/contrast.png",
@@ -36,6 +38,8 @@ FILES = (
     "docs/screenshots/permanent.png",
     "docs/screenshots/player-dark.png",
     "docs/screenshots/player-light.png",
+    "docs/screenshots/readability.png",
+    "docs/screenshots/readable-list.png",
     "docs/screenshots/recycle.png",
     "docs/screenshots/settings.png",
     "docs/screenshots/tab-hint.png",
@@ -92,9 +96,14 @@ def check_documents(files):
                 raise ValueError(f"Unused or invalid screenshot: {name}")
 
 
-def package(exe):
+def documents():
     files = {name: (ROOT / name).read_bytes() for name in FILES}
     check_documents(files)
+    return files
+
+
+def package(exe):
+    files = documents()
     files[APP] = exe.read_bytes()
     check_pe(files[APP])
     files["sync.mp4"] = (ROOT / "testdata/sync.mp4").read_bytes()
@@ -127,5 +136,15 @@ def package(exe):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("exe", type=Path)
-    package(parser.parse_args().exe)
+    parser.add_argument("exe", type=Path, nargs="?")
+    parser.add_argument("--check-docs", action="store_true", help="Check the portable documentation before compiling")
+    args = parser.parse_args()
+    if args.check_docs:
+        if args.exe is not None:
+            parser.error("Do not pass an executable with --check-docs")
+        files = documents()
+        print(f"Checked all local links and {sum(f.endswith('.png') for f in files)} screenshots")
+    elif args.exe is None:
+        parser.error("Pass a built executable or --check-docs")
+    else:
+        package(args.exe)

@@ -26,6 +26,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Check portable documentation and image links
+        run: python3 tools/package.py --check-docs
       - name: Verify Blood and Zig archives
         run: tools/ci-toolchain.sh
       - name: Check, run VM tests, cross-build x64 and inspect the portable archive
