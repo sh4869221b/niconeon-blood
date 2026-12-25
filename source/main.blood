@@ -85,16 +85,28 @@ fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
     report(p,"pause")
 }
 
-fn change_rate(mut p: Playback, speed: u64) needs { Win, Com, std.Unsafe } {
-    if speed == p.t.speed { return }
-    if p.t.by_audio && !play_audio(mut p.a,false) { lose_audio(mut p) }
-    tick(mut p)
-    let now = p.t.media
-    if p.t.by_audio && !restart_rate(mut p.a,now,speed,p.t.paused) { lose_audio(mut p) }
+fn change_rate(mut p: Playback, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
+    if speed<50 || speed>200 {return false}
+    if speed==p.t.speed {return true}
+    if p.t.by_audio {
+        let resume=p.a.running
+        if p.a.voice==0 || !play_audio(mut p.a,false) {return false}
+        refresh_audio(mut p.a)
+        advance(mut p.t,std.perf.now_ns(),audio_time(p.a))
+        if source_done(p.a) && p.a.count==0 {p.t.by_audio=false}
+        else if !restart_rate(mut p.a,p.t.media,speed,!resume) {
+            if resume && !play_audio(mut p.a,true) {lose_audio(mut p)}
+            report(p,"speed-refused")
+            return false
+        }
+    } else {tick(mut p)}
+    let now=p.t.media
     anchor(mut p.t,now,std.perf.now_ns())
-    p.t.speed = speed
+    p.t.speed=speed
+    p.dirty=true
     update_title(p)
     report(p,"speed")
+    true
 }
 
 fn seek(mut p: Playback, mut g: Graphics, target: u64) -> bool needs { Win, Com, std.Unsafe } {

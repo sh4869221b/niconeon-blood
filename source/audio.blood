@@ -152,11 +152,38 @@ fn rebase_source(mut a: Audio) {
     a.played = 0
     clear_stretch(mut a.stretch)
 }
+/// The trial borrows the decoder, format and engine. It never owns
+/// the active voice, queued memory or overlap state. Only drop_voice
+/// may release a rejected trial. Do not read from the shared decoder
+/// until the new voice has been accepted.
+fn rate_trial(a:Audio) -> Audio {
+    let trial=Audio {reader:a.reader,engine:a.engine,master:a.master,wave:a.wave,
+        rate:a.rate,align:a.align,fmt:a.fmt,volume:a.volume,muted:a.muted,
+        raw:a.raw.clone(),first:a.first,decoded:a.decoded,rendered:a.rendered,
+        speed:a.speed,played:a.played,eof:a.eof,epochs:a.epochs,
+        dsp_ns:a.dsp_ns,blocks:a.blocks,underruns:a.underruns}
+    rebase_source(mut trial)
+    move trial
+}
+fn prime_retained(mut trial:Audio) -> bool needs {Win,Com,std.Unsafe} {
+    while !enough_audio(trial) && !source_done(trial) {
+        let take=next_take(trial)
+        if take==0 {break}
+        if !submit_hop(mut trial,take) {return false}
+    }
+    trial.count>0
+}
 fn restart_rate(mut a: Audio, now: u64, speed: u64, paused: bool) -> bool needs { Win, Com, std.Unsafe } {
+    if a.engine==0 || a.wave==0 || a.voice==0 || a.running {return false}
+    let trial=rate_trial(a)
+    if !open_voice(mut trial,now,speed) || !prime_retained(mut trial) ||
+        (!paused && !play_audio(mut trial,true)) {
+        drop_voice(mut trial)
+        return false
+    }
     drop_voice(mut a)
-    rebase_source(mut a)
-    if !open_voice(mut a,now,speed) || !prime_audio(mut a) { return false }
-    paused || play_audio(mut a,true)
+    a=move trial
+    true
 }
 
 /// Trim preroll to the seek target. Pad positive discontinuities. Ignore

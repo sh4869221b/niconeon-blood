@@ -29,6 +29,7 @@ $shared = Join-Path $trial 'original.json'
 $null = New-Item -ItemType HardLink -Path (Join-Path $isolated 'shared.json') -Target $shared
 $start = [Diagnostics.ProcessStartInfo]::new()
 $start.Environment['NICONEON_PROBE_SHARED'] = '1'
+$start.Environment['NICONEON_TEST_VOICE'] = '1'
 $start.FileName = $path
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
@@ -53,6 +54,11 @@ try {
         $trace -notmatch 'probe=temporary-file-permanent-ok' -or $trace -notmatch 'probe=file-actions-ok') {
         throw 'NTFS file operation checks did not complete.'
     }
+    if ($trace -match 'probe=voice-endpoint-unavailable') {
+        Write-Warning 'No XAudio2 device for real voice handoff. The detached-control path is checked independently.'
+    } elseif ($trace -notmatch 'probe=voice-switch-and-rollback-ok') {
+        throw 'The XAudio2 queue test did not complete.'
+    }
     if ($trace -match 'probe=recycle-unavailable-original-intact') {
         Write-Warning 'Recycle Bin unavailable. The synthetic original survived, positive transfer remains unverified.'
     }
@@ -60,7 +66,7 @@ try {
         throw 'The secondary window checks did not finish.'
     }
     foreach ($marker in @('main-loading','main-icons-ok','settings-icons-ok',
-                          'caption-atlas-and-direct-fallback-ok','latest-folder-and-sort-ok',
+                          'caption-atlas-and-direct-fallback-ok','refused-add-remove-and-reset-ok','latest-folder-and-sort-ok',
                           'virtual-folder-50000-rows-ok','manual-id-and-cache-fallback-ok','new-list-cancels-old-press-ok',
                           'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {
         if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }

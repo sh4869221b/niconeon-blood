@@ -36,12 +36,25 @@ fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
     }
     mark_dirty(mut app)
 }
-fn set_rate(mut app:App,value:u64) needs {Win,Com,std.Unsafe} {
-    if value<50 || value>200 {return}
-    if app.m.media!="" {change_rate(mut app.p,value)}
-    if !app.m.config.rates.contains(value) {let _=add_preset(mut app.m.config,value)}
-    app.m.config.speed=value
+fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Unsafe} {
+    let speed=proposed.speed
+    if speed<50 || speed>200 || !proposed.rates.contains(speed) {return false}
+    if app.m.media!="" && !change_rate(mut app.p,speed) {
+        let reason=if app.p.audio_ok {"音声の速度を変更できません"} else {"音声出力を再開できません"}
+        tell(mut app.m,"$reason。現在は ${speed_text(app.p.t.speed)}× です",true)
+        app.s.dirty=true
+        return false
+    }
+    app.m.config.rates=proposed.rates.clone()
+    app.m.config.speed=speed
     mark_dirty(mut app)
+    true
+}
+fn set_rate(mut app:App,value:u64) -> bool needs {Win,Com,std.Unsafe} {
+    let proposed=app.m.config.clone()
+    if !proposed.rates.contains(value) && !add_preset(mut proposed,value) {return false}
+    proposed.speed=value
+    commit_rate(mut app,proposed)
 }
 fn focus_player(mut app:App,id:u64) needs {Win} {
     app.s.focus=id
@@ -219,7 +232,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     } else if id==MUTE {set_gain(mut app,app.m.config.volume,!app.m.config.muted);return}
     else if id==NORMAL || id==DOUBLE || (id>=RATE_ID+50 && id<=RATE_ID+200) {
         let v=if id==NORMAL {100u64} else if id==DOUBLE {200u64} else {id-RATE_ID}
-        set_rate(mut app,v)
+        let _=set_rate(mut app,v)
         return
     } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
     else if id==OFFLINE {

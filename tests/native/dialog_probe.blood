@@ -41,6 +41,26 @@ fn child_shortcut(mut app:App,key:u64,kind:u64) -> bool needs {Win,Callbacks,Com
     let h=child_hwnd(app,kind)
     h!=0 && Win.visible(h)!=0 && Win.minimized(h)==0
 }
+/// This fixture is a paused, silent file. Simulate the selected audio
+/// device becoming inaccessible, exercise the actual settings controls
+/// and verify that nothing is published to the saved profile.
+fn test_refused_rate(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.p.t.by_audio || app.p.a.voice!=0 || !app.p.t.paused {return false}
+    let before=std.json.encode(app.m.config)
+    let pos=app.p.t.media
+    app.p.t.by_audio=true
+    defer {app.p.t.by_audio=false}
+    for cmd in [APPLY,REMOVE,RESET] {
+        if cmd==APPLY {
+            if !child_type(mut app,SETTINGS,"1.31",true) {return false}
+        } else if !child_click(mut app,SETTINGS,cmd) {return false}
+        if !app.windows[i].problem || !app.windows[i].message.contains("1.15×") ||
+            std.json.encode(app.m.config)!=before || app.p.t.speed!=115 ||
+            app.p.t.media!=pos || !app.p.t.paused {return false}
+    }
+    log("probe=refused-add-remove-and-reset-ok")
+    true
+}
 fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !click_option(mut app,MENU,SETTINGS) {return false}
     let i=child_index(app,SETTINGS)
@@ -62,6 +82,7 @@ fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if app.windows.len()!=1 || h!=child_hwnd(app,SETTINGS) || edit_value(app.windows[i].s)!="1.15" {log("probe=draft-lost");return false}
     if !test_key(mut app,app.windows[i].s.edit,13) || app.m.config.speed!=115 || app.p.t.speed!=115 || !app.p.t.paused {log("probe=apply-rate");return false}
     if !test_showpoint(mut app,"settings-speed") {return false}
+    if !test_refused_rate(mut app,i) {log("probe=speed-preset-rollback-failed");return false}
     if !child_click(mut app,SETTINGS,TAB_ID+2) || !child_click(mut app,SETTINGS,FPS_ID+1) || app.m.config.fps!=30 {return false}
     if !child_type(mut app,SETTINGS,"34",true) || app.m.config.font!=34 {return false}
     for control_id in [DENSITY,TOGGLE_COMMENTS] {

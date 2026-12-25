@@ -198,12 +198,12 @@ fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
             let v=rate_percent(d.text)
             if id==RESET {
                 let normal=Settings {}
-                app.m.config.rates=normal.rates.clone()
-                if !app.m.config.rates.contains(app.m.config.speed) {set_rate(mut app,100)}
+                if normal.rates.contains(app.m.config.speed) {normal.speed=app.m.config.speed}
+                if !commit_rate(mut app,normal) {say(mut d,app.m.notice,true);return}
             } else {
                 if v==0 {say(mut d,"0.5 ～ 2 の倍率を小数第 2 位までで指定してください",true);return}
                 if app.m.config.rates.contains(v) {say(mut d,"この速度はすでに登録されています",true);return}
-                set_rate(mut app,v)
+                if !set_rate(mut app,v) {say(mut d,app.m.notice,true);return}
             }
             change_tab(mut d,1,app.m)
             say(mut d,"再生速度を設定しました",false)
@@ -222,9 +222,10 @@ fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
     } else if d.tab==1 && d.selected<app.m.config.rates.len() && (id==RATE_PICK || id==REMOVE) {
         let rate=app.m.config.rates[d.selected]
         if id==REMOVE {
-            if !remove_preset(mut app.m.config,rate) {return}
-            set_rate(mut app,app.m.config.speed)
-        } else {set_rate(mut app,rate)}
+            let proposed=app.m.config.clone()
+            if !remove_preset(mut proposed,rate) {say(mut d,"最後の 1 件は削除できません",true);return}
+            if !commit_rate(mut app,proposed) {say(mut d,app.m.notice,true);return}
+        } else if !set_rate(mut app,rate) {say(mut d,app.m.notice,true);return}
         change_tab(mut d,1,app.m)
         say(mut d,if id==REMOVE {"速度を削除しました"} else {"再生速度を変更しました"},false)
     } else {return}
