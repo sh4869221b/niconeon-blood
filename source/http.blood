@@ -3,79 +3,186 @@ namespace player
 priv const MAX_REPLY: u64 = 8388608
 priv const REQUEST_HEADERS: str = "Accept: */*\r\nAccept-Language: ja-JP,ja;q=0.9\r\nX-Niconico-Language: ja-jp\r\nX-Frontend-ID: 6\r\nX-Frontend-Version: 0\r\nReferer: https://www.nicovideo.jp/\r\nOrigin: https://www.nicovideo.jp\r\n"
 
-priv fn stopped(cancel: u64, start: u64) -> bool needs { Win } {
-    Win.wait(cancel,0) != 258 || Win.ticks() - start > 30000
+/// The worker owns one session. The cancellation event is borrowed
+/// from its job, and only the UI may close that event after joining.
+priv linear struct HttpSession {
+    priv handle: u64
+    priv cancel: u64
+    priv start: u64
 }
 
-/// Synchronous WinHTTP on one background thread. No redirects, cookies,
-/// automatic authentication, certificate overrides, or file/URL arguments.
-priv fn request_bytes(session:u64,host:str,path:str,body:str,cancel:u64,start:u64,limit:u64,utf8:bool) -> Vec<u8> needs {Win} {
-    if stopped(cancel,start) { return [] }
-    let conn = Win.connect(session,wide(host),443,0)
-    if conn == 0 { log("http=connect code=${Win.last_error()}"); return [] }
+@derive(Copy)
+priv enum HttpUse { Comments, Thumbnail }
+@derive(Copy)
+priv enum Content { Utf8, Binary }
+priv struct HttpsRequest {
+    host: str
+    path: str
+    post: Option<str> = .None
+    limit: u64 = MAX_REPLY
+    content: Content = .Utf8
+}
+
+@derive(Copy)
+priv enum HttpStep { Open, Timeouts, Wait, Connect, Request, Option, Send, Receive, Headers, Read }
+@derive(Copy)
+priv enum HttpFailure {
+    Cancelled
+    Deadline
+    Native { step: HttpStep, code: u32 }
+    Status(u32)
+    Partial
+    TooLarge
+    Truncated
+    Empty
+    InvalidUtf8
+}
+
+/// Read GetLastError before any cleanup or logging can overwrite it.
+/// Keep names, paths, IDs, request keys and response bodies out of logs.
+priv fn native_http_failure(step: HttpStep) -> HttpFailure needs { Win } {
+    let code = Win.last_error()
+    if code == 12002 { .Deadline } else { .Native { step, code } }
+}
+
+priv fn report_http(error: HttpFailure) needs { Win } {
+    match error {
+        .Native { step, code } => {
+            let label = match step {
+                .Open => "open"
+                .Timeouts => "timeouts"
+                .Wait => "wait"
+                .Connect => "connect"
+                .Request => "request"
+                .Option => "option"
+                .Send => "send"
+                .Receive => "receive"
+                .Headers => "headers"
+                .Read => "read"
+            }
+            log("http=$label code=$code")
+        }
+        .Status(code) => log("http=status code=$code")
+        .Partial => log("http=partial")
+        .Cancelled | .Deadline | .TooLarge | .Truncated | .Empty | .InvalidUtf8 => {}
+    }
+}
+
+priv fn open_http(use: HttpUse, cancel: u64, start: u64) -> HttpSession needs { Win } fails { HttpFailure } {
+    let handle = Win.open(wide("BloodNiconeon/local-player"), 0, 0, 0, 0)
+    if handle == 0 { fail native_http_failure(.Open) }
+    errdefer { let _ = Win.close(handle) }
+    let ok = match use {
+        .Comments => Win.timeouts(handle, 3000, 4000, 5000, 6000)
+        .Thumbnail => Win.timeouts(handle, 1500, 2500, 3000, 4000)
+    }
+    if ok == 0 { fail native_http_failure(.Timeouts) }
+    HttpSession { handle, cancel, start }
+}
+
+priv fn close_http(move session: HttpSession) needs { Win } {
+    let HttpSession { handle, .. } = move session
+    let _ = Win.close(handle)
+}
+
+priv fn check_request(session: HttpSession) needs { Win } fails { HttpFailure } {
+    match Win.wait(session.cancel, 0) {
+        0 => fail .Cancelled
+        258 => if Win.ticks() - session.start > 30000 { fail .Deadline }
+        _ => fail native_http_failure(.Wait)
+    }
+}
+
+priv fn check_headers(status: u32, partial: bool, length: Option<u64>, limit: u64) fails { HttpFailure } {
+    if status != 200 { fail .Status(status) }
+    if partial { fail .Partial }
+    if length is .Some(n) && n > limit { fail .TooLarge }
+}
+
+priv fn check_payload(request: HttpsRequest, length: Option<u64>, body: [u8]) fails { HttpFailure } {
+    if body.len() > request.limit { fail .TooLarge }
+    if length is .Some(n) && n != body.len() { fail .Truncated }
+    if body.len() == 0 { fail .Empty }
+    if request.content is .Utf8 { std.bytes.validate_utf8(body) ?? fail .InvalidUtf8 }
+}
+
+/// Synchronous WinHTTP on the worker only. HTTPS, the system certificate
+/// policy and the ban on redirects, cookies and automatic auth stay in force.
+priv fn request_bytes(session: HttpSession, request: HttpsRequest) -> Vec<u8>
+    needs { Win } fails { HttpFailure }
+{
+    check_request(session)?
+    let conn = Win.connect(session.handle, wide(request.host), 443, 0)
+    if conn == 0 { fail native_http_failure(.Connect) }
     defer { let _ = Win.close(conn) }
-    let verb = if body == "" { "GET" } else { "POST" }
-    let req = Win.request(conn,wide(verb),wide(path),0,0,0,0x00800000)
-    if req == 0 { log("http=request code=${Win.last_error()}"); return [] }
+    let verb = if request.post is .Some(_) { "POST" } else { "GET" }
+    let req = Win.request(conn, wide(verb), wide(request.path), 0, 0, 0, 0x00800000)
+    if req == 0 { fail native_http_failure(.Request) }
     defer { let _ = Win.close(req) }
     let disabled: [u32;1] = [7]
-    if Win.option(req,63,disabled,4) == 0 { log("http=option code=${Win.last_error()}"); return [] }
-    let extra = if body == "" { "" } else { "Content-Type: text/plain;charset=UTF-8\r\nX-Client-Os-Type: others\r\n" }
+    if Win.option(req, 63, disabled, 4) == 0 { fail native_http_failure(.Option) }
+    let extra = if request.post is .Some(_) { "Content-Type: text/plain;charset=UTF-8\r\nX-Client-Os-Type: others\r\n" } else { "" }
     let headers = wide("$REQUEST_HEADERS$extra")
-    let payload = std.bytes.of_str(body)
+    let payload = if request.post is .Some(body) { std.bytes.of_str(body) } else { Vec.new<u8>() }
+    let count = payload.len().to_u32()
     payload.push(0)
-    let count = body.len().to_u32()
-    if Win.send(req,headers,0xffffffff,payload,count,count,0) == 0 { log("http=send code=${Win.last_error()}"); return [] }
-    if stopped(cancel,start) { return [] }
-    if Win.receive(req,0) == 0 { log("http=receive code=${Win.last_error()}"); return [] }
-    let status: [u32;1] = [0]
+    if Win.send(req, headers, 0xffffffff, payload, count, count, 0) == 0 { fail native_http_failure(.Send) }
+    check_request(session)?
+    if Win.receive(req, 0) == 0 { fail native_http_failure(.Receive) }
+    let field: [u32;1] = [0]
     let size: [u32;1] = [4]
-    if Win.headers(req,0x20000013,0,mut status,mut size,0) == 0 || status[0] != 200 { log("http=status code=${status[0]}"); return [] }
+    if Win.headers(req, 0x20000013, 0, mut field, mut size, 0) == 0 { fail native_http_failure(.Headers) }
+    let status = field[0]
     size[0] = 4
-    if Win.headers(req,53,0,mut status,mut size,0) != 0 || Win.last_error() != 12150 { log("http=partial"); return [] }
-    size[0]=4
-    let expected=if Win.headers(req,0x20000005,0,mut status,mut size,0)!=0 {status[0].to_u64()} else {0u64}
-    if expected>limit {return []}
-    let buf = Vec.filled<u8>(65536,0)
+    let partial = Win.headers(req, 53, 0, mut field, mut size, 0) != 0 || Win.last_error() != 12150
+    size[0] = 4
+    let length: Option<u64> = if Win.headers(req, 0x20000005, 0, mut field, mut size, 0) != 0 {
+        .Some(field[0].to_u64())
+    } else { .None }
+    check_headers(status, partial, length, request.limit)?
+    let buf = Vec.filled<u8>(65536, 0)
     let result: Vec<u8> = []
     loop {
-        if stopped(cancel,start) { return [] }
+        check_request(session)?
         let n: [u32;1] = [0]
-        if Win.read(req,mut buf,65536,mut n) == 0 { return [] }
+        if Win.read(req, mut buf, 65536, mut n) == 0 { fail native_http_failure(.Read) }
         if n[0] == 0 { break }
         let len = n[0].to_u64()
-        if len + result.len() > limit { return [] }
+        if len + result.len() > request.limit { fail .TooLarge }
         result.push_bytes(buf[0..len])
     }
-    if expected!=0 && expected!=result.len() {return []}
-    if utf8 && (std.bytes.to_str(result) ?? "") == "" { return [] }
+    check_payload(request, length, result)?
     move result
 }
 
 /// Only these operations can contact a public comment server. The
 /// decoder and the request sequence need neither Win nor a raw handle.
-priv enum GuestFailure { Transport, InvalidWatch, InvalidThreads }
+@derive(Copy)
+priv enum GuestFailure { Transport(HttpFailure), InvalidWatch, InvalidThreads }
 
 priv service GuestApi {
     fn watch(id: str) -> Vec<u8> fails { GuestFailure }
     fn threads(host: ThreadHost, body: str) -> Vec<u8> fails { GuestFailure }
 }
 
-priv layer GuestApi.Windows(session: u64, cancel: u64, start: u64): GuestApi needs { Win } {
+priv fn guest_request(session: HttpSession, request: HttpsRequest) -> Vec<u8>
+    needs { Win } fails { GuestFailure }
+{
+    try { request_bytes(session, request)? } catch { error => fail .Transport(error) }
+}
+
+priv layer GuestApi.Windows(session: HttpSession): GuestApi needs { Win } {
     fn watch(id: str) -> Vec<u8> fails { GuestFailure } {
         let wall: [u64;1] = [0]
         Win.wall(mut wall)
         let ms = wall[0] / 10000 - 11644473600000u64
         let path = "/api/watch/v3_guest/$id?actionTrackId=AAAAAAAAAA_$ms"
-        let reply = request_bytes(session, "www.nicovideo.jp", path, "", cancel, start, MAX_REPLY, true)
-        if reply.len() == 0 { fail .Transport }
-        move reply
+        guest_request(session, HttpsRequest { host: "www.nicovideo.jp", path })?
     }
 
     fn threads(host: ThreadHost, body: str) -> Vec<u8> fails { GuestFailure } {
-        let reply = request_bytes(session, host_name(host), "/v1/threads", body, cancel, start, MAX_REPLY, true)
-        if reply.len() == 0 { fail .Transport }
-        move reply
+        let request = HttpsRequest { host: host_name(host), path: "/v1/threads", post: .Some(body.clone()) }
+        guest_request(session, request)?
     }
 }
 
@@ -87,19 +194,22 @@ priv fn fetch_guest(id: str) -> Batch needs { GuestApi } fails { GuestFailure } 
     response_batch(reply, id, mut plan.targets) ?? fail .InvalidThreads
 }
 
+priv fn guest_response(session: HttpSession, id: str) -> Result<Batch, GuestFailure> needs { Win } {
+    provide { GuestApi.Windows(session) } { try fetch_guest(id) }
+}
+
 priv fn guest_batch(id: str, cancel: u64) -> Batch needs { Win } {
     let bad = Batch { error: "公開コメントを取得できませんでした" }
     if !valid_id(id) { return bad }
-    let start = Win.ticks()
-    let session = Win.open(wide("BloodNiconeon/local-player"), 0, 0, 0, 0)
-    if session == 0 { return bad }
-    defer { let _ = Win.close(session) }
-    if Win.timeouts(session, 3000, 4000, 5000, 6000) == 0 { return bad }
-    provide { GuestApi.Windows(session, cancel, start) } {
-        try { fetch_guest(id)? } catch {
-            GuestFailure.Transport => bad
-            GuestFailure.InvalidWatch => { log("http=watch-invalid"); bad }
-            GuestFailure.InvalidThreads => { log("http=thread-json"); bad }
+    let session = open_http(.Comments, cancel, Win.ticks()) ?? return bad
+    defer close_http(move session)
+    let response = guest_response(session, id)
+    if response is .Err(problem) {
+        match problem {
+            .Transport(error) => report_http(error)
+            .InvalidWatch => log("http=watch-invalid")
+            .InvalidThreads => log("http=thread-json")
         }
     }
+    response.unwrap_or(move bad)
 }

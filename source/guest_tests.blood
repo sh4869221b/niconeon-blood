@@ -28,3 +28,21 @@ test "guest API accepts only known HTTPS origins without paths or credentials" {
         assert public_server(bad) is .None
     }
 }
+
+test "HTTP status, partial content, length, byte limit and UTF-8 are separate failures" {
+    let request = HttpsRequest { host: "test.invalid", path: "/", limit: 3 }
+    assert (try check_headers(403, false, .None, 3)) is .Err(.Status(403))
+    assert (try check_headers(206, true, .Some(2), 3)) is .Err(.Status(206))
+    assert (try check_headers(200, true, .Some(2), 3)) is .Err(.Partial)
+    assert (try check_headers(200, false, .Some(4), 3)) is .Err(.TooLarge)
+    check_headers(200, false, .None, 3)?
+    check_headers(200, false, .Some(3), 3)?
+    check_payload(request, .None, "光")?
+    assert (try check_payload(request, .None, "光分")) is .Err(.TooLarge)
+    assert (try check_payload(request, .Some(2), "a")) is .Err(.Truncated)
+    assert (try check_payload(request, .Some(0), "x")) is .Err(.Truncated)
+    assert (try check_payload(request, .None, b"")) is .Err(.Empty)
+    assert (try check_payload(request, .Some(1), [255u8])) is .Err(.InvalidUtf8)
+    let image = HttpsRequest { content: .Binary, ..request }
+    check_payload(image, .Some(1), [255u8])?
+}

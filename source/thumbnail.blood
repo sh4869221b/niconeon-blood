@@ -120,15 +120,19 @@ priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,st
         if result.len()>0 {return result}
     }
     if q.offline || cancelled(stop) {return []}
-    let session=Win.open(wide("BloodNiconeon/local-player"),0,0,0,0)
-    if session==0 {return []}
-    defer {let _=Win.close(session)}
-    if Win.timeouts(session,1500,2500,3000,4000)==0 {return []}
-    let meta=request_bytes(session,"ext.nicovideo.jp","/api/getthumbinfo/${q.id}","",stop,start,THUMB_META_LIMIT,true)
-    let key=metadata_path(std.bytes.to_str(meta) ?? "",q.id)
-    if key=="" || cancelled(stop) || Win.ticks()-start>=10000 {return []}
-    let body=request_bytes(session,THUMB_CDN,key,"",stop,start,THUMB_LIMIT,false)
-    if cancelled(stop) || Win.ticks()-start>=10000 {return []}
+    let session = open_http(.Thumbnail, stop, start) ?? return []
+    defer close_http(move session)
+    let query = HttpsRequest {
+        host: "ext.nicovideo.jp"
+        path: "/api/getthumbinfo/${q.id}"
+        limit: THUMB_META_LIMIT
+    }
+    let meta = try { request_bytes(session, query)? } catch { error => { report_http(error); return [] } }
+    let key = metadata_path(std.bytes.to_str(meta) ?? return [], q.id)
+    if key == "" || cancelled(stop) || Win.ticks() - start >= 10000 { return [] }
+    let image = HttpsRequest { host: THUMB_CDN, path: key, limit: THUMB_LIMIT, content: .Binary }
+    let body = try { request_bytes(session, image)? } catch { error => { report_http(error); return [] } }
+    if cancelled(stop) || Win.ticks() - start >= 10000 { return [] }
     let pixels=decode_image(body)
     if pixels.len()>0 && !cancelled(stop) && normal_dir(dir,true) && (!saved.exists || saved.valid) {
         let _=write_guarded(path,body,saved.exists,CommitGuard {stop,gate})
