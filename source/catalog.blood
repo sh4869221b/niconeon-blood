@@ -10,7 +10,9 @@ fn valid_id(s: str) -> bool {
     s.byte(2)!=48 && digits(s[2..s.len()])
 }
 fn video_name(s: str) -> bool {
-    let name = std.text.ascii_lower_str(s)
+    movie_extension(std.text.ascii_lower_str(s))
+}
+fn movie_extension(name:str) -> bool {
     for ext in [".mp4",".m4v",".mov",".mkv",".wmv",".avi",".webm"] {
         if name.ends_with(ext) { return true }
     }

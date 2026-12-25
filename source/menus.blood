@@ -34,6 +34,7 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
         item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline && !c.clear_login)
     } else if kind==COLUMNS {
+        item(mut menu,VIDEOS_ONLY,"動画とフォルダーだけ表示","",m.lib.prefs.videos_only,true)
         for i in 0..5u64 { item(mut menu,COLUMN_ID+i,col_name(i),"",column_on(m.lib.prefs.columns,i),true) }
         item(mut menu,DEFAULT_WIDTHS,"列幅を初期値に戻す","",false,true)
         item(mut menu,THUMB,"サムネイル","",m.lib.prefs.thumbs,true)

@@ -43,8 +43,9 @@ struct RemoveReply {reason:str=REMOVE_UNKNOWN}
 fn materialize_remove(lib:Library,method:u64,playing:Identity) -> Removal {
     let batch=Removal {}
     if (method!=RECYCLE && method!=PERMANENT) || !files_only(lib) {return batch}
-    for item in lib.rows {
-        if !item.selected {continue}
+    for index in lib.visible {
+        if !lib.rows[index].selected {continue}
+        let item=lib.rows[index]
         if item.dir {return Removal {}}
         let target=RemovalTarget {dir:lib.prefs.folder.clone(),folder:lib.dir_id,name:item.name.clone(),
             id:item.id,bytes:item.bytes,modified:item.modified,method}

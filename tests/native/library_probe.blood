@@ -94,6 +94,29 @@ fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std.Unsa
     log("probe=latest-folder-and-sort-ok")
     true
 }
+fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    if !test_click(mut app,ROW_ID+1) {return false}
+    key_main(mut app,65,true,false,false)
+    if app.m.lib.count!=46 || !test_click(mut app,VIDEOS_ONLY) ||
+        !app.m.lib.prefs.videos_only || app.m.lib.visible.len()!=2 || app.m.lib.count!=2 ||
+        !at(app.m.lib,0).dir || at(app.m.lib,1).name!=movie || files_only(app.m.lib) {return false}
+    if !test_click(mut app,ROW_ID+1) || !test_key(mut app,h,46) || app.m.modal!=RECYCLE ||
+        app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=movie ||
+        !test_key(mut app,h,27) || app.m.modal!=0 {return false}
+    save_state(mut app)
+    let d=open_doc(app.m.panel_store.path,131072)
+    let prefs=load_panel(mut d)
+    if !d.writable || !prefs.videos_only || prefs.selected!=movie {return false}
+    let lib=Library {prefs:move prefs}
+    restored_panel(mut lib)
+    if lib.visible.len()!=2 || lib.count!=1 || selected_pos(lib)!=1 {return false}
+    if !test_showpoint(mut app,"main-movies-only") ||
+        !click_option(mut app,COLUMNS,VIDEOS_ONLY) || app.m.lib.prefs.videos_only ||
+        app.m.lib.visible.len()!=46 || app.m.lib.count!=1 || at(app.m.lib,selected_pos(app.m.lib)).name!=movie {return false}
+    log("probe=movie-filter-selection-and-restore-ok")
+    true
+}
 fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let dir=join_path(app.m.profile,"ライブラリ")
     let thumb=join_path(app.m.profile,"thumbnails")
@@ -117,6 +140,7 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
     if !test_click(mut app,ROW_ID) || !test_key(mut app,h,9) || app.s.focus!=FOLDER_ENTER {log("probe=folder-tab");return false}
     if !test_key(mut app,h,13) || !settled(mut app) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") {return false}
     if !test_click(mut app,PARENT) || !settled(mut app) || app.m.lib.prefs.folder!=dir {return false}
+    if !probe_movies_only(mut app,name) {log("probe=movie-filter-failed");return false}
     if !probe_columns(mut app) {log("probe=column-controls-failed");return false}
     let pos=pos_of(app.m.lib,name)
     if pos>=app.m.lib.page || at(app.m.lib,pos).title[3]!="このとても長い動画名｜後編 第12話" {return false}

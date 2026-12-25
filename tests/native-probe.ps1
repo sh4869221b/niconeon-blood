@@ -76,7 +76,7 @@ try {
                           'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
                           'main-loading','header-status-link-ok','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok','readable-toggle-heatmap-and-seek-ok',
                           'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
-                          'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok',
+                          'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok','movie-filter-selection-and-restore-ok',
                           'virtual-folder-50000-rows-ok','manual-id-and-cache-fallback-ok','new-list-cancels-old-press-ok',
                           'staged-past-ui-cancel-ok','past-publish-cache-heatmap-ok','past-limit-intact-ok',
                           'cache-reader-waited-for-zero-ok','cache-drain-on-switch-and-close-ok',
@@ -198,7 +198,7 @@ try {
         $settings.speed -ne 115 -or -not $settings.offline -or $settings.rates -notcontains 115) {
         throw 'Settings applied in the child window did not survive reopening'
     }
-    foreach ($field in 'selected','top','last_path','width','columns','size','thumbs','folder','show') {
+    foreach ($field in 'selected','top','last_path','width','columns','size','thumbs','videos_only','folder','show') {
         if ($old.$field -cne $after.$field) { throw "Reopening changed $field" }
     }
     if ($after.last_time -lt 55000000 -or ($old.weights -join ',') -cne ($after.weights -join ',') -or

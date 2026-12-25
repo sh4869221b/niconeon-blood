@@ -209,6 +209,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if id>=COLUMN_ID && id<COLUMN_ID+5 {
         app.m.lib.prefs.columns=app.m.lib.prefs.columns ^ (1u64<<(id-COLUMN_ID))
     } else if id==DEFAULT_WIDTHS {app.m.lib.prefs.weights=PanelPrefs {}.weights}
+    else if id==VIDEOS_ONLY {toggle_movies(mut app.m.lib)}
     else if id==THUMB {app.m.lib.prefs.thumbs=!app.m.lib.prefs.thumbs}
     else if id>=SIZE_ID && id<SIZE_ID+3 {app.m.lib.prefs.size=id-SIZE_ID}
     else if id==PAUSE || id==VIDEO_FACE {

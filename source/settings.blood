@@ -38,6 +38,7 @@ struct PanelPrefs {
     columns: u64 = 28
     weights: Vec<u64> = [60,60,60,100,50]
     thumbs: bool = false
+    videos_only: bool = false
     size: u64 = 0
     selected: str = ""
     id: Identity = Identity {}

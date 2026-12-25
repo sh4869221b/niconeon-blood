@@ -85,7 +85,13 @@ fn rebuild_library(mut lib: Library, focus: str, first: str) {
     lib.top=0
     lib.count=0
     for i in 0..lib.rows.len() {
-        if filter!="" && !lib.rows[i].folded.contains(filter) { lib.rows[i].selected=false; continue }
+        // Do not keep invisible files in a multi-selection. The same
+        // visible set drives Ctrl+A, deletion and position restoration.
+        if (lib.prefs.videos_only && !lib.rows[i].dir && !movie_extension(lib.rows[i].folded)) ||
+           (filter!="" && !lib.rows[i].folded.contains(filter)) {
+            lib.rows[i].selected=false
+            continue
+        }
         if lib.rows[i].name==focus { lib.cursor=lib.visible.len() }
         if lib.rows[i].name==first { lib.top=lib.visible.len() }
         if lib.rows[i].selected { lib.count+=1 }
@@ -103,6 +109,22 @@ fn sort_library(mut lib: Library, order: u64, desc: bool) {
     lib.prefs.descending=desc
     rebuild_library(mut lib,focus,first)
     if together {reveal(mut lib)}
+}
+fn toggle_movies(mut lib:Library) {
+    lib.prefs.videos_only=!lib.prefs.videos_only
+    lib.enter_when_ready=false
+    let old_top=lib.top
+    let old_cursor=lib.cursor
+    let focus=if lib.cursor<lib.visible.len() {at(lib,lib.cursor).name.clone()} else {""}
+    let first=if lib.top<lib.visible.len() {at(lib,lib.top).name.clone()} else {""}
+    rebuild_library(mut lib,focus,first)
+    if lib.visible.len()==0 {return}
+    if at(lib,lib.top).name!=first {lib.top=std.num.min(old_top,last_top(lib.visible.len(),lib.page))}
+    if at(lib,lib.cursor).name!=focus {
+        lib.cursor=if lib.count==1 {selected_pos(lib)} else {std.num.min(old_cursor,lib.visible.len()-1)}
+        lib.anchor=lib.cursor
+    }
+    if old_cursor>=old_top && old_cursor<old_top+lib.page {reveal(mut lib)}
 }
 fn read_u32_at(data: [u16], pos: u64) -> u32 {
     data[pos].to_u32() | (data[pos+1].to_u32()<<16)
@@ -206,7 +228,8 @@ fn snapshot_library(mut lib: Library) {
     lib.prefs.selected=""
     lib.prefs.id=Identity {}
     if lib.count==1 {
-        for row in lib.rows {
+        for index in lib.visible {
+            let row=lib.rows[index]
             if row.selected && !row.dir {
                 lib.prefs.selected=row.name.clone()
                 lib.prefs.id=row.id
@@ -265,8 +288,13 @@ fn selected_pos(lib: Library) -> u64 {
 }
 fn files_only(lib: Library) -> bool {
     if lib.count==0 { return false }
-    for row in lib.rows { if row.selected && row.dir { return false } }
-    true
+    let count=0u64
+    for index in lib.visible {
+        if !lib.rows[index].selected {continue}
+        if lib.rows[index].dir {return false}
+        count+=1
+    }
+    count==lib.count
 }
 fn size_label(bytes: u64) -> str {
     if bytes>=1073741824 { return "${bytes/1073741824}.${bytes*10/1073741824%10} GB" }
@@ -326,4 +354,47 @@ test "resizing and reversing keep visible selections in view and never pull back
     let anchor=at(lib,lib.top).name.clone()
     sort_library(mut lib,0,false)
     assert at(lib,lib.top).name==anchor || lib.top==last_top(lib.visible.len(),lib.page)
+}
+
+test "movie filter intersects search and hidden sidecars never enter removal or saved selections" {
+    let lib=Library {page:2,loaded:true}
+    for name in ["映画.MP4","映画.comments.json","映画2.WeBm","ノート","映像用フォルダー"] {
+        lib.rows.push(Entry {name:name.clone(),folded:std.text.ascii_lower_str(name),dir:name=="映像用フォルダー"})
+    }
+    rebuild_library(mut lib,"","")
+    select_all(mut lib)
+    toggle_movies(mut lib)
+    assert lib.count==3 && lib.visible.len()==3 && at(lib,0).dir && !files_only(lib)
+    lib.filter="映画."
+    rebuild_library(mut lib,"","")
+    assert lib.count==1 && lib.visible.len()==1 && at(lib,0).name=="映画.MP4" && files_only(lib)
+    for row in mut lib.rows {
+        if row.name=="映画.comments.json" {
+            assert !row.selected
+            row.selected=true
+        }
+    }
+    for action in [RECYCLE,PERMANENT] {
+        let batch=materialize_remove(lib,action,Identity {})
+        assert batch.items.len()==1 && batch.items[0].target.name=="映画.MP4"
+    }
+    snapshot_library(mut lib)
+    assert lib.prefs.selected=="映画.MP4"
+    lib.count=2
+    assert !files_only(lib) && materialize_remove(lib,RECYCLE,Identity {}).items.len()==0
+    rebuild_library(mut lib,"","")
+    toggle_movies(mut lib)
+    assert lib.visible.len()==2 && lib.count==1 && !lib.prefs.videos_only
+    lib.filter="なし"
+    toggle_movies(mut lib)
+    assert lib.visible.len()==0 && lib.count==0 && lib.top==0
+}
+test "movie filter defaults to all files and round trips in an independent panel document" {
+    let older=Document {raw:r#"{"version":1,"width":402}"#,writable:true}
+    let prefs=load_panel(mut older)
+    assert older.writable && prefs.width==402 && !prefs.videos_only
+    prefs.videos_only=true
+    let saved=Document {raw:std.json.encode(prefs),writable:true}
+    let again=load_panel(mut saved)
+    assert saved.writable && again.videos_only && again.width==402
 }
