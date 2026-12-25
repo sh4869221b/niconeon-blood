@@ -54,7 +54,6 @@ struct Dialog {
     first_batch:bool=true
     media:str=""
     change:u64=0
-    refresh:u64=0
     current:u64=0
     scroll_max:u64=0
     prior_focus:u64=0
@@ -246,7 +245,15 @@ fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
         let hw=d.s.hwnd
         if d.close && d.kind==LOGIN_VIEW && hw==app.web.hwnd {login_close_request(mut app,mut d)}
         if !d.close && Win.minimized(hw)==0 && (d.kind!=LOGIN_VIEW || !app.web.hidden) {
-            if d.kind==COMMENT_LIST && now>=d.refresh {d.refresh=now+240;d.s.dirty=true}
+            if d.kind==COMMENT_LIST && (d.change!=app.flow.revision+1 || d.media!=app.m.media) {
+                // Do not let a pending mouse-up block the poster that replaced
+                // the row under the pointer when a history update arrived.
+                if d.s.down!=0 {
+                    if Win.get_capture()==hw {let _=Win.uncapture()}
+                    d.s.down=0
+                }
+                d.s.dirty=true
+            }
             if d.s.hot!=0 && now>=d.s.since+450 && d.current<d.s.since+450 {d.s.dirty=true}
             if d.s.dirty {
                 if !draw_dialog(mut d,app) {d.close=true;tell(mut app.m,"別ウィンドウの描画を続けられません",true)}

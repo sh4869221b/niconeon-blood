@@ -238,6 +238,7 @@ fn close_media(mut app:App) needs { Win,Com,std.Unsafe } {
     mark_open(mut app.m,OPEN_STOP)
     app.m.media=""
     app.m.video_id=""
+    app.m.source=""
     app.m.active_id=Identity {}
     app.m.rows.clear()
     app.m.all.clear()

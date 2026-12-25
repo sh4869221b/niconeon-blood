@@ -147,6 +147,7 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !settled(mut app) || !app.m.config.offline {return false}
     if !test_switches(mut app,first,second,broken) {log("probe=player-switches");return false}
     if !test_small(mut app) {log("probe=player-controls");return false}
+    if !probe_presentation(mut app,first) {log("probe=history-presentation-failed");return false}
     if !probe_visibility(mut app,first,broken) {log("probe=visibility-failed");return false}
     if !probe_remove(mut app) {log("probe=file-actions-failed");return false}
     if !probe_library(mut app,video.data) {log("probe=library-failed");return false}

@@ -130,7 +130,8 @@ fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
             let title=rect(b.x+tw+8.0,b.y,b.w-tw-side-12.0,b.h)
             let text=formatted(row.body,true)
             fit_label(mut d.s,title,text,13.5,fg,false)
-            d.s.hits[d.s.hits.len()-1].hint="$time    $who    $text"
+            let detail=formatted(row.body,false)
+            d.s.hits[d.s.hits.len()-1].hint="$time    $who    $detail"
             if !narrow {fit_label(mut d.s,rect(right(b)-216.0,b.y,137.0,b.h),who,11.5,fg,false)}
         } else {label(mut d.s,rect(b.x+15.0,b.y,b.w-101.0,b.h),who,14.0,fg)}
         if token_valid(token) && !app.rules.invalid_posters {

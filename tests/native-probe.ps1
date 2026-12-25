@@ -59,6 +59,10 @@ try {
     if ($trace -notmatch 'probe=edit-theme-minimize-restore-ok' -or $trace -notmatch 'probe=diagnostics-and-licenses-ok') {
         throw 'The secondary window checks did not finish.'
     }
+    foreach ($marker in @('main-loading','manual-id-and-cache-fallback-ok','new-list-cancels-old-press-ok',
+                          'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {
+        if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }
+    }
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
     }

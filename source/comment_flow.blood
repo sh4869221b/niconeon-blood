@@ -84,6 +84,9 @@ fn refresh_badge(mut app:App) {
     if app.flow.warning!="" {tag="$tag   ·   ${app.flow.warning}"}
     if app.flow.saved!="" {tag="$tag   ·   ${app.flow.saved}"}
     app.m.status=tag
+    // Changes to progress, cancellation or warnings do not necessarily
+    // modify the rows. Redraw the header without polling a paused window.
+    for d in mut app.windows {if d.kind==COMMENT_LIST {d.s.dirty=true}}
     app.s.dirty=true
 }
 fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {
