@@ -81,8 +81,15 @@ fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
         !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
     log("probe=deactivate-rearms-cancel-ok")
     log("probe=file-only-default-cancel-ok")
-    if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file",true) {return false}
-    if !test_click(mut app,ACCEPT) || !removal_idle(mut app) || app.m.removal.failed!=1 || app.m.lib.count!=0 {return false}
+    let parent_before=app.m.lib.dir_id
+    let neighbor_before=at(app.m.lib,2).id
+    if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file",true) {log("probe=replace-fixture-failed");return false}
+    if !test_click(mut app,ACCEPT) || !removal_idle(mut app) {log("probe=replace-did-not-finish");return false}
+    if app.m.removal.failed!=1 || app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!="b.txt" {
+        let parent_after=app.m.lib.dir_id
+        log("probe=replace-failure-${app.m.removal.failed}-selection-${app.m.lib.count}-position-${app.m.lib.cursor}-parent-${same_id(parent_before,parent_after)}-inode-${parent_before.index==parent_after.index}-neighbor-${same_id(neighbor_before,get_id(perm,false))}")
+        return false
+    }
     if open_doc(keep,32).raw!="new file" || !test_key(mut app,h,27) {return false}
     log("probe=changed-item-retained")
     let pin=Win.create_file(wide(keep),0x80000000,1,0,3,0x00200000,0)

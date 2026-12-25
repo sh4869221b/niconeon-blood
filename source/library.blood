@@ -12,6 +12,7 @@ struct Entry {
     modified: u64 = 0
     selected: bool = false
 }
+struct PriorRow { id:Identity, pos:u64, dir:bool, selected:bool }
 struct Library {
     prefs: PanelPrefs = PanelPrefs {}
     dir_id: Identity = Identity {}
@@ -31,7 +32,8 @@ struct Library {
     fast: bool = false
     ordered: u64 = 99
     ordered_count: u64 = 0
-    retained: Map<str,Identity> = Map.new()
+    retained: Map<str,PriorRow> = Map.new()
+    retained_dir:Identity=Identity {}
     after_remove: bool = false
     retained_top: u64 = 0
     retained_cursor: u64 = 0
@@ -160,6 +162,54 @@ fn read_folder(mut lib: Library, path: str, restore: bool) {
     lib.revision+=1
 }
 
+// Reconnect by both name and identity. A replacement at the old array
+// index must never become a selected deletion target. Prefer surviving
+// selections, then the nearest former neighbor (the next row wins a tie).
+fn remember_rows(lib:Library) -> Map<str,PriorRow> {
+    let previous:Map<str,PriorRow>=Map.new()
+    for i in 0..lib.visible.len() {
+        let row=at(lib,i)
+        previous.insert(row.name.clone(),PriorRow {id:row.id,pos:i,dir:row.dir,selected:row.selected})
+    }
+    move previous
+}
+fn restore_after_removal(mut lib:Library) {
+    lib.after_remove=false
+    // This is a display decision after the operation. Some providers
+    // change the parent's creation stamp on a child rename. Require the
+    // same volume and directory index here, plus a full identity match
+    // (including creation time) on each child. Removal still rechecks both.
+    if lib.visible.len()>0 && lib.retained_dir.index!=0 && lib.retained_dir.index==lib.dir_id.index &&
+        lib.retained_dir.volume==lib.dir_id.volume {
+        let anchor=lib.retained_cursor
+        let distance=ROW_ID+1
+        let best=lib.visible.len()
+        lib.top=lib.retained_top
+        for i in 0..lib.visible.len() {
+            let index=lib.visible[i]
+            if lib.retained.get_view(lib.rows[index].name) is .Some(old) {
+                if old.dir!=lib.rows[index].dir || !same_id(old.id,lib.rows[index].id) {continue}
+                if old.pos==lib.retained_top {lib.top=i}
+                let d=if old.pos>=anchor {old.pos-anchor} else {anchor-old.pos}
+                if old.selected {
+                    if lib.count==0 {distance=ROW_ID+1}
+                    lib.rows[index].selected=true
+                    lib.count+=1
+                } else if lib.count>0 {continue}
+                if d<distance || (d==distance && old.pos>=anchor) {best=i;distance=d}
+            }
+        }
+        if best<lib.visible.len() && lib.count==0 {
+            lib.rows[lib.visible[best]].selected=true
+            lib.count=1
+        }
+        lib.cursor=if best<lib.visible.len() {best} else {std.num.min(anchor,lib.visible.len()-1)}
+        lib.anchor=lib.cursor
+        reveal(mut lib)
+    }
+    lib.retained=Map.new()
+    lib.retained_dir=Identity {}
+}
 fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
     lib.loaded=true
     lib.loading=false
@@ -182,14 +232,6 @@ fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
             if row.name==lib.prefs.top && same_id(row.id,lib.prefs.top_id) {first=row.name.clone()}
         }
     }
-    if lib.after_remove {
-        for row in mut lib.rows {
-            if lib.retained.get_view(row.name) is .Some(id) {
-                if !row.dir && same_id(row.id,id) {row.selected=true}
-            }
-        }
-        lib.retained=Map.new()
-    }
     rebuild_library(mut lib,focus,first)
     // Actual client height may still be unknown. Clamp on the next draw.
     if first!="" {
@@ -197,14 +239,7 @@ fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
             if at(lib,i).name==first {lib.top=i;break}
         }
     }
-    if lib.after_remove && lib.visible.len()>0 {
-        lib.top=lib.retained_top
-        lib.cursor=std.num.min(lib.retained_cursor,lib.visible.len()-1)
-        for i in 0..lib.visible.len() {if at(lib,i).selected {lib.cursor=i;break}}
-        lib.anchor=lib.cursor
-        reveal(mut lib)
-    }
-    lib.after_remove=false
+    if lib.after_remove {restore_after_removal(mut lib)}
 }
 // Parse yt-dlp columns and thumbnail IDs on first display, never for
 // 50,000 items merely because the user entered a large directory.
@@ -412,4 +447,39 @@ test "movie filter defaults to all files and round trips in an independent panel
     let saved=Document {raw:std.json.encode(prefs),writable:true}
     let again=load_panel(mut saved)
     assert saved.writable && again.videos_only && again.width==402
+}
+
+test "restore exact surviving rows, prefer the next tie and never select a replacement" {
+    let parent=Identity {index:60}
+    let lib=Library {dir_id:parent}
+    for n in 1..6u64 {
+        lib.rows.push(Entry {name:"$n",dir:n==1,id:Identity {index:n},selected:n==3})
+    }
+    rebuild_library(mut lib,"3","2")
+    lib.retained_dir=parent
+    lib.retained_cursor=2
+    lib.retained=remember_rows(lib)
+    lib.rows[2].id=Identity {index:93}
+    lib.dir_id.created=444
+    lib.rows[2].selected=false
+    rebuild_library(mut lib,"","")
+    restore_after_removal(mut lib)
+    assert lib.count==1 && at(lib,lib.cursor).name=="4" && !at(lib,2).selected
+
+    select_row(mut lib,0,false,true,false)
+    lib.retained_dir=parent
+    lib.retained_cursor=0
+    lib.retained=remember_rows(lib)
+    for row in mut lib.rows {row.selected=false}
+    lib.prefs.descending=true
+    rebuild_library(mut lib,"","")
+    restore_after_removal(mut lib)
+    assert lib.count==2 && at(lib,lib.cursor).name=="1" && at(lib,lib.cursor).dir
+    lib.retained_dir=parent
+    lib.retained=remember_rows(lib)
+    for row in mut lib.rows {row.selected=false}
+    lib.dir_id=Identity {index:61}
+    rebuild_library(mut lib,"","")
+    restore_after_removal(mut lib)
+    assert lib.count==0
 }

@@ -62,17 +62,20 @@ fn file_popup(m:Model,pos:u64,x:f32,y:f32) -> Popup {
     let folder=here && at(m.lib,pos).dir
     let outside=many && here && !at(m.lib,pos).selected
     let open=here && !many && (folder || video_name(at(m.lib,pos).name))
-    let remove=here && !outside && !folder && m.pending=="" && (!many || files_only(m.lib))
+    let remove=here && !outside && m.pending==""
+    let files=here && !folder && (!many || files_only(m.lib))
+    let key=files && !outside && at(m.lib,pos).selected
     let n=m.lib.count
     p.detail=if !here {"操作する行を右クリックしてください"}
         else if outside {"選択した $n 件の上で右クリックしてください"}
+        else if many && !files {"選択した $n 件（フォルダーを含む）"}
         else if many {"選択した $n 件"}
-        else if folder {"フォルダー   ·   ${at(m.lib,pos).name}"}
+        else if folder {"フォルダー 1 件   ·   ${at(m.lib,pos).name}"}
         else {"ファイル 1 件   ·   ${at(m.lib,pos).name}"}
     item(mut p.items,PLAY_ROW,if folder {"フォルダーを開く"} else {"再生"},"Enter",false,open)
     item(mut p.items,REFRESH,"更新","F5",false,true)
-    item(mut p.items,RECYCLE,"ごみ箱に移す","Delete",false,remove)
-    item(mut p.items,PERMANENT,"完全に削除","Shift+Delete",false,remove)
+    item(mut p.items,RECYCLE,"ごみ箱に移す",if key {"Delete"} else {""},false,remove)
+    if files {item(mut p.items,PERMANENT,"完全に削除",if key {"Shift+Delete"} else {""},false,remove)}
     if !open {p.index=1}
     move p
 }
@@ -174,8 +177,9 @@ fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
     outline(p,r,12.0,1.0,t.line)
     draw_text(mut s,rect(x,y,avail,35.0),title,18.0,if permanent || b.failed>0 {t.danger} else {t.text},0,true)
     let warning=if permanent {"元に戻せません。ごみ箱を経由しません。"} else {"移動できない場合も完全削除しません。"}
-    if b.player {warning="再生を終了します。$warning"}
-    if running {warning="停止すると、処理中の項目を終えて残りを中止します。"}
+    if b.folders>0 {warning="フォルダー ${b.folders} 件は中身ごと移動します。"}
+    if b.player {warning="対象の再生を終了します。$warning"}
+    if running {warning="停止すると、まだ処理を開始していない項目を残します。"}
     if done {warning="成功  ${b.success} 件   失敗  ${b.failed} 件   キャンセル  ${b.cancelled} 件"}
     let warning_box=rect(x,y+35.0,avail,22.0)
     fit_label(mut s,warning_box,warning,13.0,t.text,false)
@@ -190,7 +194,7 @@ fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
         let item=b.items[j]
         let line_r=rect(x,y+83.0+(j-start).to_f32()*24.0,avail,24.0)
         let part=if done || running {avail*0.50} else {avail}
-        let label=item.target.name.clone()
+        let label=if item.target.directory {"フォルダー   ·   ${item.target.name}"} else {item.target.name.clone()}
         fit_label(mut s,rect(x,line_r.y,part,line_r.h),label,13.0,t.text,false)
         if done || running {
             let msg=if item.detail!="" {item.detail.clone()} else if j==b.index {"処理中…"} else {"待機中"}
@@ -218,7 +222,7 @@ fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
 test "file deletion confirmations and menu are separately gated" {
     let m=Model {}
     let choices=file_popup(m,0,0.0,0.0).items
-    assert choices[2].disabled && choices[3].disabled
+    assert choices[2].disabled && choices.len()==3
     m.lib.rows.push(Entry {name:"movie.mp4",selected:true})
     rebuild_library(mut m.lib,"","")
     let list=file_popup(m,0,0.0,0.0).items
@@ -226,7 +230,8 @@ test "file deletion confirmations and menu are separately gated" {
     assert list[3].id==PERMANENT && !list[3].disabled
     m.lib.rows.push(Entry {name:"folder",dir:true,selected:true})
     rebuild_library(mut m.lib,"","")
-    assert file_popup(m,0,0.0,0.0).items[2].disabled
+    let mixed=file_popup(m,0,0.0,0.0)
+    assert !mixed.items[2].disabled && mixed.items.len()==3 && mixed.items[2].suffix==""
 }
 
 test "a row context is independent of the selection until the user acts" {
@@ -240,12 +245,16 @@ test "a row context is independent of the selection until the user acts" {
     let target=context_remove(m.lib,p.row,RECYCLE,Identity {})
     assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
     assert selected_pos(m.lib)==1 && m.lib.cursor==1
-    assert file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[3].disabled
+    assert !file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[2].disabled
     select_row(mut m.lib,2,true,false,false)
     let outside=file_popup(m,3,0.0,0.0)
     assert outside.items[0].disabled && outside.items[2].disabled && outside.items[3].disabled
     assert context_remove(m.lib,3,PERMANENT,Identity {}).items.len()==0
     assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==2
     select_all(mut m.lib)
-    assert context_remove(m.lib,1,RECYCLE,Identity {}).items.len()==0
+    let mixed=context_remove(m.lib,1,RECYCLE,Identity {})
+    assert mixed.items.len()==4 && mixed.folders==1 && mixed.items[0].target.directory
+    assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,RECYCLE,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,PERMANENT,Identity {}).items.len()==0
 }

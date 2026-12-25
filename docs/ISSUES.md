@@ -45,7 +45,7 @@
 | [#39](https://github.com/sh4869221b/niconeon/issues/39) | [D8.2] フォルダーを移動しファイル一覧を並べ替える | 完了 | ライブラリ |
 | [#40](https://github.com/sh4869221b/niconeon/issues/40) | [D8.3] キーボードとマウスの単一・範囲・複数選択を追加 | 完了 | ライブラリ |
 | [#41](https://github.com/sh4869221b/niconeon/issues/41) | [D8.4] 一覧から明示的に再生し、速度などの設定を引き継ぐ | 完了 | ライブラリ |
-| [#42](https://github.com/sh4869221b/niconeon/issues/42) | [D8.5] 選んだファイル・フォルダーをごみ箱へ安全に移す | 完了 | 削除はファイルのみ |
+| [#42](https://github.com/sh4869221b/niconeon/issues/42) | [D8.5] 選んだファイル・フォルダーをごみ箱へ安全に移す | 完了 | 右クリックでファイル・フォルダー・混在選択をごみ箱へ |
 | [#43](https://github.com/sh4869221b/niconeon/issues/43) | [D8.6] 最後のフォルダー・スクロール位置・選択ファイル・表示設定を復元 | 完了 | ライブラリ |
 | [#48](https://github.com/sh4869221b/niconeon/issues/48) | 連続ドロップで最後に指定した動画へ切り替わらない事象を切り分ける | 完了 | 再生・切り替え |
 | [#53](https://github.com/sh4869221b/niconeon/issues/53) | Windowsの無音動画で等速に戻した直後、実測が1.5倍になる場合を調査 | 完了 | 再生・切り替え |
@@ -58,7 +58,7 @@
 | [#88](https://github.com/sh4869221b/niconeon/issues/88) | ファイルパネル：動画の再生終了時に自動で開く設定 | 完了 | 全画面・表示状態 |
 | [#89](https://github.com/sh4869221b/niconeon/issues/89) | 再生中だけ自動で全画面にする設定を追加 | 完了 | 全画面・表示状態 |
 | [#90](https://github.com/sh4869221b/niconeon/issues/90) | ショートカットキー一覧を別ウィンドウで表示する | 完了 | 設定・入力 |
-| [#91](https://github.com/sh4869221b/niconeon/issues/91) | ファイル選択時のDelete・Shift+Deleteに対応する | 完了 | 削除はファイルのみ |
+| [#91](https://github.com/sh4869221b/niconeon/issues/91) | ファイル選択時のDelete・Shift+Deleteに対応する | 完了 | Delete と Shift+Delete はファイルのみ |
 | [#92](https://github.com/sh4869221b/niconeon/issues/92) | Windows 11 ARM64上でまれに動画の再生準備がタイムアウトする原因を切り分ける | 完了 | 再生・切り替え |
 | [#102](https://github.com/sh4869221b/niconeon/issues/102) | ニコニコ過去コメントの全期間取得の可否を調べ、可能な範囲で対応する | 見送り | 参照元で見送り |
 | [#103](https://github.com/sh4869221b/niconeon/issues/103) | ニコニコ過去コメントを日時・期間指定で取得できるようにする | 見送り | 参照元で見送り |

@@ -1,0 +1,153 @@
+namespace player
+
+// These tests never accept a directory from the command line. The parent
+// probe must have created a new, empty profile and every operation below
+// targets a newly created synthetic fixture. No Recycle Bin is emptied.
+fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    if !probe_drop(h,path,false) || !settled(mut app) || app.m.media!=path ||
+        app.p.pin==0 || !same_id(app.m.active_id,get_id(path,false)) {return false}
+    focus_player(mut app,0)
+    test_key(mut app,h,32) && app.p.t.paused
+}
+fn review_directory(mut app:App,pos:u64,count:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if !test_key(mut app,app.s.hwnd,46) || app.m.modal!=0 {return false}
+    key_main(mut app,46,false,true,false)
+    if app.m.modal!=0 || !right_click_row(mut app,pos) {return false}
+    let menu=app.m.popup
+    if menu.items.len()!=3 || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
+        menu.items[2].suffix!="" || !test_click(mut app,MENU_ID+2) {return false}
+    let batch=app.m.removal
+    app.m.modal==RECYCLE && batch.folders==1 && batch.player==playing && app.s.focus==CANCEL &&
+        batch.items.len()==count && batch.items[0].target.directory && in_window(app.s,ACCEPT)
+}
+fn allow_recycle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.m.modal!=RECYCLE || app.m.removal.phase!=REVIEW_FILES || !test_click(mut app,ACCEPT) {return false}
+    removal_idle(mut app)
+}
+fn no_file(path:str) -> bool needs {Win} {
+    if Win.attrs_file(wide(path))!=BAD_ATTR {return false}
+    let code=Win.last_error()
+    code==2 || code==3
+}
+fn probe_locked_parent(mut app:App,movie:str,dir:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let pos=pos_of(app.m.lib,basename(dir))
+    let hold=Win.create_file(wide(movie),0x80000000,1,0,3,0x00200000,0)
+    if hold==BAD_HANDLE {return false}
+    defer {let _=Win.shut(hold)}
+    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,true) || !allow_recycle(mut app) {return false}
+    if app.m.media!="" || app.p.pin!=0 || app.m.removal.failed!=1 ||
+        app.m.removal.items[0].detail!=RELEASE_ERROR || get_id(movie,false).index==0 ||
+        selected_pos(app.m.lib)!=pos || !test_key(mut app,app.s.hwnd,27) {return false}
+    log("probe=locked-nested-video-stopped-folder-intact")
+    true
+}
+fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let current=app.m.media.clone()
+    let pin=app.p.pin
+    let pos=pos_of(app.m.lib,basename(other))
+    let a=pos_of(app.m.lib,basename(keep))
+    let b=pos_of(app.m.lib,basename(loose))
+    if !test_click(mut app,ROW_ID+pos) {return false}
+    for index in [a,b] {
+        if index>=app.m.lib.visible.len() {return false}
+        select_at(mut app,index,false,true,false)
+    }
+    if !advance_test(mut app,80) || !review_directory(mut app,pos,3,false) ||
+        !test_showpoint(mut app,"mixed-review") {return false}
+    confirm_remove(mut app,ACCEPT)
+    confirm_remove(mut app,CANCEL)
+    if !removal_idle(mut app) || app.m.removal.cancelled!=3 || app.m.lib.count!=3 ||
+        get_id(other,true).index==0 || !test_key(mut app,h,27) {return false}
+    log("probe=mixed-confirm-cancel-and-selection-ok")
+    // Keep one selected file open without FILE_SHARE_DELETE.
+    let hold=Win.create_file(wide(keep),0x80000000,1,0,3,0x00200000,0)
+    if hold==BAD_HANDLE {return false}
+    defer {let _=Win.shut(hold)}
+    if !review_directory(mut app,pos,3,false) || !allow_recycle(mut app) || app.m.media!=current ||
+        !app.p.t.paused || app.p.pin!=pin || get_id(keep,false).index==0 {return false}
+    if app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
+        if app.m.removal.failed!=3 || get_id(other,true).index==0 || get_id(loose,false).index==0 ||
+            app.m.lib.count!=3 || !test_key(mut app,h,27) {return false}
+        log("probe=folder-bin-unavailable-originals-intact")
+        return true
+    }
+    if app.m.removal.success!=2 || app.m.removal.failed!=1 || !no_file(other) || !no_file(loose) ||
+        app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!=basename(keep) ||
+        !test_showpoint(mut app,"mixed-results") || !test_key(mut app,h,27) {return false}
+    log("probe=folder-mixed-partial-and-unrelated-video-ok")
+    true
+}
+fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let root=join_path(app.m.profile,"フォルダー試験")
+    let own=join_path(root,"再生中")
+    let sub=join_path(own,"入れ子")
+    let other=join_path(root,"再生中2")
+    for dir in [root.clone(),own.clone(),sub.clone(),other.clone()] {
+        if Win.mkdir(wide(dir),0)==0 {return false}
+    }
+    let movie=join_path(sub,"clip.mp4")
+    let keep=join_path(root,"保持.txt")
+    let loose=join_path(root,"移動.txt")
+    let inside=join_path(other,"中身.txt")
+    for file in [keep.clone(),loose.clone(),inside.clone()] {
+        if !atomic_write(file,"synthetic",false) {return false}
+    }
+    if !atomic_write(movie,bytes,false) {return false}
+    if env("NICONEON_PROBE_SHARED")=="1" {
+        let unsafe_folder=join_path(app.m.profile,"guard")
+        if inspect_tree(own,get_id(own,true),0)!="" {log("probe=ordinary-tree-declined");return false}
+        if inspect_tree(unsafe_folder,get_id(unsafe_folder,true),0)!=UNSAFE_TREE {log("probe=junction-not-rejected");return false}
+        log("probe=hidden-junction-declined-ok")
+    }
+    let h=app.s.hwnd
+    app.m.lib.prefs.videos_only=false
+    app.m.lib.prefs.sort=0
+    app.m.lib.prefs.descending=false
+    if !fixture_video(mut app,movie) || !probe_drop(h,root,false) || !settled(mut app) ||
+        app.m.lib.visible.len()!=4 || playback_path(app)!=movie {log("probe=folder-setup-failed");return false}
+    let pos=pos_of(app.m.lib,basename(own))
+    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,true) ||
+        !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
+        app.m.modal!=0 || app.m.media!=movie || app.p.pin==0 || !app.p.t.paused {log("probe=folder-review-failed");return false}
+    log("probe=folder-menu-only-and-cancel-ok")
+    if !probe_mixed_recycle(mut app,other,keep,loose) {log("probe=mixed-failed");return false}
+    if !no_file(other) {
+        if env("NICONEON_PROBE_SHARED")=="1" || open_doc(inside,64).raw!="synthetic" {return false}
+        return true
+    }
+    if !probe_locked_parent(mut app,movie,own) {log("probe=folder-release-failed");return false}
+    if !fixture_video(mut app,movie) {return false}
+    let again=pos_of(app.m.lib,basename(own))
+    if !test_click(mut app,ROW_ID+again) || !review_directory(mut app,again,1,true) ||
+        !allow_recycle(mut app) || app.m.removal.success!=1 || !no_file(own) || !no_file(movie) ||
+        app.m.media!="" || app.p.pin!=0 || !test_key(mut app,h,27) || app.m.lib.count!=1 ||
+        at(app.m.lib,app.m.lib.cursor).name!=basename(keep) {log("probe=folder-positive-failed");return false}
+    log("probe=folder-playing-released-recycled-neighbor-ok")
+    true
+}
+
+fn probe_playing_file_keys(mut app:App,bytes:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    // The irreversible action is exercised only on this new synthetic copy.
+    let root=join_path(app.m.profile,"単独再生の試験")
+    if Win.mkdir(wide(root),0)==0 {return false}
+    let path=join_path(root,"コピー.mp4")
+    let h=app.s.hwnd
+    for method in [PERMANENT,RECYCLE] {
+        if !atomic_write(path,bytes,false) || !fixture_video(mut app,path) ||
+            !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=1 ||
+            !review_probe(mut app,basename(path),method) || !app.m.removal.player {log("probe=playing-file-review-failed");return false}
+        if !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+        if method==RECYCLE && app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
+            if get_id(path,false).index==0 || !test_key(mut app,h,27) {return false}
+            log("probe=playing-file-bin-unavailable-intact")
+            return true
+        }
+        if app.m.media!="" || app.p.pin!=0 || app.m.removal.success!=1 ||
+            !no_file(path) || app.m.lib.visible.len()!=0 || !test_key(mut app,h,27) {return false}
+        if method==PERMANENT {log("probe=playing-file-confirmed-permanent-ok")}
+        else {log("probe=playing-file-confirmed-recycle-ok")}
+    }
+    true
+}

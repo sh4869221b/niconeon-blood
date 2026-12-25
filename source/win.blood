@@ -103,6 +103,7 @@ extern service Win {
     fn final_path(arg0: u64, @ptr mut arg1: [u16], arg2: u32, arg3: u32) -> u32 = "GetFinalPathNameByHandleW"
     fn message(arg0: u64, @ptr arg1: [u16], @ptr arg2: [u16], arg3: u32) -> i32 = "MessageBoxW"
     fn co_create(arg0: Guid, arg1: u64, arg2: u32, arg3: Guid, @ptr mut arg4: [u64]) -> i32 = "CoCreateInstance"
+    fn query_bin(@ptr root:[u16], @ptr mut info:[u64]) -> i32 = "SHQueryRecycleBinW"
     fn shell_item(@ptr arg0: [u16], arg1: u64, arg2: Guid, @ptr mut arg3: [u64]) -> i32 = "SHCreateItemFromParsingName"
     fn hash(arg0: u64, @ptr arg1: [u8], arg2: u32, @ptr arg3: [u8], arg4: u32, @ptr mut arg5: [u8], arg6: u32) -> i32 = "BCryptHash"
     fn hash_close(arg0: u64, arg1: u32) -> i32 = "BCryptCloseAlgorithmProvider"
@@ -241,7 +242,7 @@ extern service Com {
     @indirect fn edge(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u64, arg4: f32, arg5: u64)
     @indirect fn fill(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u64)
     @indirect fn dialog(arg0: u64, arg1: u64, arg2: u64) -> i32
-    @indirect fn recycle(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u32, @ptr mut arg5: [u64]) -> i32
+    @indirect fn recycle(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u32, @ptr mut arg5: [u64]) -> u32
     @indirect fn bind(arg0: u64, arg1: u64, arg2: u64, arg3: Guid, arg4: Guid, @ptr mut arg5: [u64]) -> i32
     @indirect fn volume(fp: u64, p: u64, gain: f32, op: u32) -> i32
     @indirect fn update(fp: u64, p: u64, dst: u64, sub: u32, rect: u64, @ptr data: [u32], pitch: u32, depth: u32)

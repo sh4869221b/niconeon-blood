@@ -406,7 +406,11 @@ fn cleanup(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     finish_picker(mut app.picker,app.s.hwnd)
     cancel_open(mut app)
     if app.directory.task.thread!=0 {let _=collect(app.directory.task,true)}
-    if app.m.removal.job.thread!=0 {let _=collect(app.m.removal.job,false)}
+    if app.m.removal.job.thread!=0 {
+        if app.m.removal.gate.abort!=0 {let _=Win.signal(app.m.removal.gate.abort)}
+        let _=collect(app.m.removal.job,false)
+    }
+    close_gate(mut app.m.removal.gate)
     release_browser(mut app.web)
     for d in mut app.windows {destroy_dialog(mut d)}
     stop_lookup(mut app.flow)

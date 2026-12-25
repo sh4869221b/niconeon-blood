@@ -34,7 +34,8 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 選択・先頭行・列の復元。`app_panel_state.go`、`panel_store_windows.go` | `settings`、`storage`、`library`。単独選択と先頭行の名前・識別情報、ソート、比率と表示設定を保存 | Windows で独立プロセスから復元。VM と Wine で差し替えと再読み込みを検査 |
 | 5 列と中央省略。`panel_columns.go`、`panel_display.go` | `catalog`、`paint`。先頭 3 区切りと最後の区切りを使い、タイトル内の全角縦線を保持。7 種の区切り、全角空白、末尾の話数を考慮。名前は変更しない | VM と Wine の実画面。全列非表示や形式不一致は元の名前で表示 |
 | 画像サイズ、拡大。`thumbnail.go`、共有 thumbnail | `image_queue`、`thumbnail`、`library_view`。表示範囲の画像を取得、保存、WIC でデコード。行・文字も 3 段階。非表示やオフラインでは新規取得を抑制 | VM と Windows で合成画像、Wine で拡大と列操作。Wine の展開版で公開 JPEG 取得・保存を確認 |
-| ごみ箱と永久削除。`app_recycle.go`、`recycle*_windows.go`、`app_file_delete_test.go` | `file_actions`、`removals`、`menus`。別の確認、初期キャンセル、項目単位の再照合、処理中の未着手分の中止、結果一覧。**両方ともファイルのみ** | Windows で使い捨て NTFS ファイルの同一 ID の移動と完全削除。Wine でごみ箱が使えない時に元を保持。フォルダー、リンク、固定 NTFS 以外や確認不能な対象を除外 |
+| [#42](https://github.com/sh4869221b/niconeon/issues/42) 右クリックでごみ箱へ。`app_recycle.go`、`recycle*_windows.go` | `menus`、`removals`、`recycle_guard`、`recycle_release`、`file_actions`。ファイル、フォルダー、混在選択。行の対象と数、確認、祖先とツリーの検査、対象動画の停止と解放確認、取消、項目別の結果、残った選択と近い行への復帰。完全削除への切替なし | VM と専用の `folder_removal_probe` で確認。移動可否は固定 NTFS とごみ箱の状態に依存 |
+| [#91](https://github.com/sh4869221b/niconeon/issues/91) Delete と Shift+Delete。`app_file_delete_test.go` | `events`、`removals`、`file_actions`。**ファイルのみ**。別々の確認と既定のキャンセル。永久削除は照合した同一ファイルのハンドルに限定 | Windows で専用の NTFS ファイル、Wine でごみ箱が使えない場合の保持。両キーがフォルダーと混在選択を拒否することを検査 |
 
 ## コメント・過去分・弾幕
 
@@ -58,5 +59,5 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | アプリアイコンと版 | `app_icon.go` の 7 サイズの画像を保持。EXE のアイコン・製品バージョン、各ウィンドウの大小アイコンを検査 |
 | 設定・診断とライセンス | `settings*.go`、`profile_windows.go`、`diagnostics.go`、`app_about_window.go` を参照。`storage`、`settings`、`info`、`license_view`。試用先の分離、破損時の保護、診断表示とコピー、ライセンス閲覧。Go 版のプロファイル、NG やログインを自動移行しない |
 | 性能最適化の範囲 | 共有版の先読みや配置再利用を調査。Blood 版では可視範囲のレイアウト保持、固定コメントの先読み、再構築開始点と混雑時の計算を制限。共有版のバックグラウンド区間計算や全ベンチマークの同等性は未検証 |
-| 移植先の範囲 | Go 版のフォルダーごみ箱操作は今回の「ファイルのみ」に合わせ除外。日時指定・全期間取得・代替ゲスト経路は参照版でも見送り。既存アプリ、Scoop、Renovate、共有リポジトリの設定に変更なし |
+| 移植先の範囲 | 日時指定・全期間取得・代替ゲスト経路は参照版でも見送り。既存アプリ、Scoop、Renovate、共有リポジトリの設定に変更なし |
 | ビルドと配布 | Linux x64 と Windows x64 の非公開 PR 検証。Windows ARM64 は [リンク検査](BUILD.md) まで。未署名で公開リリースはしていない |

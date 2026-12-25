@@ -28,6 +28,12 @@ $isolated = Join-Path $trial 'NiconeonBlood'
 $shared = Join-Path $trial 'original.json'
 [IO.File]::WriteAllText($shared, 'synthetic')
 $null = New-Item -ItemType HardLink -Path (Join-Path $isolated 'shared.json') -Target $shared
+# A junction and its harmless destination stay inside this new test tree.
+# inspect_tree must look inside a hidden directory and reject the junction.
+$inner = [IO.Directory]::CreateDirectory((Join-Path $isolated 'guard\sub'))
+$destination = [IO.Directory]::CreateDirectory((Join-Path $trial 'synthetic-link-destination'))
+$link = New-Item -ItemType Junction -Path (Join-Path $inner.FullName 'hidden') -Target $destination.FullName
+$inner.Attributes = $inner.Attributes -bor [IO.FileAttributes]::Hidden
 $start = [Diagnostics.ProcessStartInfo]::new()
 $start.Environment['NICONEON_PROBE_SHARED'] = '1'
 $start.Environment['NICONEON_TEST_VOICE'] = '1'
@@ -75,6 +81,10 @@ try {
                           'full-hd-pixel-stripes-and-portrait-ok','sdr-bars-all-28-ok',
                           'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
                           'main-loading','header-status-link-ok','header-count-100-ok','header-count-150-ok','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok',
+                          'playing-file-confirmed-permanent-ok','playing-file-confirmed-recycle-ok',
+                          'folder-menu-only-and-cancel-ok','hidden-junction-declined-ok',
+                          'mixed-confirm-cancel-and-selection-ok','folder-mixed-partial-and-unrelated-video-ok',
+                          'locked-nested-video-stopped-folder-intact','folder-playing-released-recycled-neighbor-ok',
                           'context-row-preserved-selection-and-generation-ok',
                           'deactivate-dismiss-and-restore-trigger-ok','deactivate-rearms-cancel-ok','drag-owns-context-shortcut-ok',
                           'filter-original-and-ascii-rules-ok','clipped-tab-and-native-edit-ok','comment-list-seek-refusal-and-retry-ok',

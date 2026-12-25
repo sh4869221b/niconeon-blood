@@ -1,0 +1,99 @@
+namespace player
+
+// The worker owns the Shell interfaces. Only the player thread closes an
+// active Media Foundation session. It does so after path validation, using
+// the still-open video handle to identify the exact child of a folder.
+@derive(std.Json)
+struct ReleaseGate {
+    abort:u64=0
+    request:u64=0
+    released:u64=0
+    path:str=""
+    id:Identity=Identity {}
+}
+@derive(std.Json)
+struct RemovalOrder {item:RemovalTarget=RemovalTarget {},gate:ReleaseGate=ReleaseGate {}}
+
+fn close_gate(mut gate:ReleaseGate) needs {Win} {
+    for h in [gate.abort,gate.request,gate.released] {if h!=0 {let _=Win.shut(h)}}
+    gate=ReleaseGate {}
+}
+fn playback_path(app:App) -> str needs {Win} {
+    let h=app.p.pin
+    if h==0 || h==BAD_HANDLE {return ""}
+    let info:[u32;13]=[0;13]
+    if Win.file_info(h,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=0 ||
+        !same_id(identity(info),app.m.active_id) {return ""}
+    canonical_name(h)
+}
+fn affects_movie(item:RemovalTarget,path:str,id:Identity) -> bool {
+    if item.directory {return within_folder(path,join_path(item.dir,item.name))}
+    same_id(item.id,id)
+}
+fn prepare_gate(app:App,item:RemovalTarget,mut gate:ReleaseGate) -> str needs {Win} {
+    gate.abort=Win.create_event(0,1,0,0)
+    if gate.abort==0 {return REMOVE_CHANGED}
+    if app.m.media=="" {return ""}
+    if !item.directory && !same_id(app.m.active_id,item.id) {return ""}
+    let current=playback_path(app)
+    if current=="" {return RELEASE_ERROR}
+    if !affects_movie(item,current,app.m.active_id) {return ""}
+    if !bin_path(current) || (!item.directory && current!=join_path(item.dir,item.name)) {return RELEASE_ERROR}
+    gate.id=app.m.active_id
+    gate.path=current.clone()
+    gate.request=Win.create_event(0,1,0,0)
+    gate.released=Win.create_event(0,1,0,0)
+    if gate.request==0 || gate.released==0 {return RELEASE_ERROR}
+    ""
+}
+fn service_release(mut app:App) needs {Win,Com,std.Unsafe} {
+    let gate=app.m.removal.gate
+    if gate.request==0 || Win.wait(gate.request,0)!=0 || Win.wait(gate.released,0)!=258 || cancelled(gate.abort) {return}
+    if app.m.removal.stop || app.m.pending!="" || !same_id(app.m.active_id,gate.id) || playback_path(app)!=gate.path {
+        let _=Win.signal(gate.abort)
+        return
+    }
+    close_media(mut app)
+    focus_player(mut app,CANCEL)
+    let _=Win.signal(gate.released)
+}
+fn exclusive_video(path:str,id:Identity,abort:u64) -> str needs {Win} {
+    let started=Win.ticks()
+    loop {
+        if cancelled(abort) {return REMOVE_CANCELLED}
+        let h=Win.create_file(wide(path),0x80000000,0,0,3,0x00200000,0)
+        if h!=BAD_HANDLE {
+            let info:[u32;13]=[0;13]
+            let same=Win.file_info(h,mut info)!=0 && (info[0] & (DIRECTORY|REPARSE))==0 &&
+                info[10]==1 && same_id(identity(info),id) && canonical_name(h)==path
+            if Win.shut(h)==0 || !same {return RELEASE_ERROR}
+            return ""
+        }
+        if Win.last_error()!=32 || Win.ticks()-started>=2000 {return RELEASE_ERROR}
+        Win.sleep(50)
+    }
+}
+fn release_video(gate:ReleaseGate) -> str needs {Win} {
+    if cancelled(gate.abort) {return REMOVE_CANCELLED}
+    if gate.request==0 {return if gate.path=="" {""} else {RELEASE_ERROR}}
+    if gate.released==0 || gate.abort==0 || gate.id.index==0 || gate.path=="" ||
+        Win.signal(gate.request)==0 {return RELEASE_ERROR}
+    let start=Win.ticks()
+    loop {
+        if cancelled(gate.abort) {return REMOVE_CANCELLED}
+        let state=Win.wait(gate.released,25)
+        if state==0 {break}
+        if state!=258 || Win.ticks()-start>30000 {return RELEASE_ERROR}
+    }
+    exclusive_video(gate.path,gate.id,gate.abort)
+}
+test "only an exact playing file or one of its real ancestor folders requests release" {
+    let id=Identity {volume:1,index:47,created:9}
+    let clip=r"C:\work\art\series\1.mp4"
+    let folder=RemovalTarget {dir:r"C:\work",name:"art",directory:true}
+    assert affects_movie(folder,clip,id)
+    assert !affects_movie(folder,r"C:\work\art2\1.mp4",id)
+    assert !affects_movie(folder,r"D:\work\art\1.mp4",id)
+    assert affects_movie(RemovalTarget {id},clip,id)
+    assert !affects_movie(RemovalTarget {id:Identity {index:47,volume:2}},clip,id)
+}

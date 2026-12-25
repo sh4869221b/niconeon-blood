@@ -87,6 +87,7 @@ Package {
         "MessageBoxW",
         "CoCreateInstance",
         "SHCreateItemFromParsingName",
+        "SHQueryRecycleBinW",
         "BCryptHash",
         "BCryptCloseAlgorithmProvider",
         "BCryptOpenAlgorithmProvider",
