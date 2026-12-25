@@ -3,6 +3,8 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "bn_directory",
+        "GetFileInformationByHandleEx",
         "bn_remove",
         "bn_past",
         "bn_web_purge",

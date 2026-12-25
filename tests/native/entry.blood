@@ -42,6 +42,7 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
         if !public_comment_trial(q.profile) {log("probe=public-unavailable");return 9u8}
         return 0u8
     }
+    if !probe_virtual_folder() {log("probe=virtual-folder-failed");return 10u8}
     if !probe_handlers() {log("probe=com-handler-failed");return 4u8}
     log("probe=com-handlers-ok")
     if !probe_comment_data(q.profile) {log("probe=history-failed");return 5u8}

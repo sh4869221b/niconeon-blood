@@ -135,22 +135,11 @@ fn finish_removal(mut app:App) needs {Win} {
         if row.state!=CASE_OK {pending.insert(row.target.name.clone(),row.target.id)}
     }
     read_folder(mut app.m.lib,dir,false)
-    for row in mut app.m.lib.rows {
-        if pending.get_view(row.name) is .Some(id) {
-            if !row.dir && same_id(row.id,id) {row.selected=true}
-        }
-    }
     app.m.lib.filter=filter
-    rebuild_library(mut app.m.lib,"","")
-    app.m.lib.top=top
-    clamp_top(mut app.m.lib)
-    let n=app.m.lib.visible.len()
-    if n>0 {
-        app.m.lib.cursor=std.num.min(pos,n-1)
-        for i in 0..n {if at(app.m.lib,i).selected {app.m.lib.cursor=i;break}}
-        app.m.lib.anchor=app.m.lib.cursor
-        reveal(mut app.m.lib)
-    }
+    app.m.lib.after_remove=true
+    app.m.lib.retained=move pending
+    app.m.lib.retained_top=top
+    app.m.lib.retained_cursor=pos
     app.m.removal.phase=REMOVE_DONE
     app.m.modal_top=0
     focus_player(mut app,CANCEL)

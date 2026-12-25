@@ -46,6 +46,12 @@ fn probe_columns(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=columns-and-offline-thumbnail-ok")
     true
 }
+fn restored_panel(mut lib:Library) needs {Win} {
+    read_saved_library(mut lib,"")
+    let q=DirectoryRequest {path:lib.prefs.folder.clone(),sort:lib.prefs.sort,down:lib.prefs.descending}
+    let data=scan_directory(q,0)
+    publish_directory(mut lib,mut data,sort_code(q.sort,q.down))
+}
 fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
     let d=open_doc(app.m.panel_store.path,131072)
     let prefs=load_panel(mut d)
@@ -53,15 +59,40 @@ fn check_panel_doc(mut app:App,chosen:str,first:str) -> bool needs {Win} {
         prefs.width!=app.m.lib.prefs.width || prefs.columns!=30 || prefs.weights[2]!=app.m.lib.prefs.weights[2] ||
         prefs.selected!=chosen || prefs.top!=first || prefs.last_path!=app.m.media || prefs.last_time!=5*SECOND {return false}
     let restored=Library {prefs:move prefs,page:app.m.lib.page}
-    read_saved_library(mut restored,"")
+    restored_panel(mut restored)
     let pos=selected_pos(restored)
     if restored.count!=1 || pos>=restored.visible.len() || at(restored,pos).name!=chosen ||
        restored.top==0 || at(restored,restored.top).name!=first || pos>=restored.top {return false}
     let probe=restored.prefs.clone()
     probe.id.index+=1
     let swapped=Library {prefs:move probe,page:app.m.lib.page}
-    read_saved_library(mut swapped,"")
-    swapped.count==0 && swapped.top==restored.top
+    restored_panel(mut swapped)
+    if swapped.count!=0 || swapped.top!=restored.top {return false}
+    let bad_top=restored.prefs.clone()
+    bad_top.top_id.index+=1
+    let replaced=Library {prefs:move bad_top,page:app.m.lib.page}
+    restored_panel(mut replaced)
+    replaced.count==1 && replaced.top==0
+}
+fn probe_queue(mut app:App,folder:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let child=join_path(folder,"子フォルダー")
+    let media=app.m.media.clone()
+    let generation=app.m.lib.generation
+    if !probe_drop(h,folder,false) || !advance_test(mut app,0) || !app.m.lib.loading ||
+       app.directory.task.thread==0 || app.m.lib.visible.len()!=0 {return false}
+    // The first read may already have finished. Its queued result may
+    // still not win after A -> B -> A, even with identical folder text.
+    if !probe_drop(h,child,false) || !advance_test(mut app,0) || !app.m.lib.loading ||
+        !probe_drop(h,folder,false) || !advance_test(mut app,0) || !app.m.lib.loading {return false}
+    if app.m.lib.generation<generation+3 || app.m.lib.prefs.folder!=folder || app.m.lib.count!=0 {return false}
+    if !click_option(mut app,SORT,SORT_ID+2) || !test_click(mut app,DIRECTION) || !settled(mut app) {return false}
+    let n=app.m.lib.visible.len()
+    if n!=46 || !at(app.m.lib,0).dir || app.m.lib.prefs.sort!=2 || !app.m.lib.prefs.descending ||
+       app.m.media!=media || !at(app.m.lib,1).name.ends_with(".mp4") {return false}
+    if !click_option(mut app,SORT,SORT_ID) || !test_click(mut app,DIRECTION) {return false}
+    log("probe=latest-folder-and-sort-ok")
+    true
 }
 fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let dir=join_path(app.m.profile,"ライブラリ")
@@ -78,10 +109,14 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
         if !atomic_write(join_path(dir,"資料-$i.txt"),"fixture",false) {return false}
     }
     let h=app.s.hwnd
-    if !probe_drop(h,dir,false) || !advance_test(mut app,120) || app.m.lib.visible.len()!=46 {return false}
+    if !probe_queue(mut app,dir) || app.m.lib.visible.len()!=46 {
+        log("probe=folder-count-${app.m.lib.visible.len()}-err-${app.m.lib.error.len()}")
+        return false
+    }
+    log("probe=batched-folder-ids-${app.m.lib.fast}")
     if !test_click(mut app,ROW_ID) || !test_key(mut app,h,9) || app.s.focus!=FOLDER_ENTER {log("probe=folder-tab");return false}
-    if !test_key(mut app,h,13) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") {return false}
-    if !test_click(mut app,PARENT) || app.m.lib.prefs.folder!=dir {return false}
+    if !test_key(mut app,h,13) || !settled(mut app) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") {return false}
+    if !test_click(mut app,PARENT) || !settled(mut app) || app.m.lib.prefs.folder!=dir {return false}
     if !probe_columns(mut app) {log("probe=column-controls-failed");return false}
     let pos=pos_of(app.m.lib,name)
     if pos>=app.m.lib.page || at(app.m.lib,pos).title[3]!="このとても長い動画名｜後編 第12話" {return false}
@@ -97,7 +132,7 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
     key_main(mut app,40,false,true,false)
     if !advance_test(mut app,75) || app.m.lib.count!=2 {return false}
     if !test_click(mut app,DIRECTION) || app.m.lib.count!=2 || !app.m.lib.prefs.descending {return false}
-    if !test_click(mut app,DIRECTION) || !test_click(mut app,REFRESH) || app.m.lib.count!=0 {return false}
+    if !test_click(mut app,DIRECTION) || !test_click(mut app,REFRESH) || !settled(mut app) || app.m.lib.count!=0 {return false}
     log("probe=library-key-routing-and-double-click-ok")
     key_main(mut app,70,true,false,false)
     if !advance_test(mut app,120) || Win.focus()!=app.s.edit || app.s.edit==0 {return false}

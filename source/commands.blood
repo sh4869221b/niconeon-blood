@@ -45,6 +45,7 @@ fn set_rate(mut app:App,value:u64) needs {Win,Com,std.Unsafe} {
 }
 fn focus_player(mut app:App,id:u64) needs {Win} {
     app.s.focus=id
+    if id!=LIBRARY {app.m.lib.enter_when_ready=false}
     if id!=SEARCH && Win.focus()!=app.s.hwnd {let _=Win.set_focus(app.s.hwnd)}
     app.s.dirty=true
 }
@@ -58,6 +59,8 @@ fn toggle_panel(mut app:App,show:bool) needs {Win} {
 }
 fn navigate(mut app:App,path:str) needs {Win} {
     if path=="" {return}
+    cancel_drag(mut app)
+    app.s.hot=0
     read_folder(mut app.m.lib,path,false)
     focus_player(mut app,LIBRARY)
     mark_dirty(mut app)
@@ -169,6 +172,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if id==CLEAR_SEARCH {
+        app.m.lib.enter_when_ready=false
         app.m.lib.filter=""
         if app.s.edit!=0 {let _=Win.title(app.s.edit,wide(""))}
         rebuild_library(mut app.m.lib,"","")

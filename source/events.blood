@@ -120,6 +120,8 @@ fn filter_changed(mut app:App) needs {Win} {
     let text=edit_value(app.s)
     if text==app.m.lib.filter {return}
     app.m.lib.filter=text
+    app.m.lib.enter_when_ready=false
+    if app.m.lib.loading {app.m.lib.restore=false}
     rebuild_library(mut app.m.lib,"","")
     mark_dirty(mut app)
 }
@@ -171,6 +173,7 @@ fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
             if key==27 || key==13 || key==9 {
                 filter_changed(mut app)
                 focus_player(mut app,if key==9 {next_tab(app.s,Win.key(16)<0)} else {LIBRARY})
+                app.m.lib.enter_when_ready=key==13 && app.m.lib.loading
                 if key==13 && app.m.lib.visible.len()>0 {select_at(mut app,0,false,false,false)}
                 continue
             }

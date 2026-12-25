@@ -172,6 +172,7 @@ struct App {
     g:Graphics=Graphics {}
     m:Model=Model {}
     p:Playback=Playback {}
+    directory:DirectoryJob=DirectoryJob {}
     images:Images=Images {}
     opening:Opening=Opening {}
     flow:CommentFlow=CommentFlow {}
@@ -342,8 +343,9 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     let f=window_layout(app.s,app.m)
     let ready=app.m.media!=""
     if f.library.w>0.0 {
-        app.m.lib.page=page_count(f.library,app.m.lib.prefs)
-        clamp_top(mut app.m.lib)
+        let size=page_count(f.library,app.m.lib.prefs)
+        resize_page(mut app.m.lib,size)
+        materialize_view(mut app.m.lib)
     }
     update_visible(mut app.images,visible_ids(app.m.lib,f.library.w>0.0),app.m.config.offline || app.m.demo || app.m.pending_demo)
     if ready && !app.g.shared && (app.g.picture==0 || app.last_picture!=app.p.v.uploaded) {
@@ -381,6 +383,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
 }
 fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
     cancel_open(mut app)
+    if app.directory.task.thread!=0 {let _=collect(app.directory.task,true)}
     if app.m.removal.job.thread!=0 {let _=collect(app.m.removal.job,false)}
     release_browser(mut app.web)
     for d in mut app.windows {destroy_dialog(mut d)}
@@ -482,6 +485,7 @@ fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe}
     }
     service_open(mut app)
     service_remove(mut app)
+    service_directory(mut app)
     service_comments(mut app)
     service_account(mut app)
     service_past(mut app)

@@ -4,6 +4,7 @@ struct Entry {
     name: str
     folded: str = ""
     title: Vec<str> = []
+    formatted: bool = false
     video: str = ""
     dir: bool = false
     id: Identity = Identity {}
@@ -23,6 +24,17 @@ struct Library {
     page: u64 = 10
     count: u64 = 0
     loaded: bool = false
+    loading: bool = false
+    enter_when_ready: bool = false
+    restore: bool = false
+    generation: u64 = 0
+    fast: bool = false
+    ordered: u64 = 99
+    ordered_count: u64 = 0
+    retained: Map<str,Identity> = Map.new()
+    after_remove: bool = false
+    retained_top: u64 = 0
+    retained_cursor: u64 = 0
     error: str = ""
     revision: u64 = 0
 }
@@ -49,11 +61,25 @@ fn reveal(mut lib: Library) {
     if lib.cursor>=lib.top+lib.page { lib.top=lib.cursor+1-lib.page }
     clamp_top(mut lib)
 }
+fn resize_page(mut lib:Library,new_page:u64) {
+    // A selected cursor already in view should stay in view when the
+    // thumbnails grow. Scrolling away from it is an independent action.
+    let on_screen=lib.cursor>=lib.top && lib.cursor<lib.top+lib.page && lib.cursor<lib.visible.len()
+    let changed=lib.page!=new_page
+    lib.page=std.num.max(1u64,new_page)
+    if changed && on_screen && lib.count>0 {reveal(mut lib)}
+    else {clamp_top(mut lib)}
+}
 fn rebuild_library(mut lib: Library, focus: str, first: str) {
     let key = lib.prefs.sort
     let down = lib.prefs.descending
     let filter = std.text.ascii_lower_str(trim_field(lib.filter))
-    lib.rows.sort_by(|a: Entry, b: Entry| -> Ordering { compare_entry(a,b,key,down) })
+    let code=sort_code(key,down)
+    if lib.ordered!=code || lib.ordered_count!=lib.rows.len() {
+        lib.rows.sort_by(|a: Entry, b: Entry| -> Ordering { compare_entry(a,b,key,down) })
+        lib.ordered=code
+        lib.ordered_count=lib.rows.len()
+    }
     lib.visible.clear()
     lib.cursor=0
     lib.top=0
@@ -72,75 +98,110 @@ fn rebuild_library(mut lib: Library, focus: str, first: str) {
 fn sort_library(mut lib: Library, order: u64, desc: bool) {
     let focus = if lib.cursor<lib.visible.len() { at(lib,lib.cursor).name.clone() } else { "" }
     let first = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
+    let together=lib.cursor>=lib.top && lib.cursor<lib.top+lib.page && lib.count>0
     lib.prefs.sort=order
     lib.prefs.descending=desc
     rebuild_library(mut lib,focus,first)
+    if together {reveal(mut lib)}
 }
 fn read_u32_at(data: [u16], pos: u64) -> u32 {
     data[pos].to_u32() | (data[pos+1].to_u32()<<16)
 }
 
-fn enumerate(mut lib: Library) needs { Win } {
-    let dir=lib.prefs.folder.clone()
-    if !normal_dir(dir,false) { lib.error="フォルダーを確認できません。移動先を選んでください"; return }
-    lib.dir_id=get_id(dir,true)
-    // WIN32_FIND_DATAW (592 bytes). Never traverse reparse points.
-    let data: [u16;296] = [0;296]
-    let h=Win.first_file(wide(join_path(dir,"*")),mut data)
-    if h==BAD_HANDLE {
-        if Win.last_error()!=2 { lib.error="フォルダーを開けません" }
-        return
-    }
-    defer { let _ = Win.end_find(h) }
-    loop {
-        let flags=read_u32_at(data,0)
-        let name=utf16z(data[22..282])
-        if name!="." && name!=".." && name!="" && (flags & (REPARSE|6))==0 {
-            let folder=(flags & DIRECTORY)!=0
-            let video=if !folder && video_name(name) {video_id(name)} else {""}
-            let title=if !folder {split_video(name)} else {Vec.new<str>()}
-            let bytes=if folder {0u64} else {pair(read_u32_at(data,16),read_u32_at(data,14))}
-            let modified=pair(read_u32_at(data,10),read_u32_at(data,12))
-            let id=get_id(join_path(dir,name),folder)
-            let folded=std.text.ascii_lower_str(name)
-            lib.rows.push(Entry {name,folded,title:move title,video,dir:folder,id,bytes,modified})
-        }
-        if Win.next_file(h,mut data)==0 {
-            if Win.last_error()!=18 { lib.error="一覧の読み取りが中断されました" }
-            break
-        }
-    }
-}
-fn read_folder(mut lib: Library, path: str, restore: bool) needs { Win } {
+fn sort_code(key:u64,descending:bool) -> u64 {key+if descending {3u64} else {0u64}}
+
+fn read_folder(mut lib: Library, path: str, restore: bool) {
+    lib.generation+=1
+    lib.loading=true
+    lib.enter_when_ready=false
+    lib.loaded=false
+    lib.restore=restore
+    lib.fast=false
+    lib.retained=Map.new()
+    lib.after_remove=false
     lib.prefs.folder=path.clone()
+    if !restore {
+        lib.prefs.selected=""
+        lib.prefs.id=Identity {}
+        lib.prefs.top=""
+        lib.prefs.top_id=Identity {}
+    }
+    lib.dir_id=Identity {}
     lib.rows.clear()
+    lib.visible.clear()
     lib.filter=""
     lib.error=""
-    lib.loaded=true
-    enumerate(mut lib)
-    if restore {
-        let first=lib.prefs.top.clone()
-        let target=lib.prefs.selected.clone()
-        let focus=""
-        for row in mut lib.rows {
-            if row.name==target && !row.dir && same_id(row.id,lib.prefs.id) {
-                row.selected=true
-                focus=target.clone()
-                break
-            }
-        }
-        rebuild_library(mut lib,focus,first)
-        // During startup we have not measured the actual client height.
-        // Defer end-of-folder clamping to draw_main with its real page size.
-        if first!="" {
-            for i in 0..lib.visible.len() {
-                if at(lib,i).name==first {lib.top=i;break}
-            }
-        }
-    } else { rebuild_library(mut lib,"","") }
+    lib.cursor=0
+    lib.anchor=0
+    lib.top=0
+    lib.count=0
+    lib.revision+=1
 }
+
+fn publish_directory(mut lib:Library,mut result:DirectoryData,order:u64) {
+    lib.loaded=true
+    lib.loading=false
+    lib.error=result.error.clone()
+    if lib.error!="" {lib.retained=Map.new();return}
+    lib.dir_id=result.dir
+    lib.fast=result.fast
+    lib.ordered=order
+    lib.rows=move result.rows
+    result.rows=[]
+    lib.ordered_count=lib.rows.len()
+    let focus=""
+    let first=""
+    if lib.restore {
+        for row in mut lib.rows {
+            if row.name==lib.prefs.selected && !row.dir && same_id(row.id,lib.prefs.id) {
+                row.selected=true
+                focus=row.name.clone()
+            }
+            if row.name==lib.prefs.top && same_id(row.id,lib.prefs.top_id) {first=row.name.clone()}
+        }
+    }
+    if lib.after_remove {
+        for row in mut lib.rows {
+            if lib.retained.get_view(row.name) is .Some(id) {
+                if !row.dir && same_id(row.id,id) {row.selected=true}
+            }
+        }
+        lib.retained=Map.new()
+    }
+    rebuild_library(mut lib,focus,first)
+    // Actual client height may still be unknown. Clamp on the next draw.
+    if first!="" {
+        for i in 0..lib.visible.len() {
+            if at(lib,i).name==first {lib.top=i;break}
+        }
+    }
+    if lib.after_remove && lib.visible.len()>0 {
+        lib.top=lib.retained_top
+        lib.cursor=std.num.min(lib.retained_cursor,lib.visible.len()-1)
+        for i in 0..lib.visible.len() {if at(lib,i).selected {lib.cursor=i;break}}
+        lib.anchor=lib.cursor
+        reveal(mut lib)
+    }
+    lib.after_remove=false
+}
+// Parse yt-dlp columns and thumbnail IDs on first display, never for
+// 50,000 items merely because the user entered a large directory.
+fn materialize_view(mut lib:Library) {
+    let end=std.num.min(lib.visible.len(),lib.top+lib.page)
+    for pos in lib.top..end {
+        let i=lib.visible[pos]
+        if lib.rows[i].formatted || lib.rows[i].dir {continue}
+        let title=split_video(lib.rows[i].name)
+        let movie=if video_name(lib.rows[i].name) {video_id(lib.rows[i].name)} else {""}
+        lib.rows[i].title=move title
+        lib.rows[i].video=movie
+        lib.rows[i].formatted=true
+    }
+}
+
 fn snapshot_library(mut lib: Library) {
     if !lib.loaded || lib.error!="" { return }
+    lib.prefs.top_id = if lib.top<lib.visible.len() {at(lib,lib.top).id} else {Identity {}}
     lib.prefs.top = if lib.top<lib.visible.len() { at(lib,lib.top).name.clone() } else { "" }
     lib.prefs.selected=""
     lib.prefs.id=Identity {}
@@ -248,4 +309,21 @@ test "selection follows entries across sort, shift shrinks, ctrl moves, filterin
     assert lib.visible.len()==1 && at(lib,0).name=="b" && lib.count==1
     assert page_move(1,0,5,12,34)==4 && page_move(4,0,5,12,34)==9
     assert page_move(5,5,5,12,33)==0
+}
+
+test "resizing and reversing keep visible selections in view and never pull back a scrolled list" {
+    let lib=Library {page:10}
+    for i in 100..140u64 {lib.rows.push(Entry {name:"$i",folded:"$i"})}
+    rebuild_library(mut lib,"","")
+    select_row(mut lib,9,false,false,false)
+    resize_page(mut lib,5)
+    assert lib.top==5 && lib.cursor==9
+    sort_library(mut lib,0,true)
+    assert at(lib,lib.cursor).name=="109" && lib.cursor>=lib.top && lib.cursor<lib.top+lib.page
+    lib.top=2
+    resize_page(mut lib,4)
+    assert lib.top==2 && at(lib,lib.cursor).name=="109"
+    let anchor=at(lib,lib.top).name.clone()
+    sort_library(mut lib,0,false)
+    assert at(lib,lib.top).name==anchor || lib.top==last_top(lib.visible.len(),lib.page)
 }

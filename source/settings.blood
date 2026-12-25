@@ -41,6 +41,7 @@ struct PanelPrefs {
     selected: str = ""
     id: Identity = Identity {}
     top: str = ""
+    top_id: Identity = Identity {}
     last_path: str = ""
     last_id: Identity = Identity {}
     last_time: u64 = 0

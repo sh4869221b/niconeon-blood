@@ -17,7 +17,7 @@ fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let start=Win.ticks()
     while Win.ticks()-start<18000 {
         if !advance_test(mut app,10) {return false}
-        if app.m.removal.phase==REMOVE_DONE {return app.s.focus==CANCEL && area_for(app.s,ACCEPT).w==0.0}
+        if app.m.removal.phase==REMOVE_DONE && !app.m.lib.loading {return app.s.focus==CANCEL && area_for(app.s,ACCEPT).w==0.0}
     }
     false
 }
@@ -32,7 +32,7 @@ fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     for file in [keep.clone(),perm.clone(),bin.clone()] {if !atomic_write(file,"synthetic",false) {return false}}
     let current=app.m.media.clone()
     let h=app.s.hwnd
-    if !probe_drop(h,root,false) || !advance_test(mut app,150) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
+    if !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
     if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
     key_main(mut app,46,false,true,false)
     key_main(mut app,65,true,false,false)

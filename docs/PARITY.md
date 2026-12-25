@@ -30,8 +30,8 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 
 | 操作・参照元 | Blood の対応 | 検証・残る確認 |
 | --- | --- | --- |
-| フォルダー、親子移動、更新、選択、並べ替え。`folder*.go`、`app_file_panel.go` | `catalog`、`library`、`library_view`。検索、単独・範囲・追加選択、名前・日時・サイズ、開閉と可変幅 | VM、Windows と Wine で検索、ドラッグ、選択、ダブルクリック、狭幅を検査。巨大ディレクトリの応答は環境依存 |
-| 選択・先頭行・列の復元。`app_panel_state.go`、`panel_store_windows.go` | `settings`、`storage`、`library`。単独選択の識別情報、先頭の名前、ソート、比率と表示設定を保存 | Windows で独立プロセスから復元。VM と Wine で差し替えと再読み込みを検査 |
+| フォルダー、親子移動、更新、選択、並べ替え。`folder*.go`、`app_file_panel.go` | `catalog`、`directory`、`library`、`library_view`。ワーカーによる読み込みと整列、検索、単独・範囲・追加選択、名前・日時・サイズ、開閉と可変幅 | VM、Windows と Wine で検索、ドラッグ、選択、ダブルクリック、狭幅を検査。Wine で 5 万件の実ファイルと仮想表示を検査。転送データ 64 MiB、100 万項目の上限あり |
+| 選択・先頭行・列の復元。`app_panel_state.go`、`panel_store_windows.go` | `settings`、`storage`、`library`。単独選択と先頭行の名前・識別情報、ソート、比率と表示設定を保存 | Windows で独立プロセスから復元。VM と Wine で差し替えと再読み込みを検査 |
 | 5 列と中央省略。`panel_columns.go`、`panel_display.go` | `catalog`、`paint`。先頭 3 区切りと最後の区切りを使い、タイトル内の全角縦線を保持。7 種の区切り、全角空白、末尾の話数を考慮。名前は変更しない | VM と Wine の実画面。全列非表示や形式不一致は元の名前で表示 |
 | 画像サイズ、拡大。`thumbnail.go`、共有 thumbnail | `image_queue`、`thumbnail`、`library_view`。表示範囲の画像を取得、保存、WIC でデコード。行・文字も 3 段階。非表示やオフラインでは新規取得を抑制 | VM と Windows で合成画像、Wine で拡大と列操作。Wine の展開版で公開 JPEG 取得・保存を確認 |
 | ごみ箱と永久削除。`app_recycle.go`、`recycle*_windows.go`、`app_file_delete_test.go` | `file_actions`、`removals`、`menus`。別の確認、初期キャンセル、項目単位の再照合、処理中の未着手分の中止、結果一覧。**両方ともファイルのみ** | Windows で使い捨て NTFS ファイルの同一 ID の移動と完全削除。Wine でごみ箱が使えない時に元を保持。フォルダー、リンク、固定 NTFS 以外や確認不能な対象を除外 |
@@ -46,7 +46,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 公式ログイン、再確認、ログアウト。`past_login*.go`、MyGo の WebView2 | `web_host`、`web_callbacks`、`web_session`、`account`。公式ページに限定した専用プロファイル。前回の結果と目標に従って再確認。消去未完了時は再開を抑止 | Windows のローカルページ、環境初期化、配色、消去。実認証・再起動後の再確認・ログアウトは未確認 |
 | 目標件数、取得停止と再開制限。`past_comments.go`、`past_page.js`、`past_pages_test.go` | `official_page`、`web_script`、`past_history`、`past_flow`。目標 0～1,200。1 分以上、最大 3 ページ、各 500 件まで。拒否・集中・重複・不正な範囲・取消で停止 | Node と VM の模擬応答、Windows の保存検査。本人のアカウントでの取得は未確認 |
 | 一覧と NG。`app_comment_window.go`、`poster*.go`、`text_filters.go` | `moderation`、`lists`、`dialog_events`、`pointer`。独立一覧、記録位置へ移動、ドラッグ登録、登録の取消、解除、本文正規表現の編集 | VM と Windows の一覧、NG、式、シーク。正規表現は Blood pkg/regex の範囲で、Go の全構文との互換性は保証しない |
-| 位置・色・サイズ・衝突。`native_danmaku*.go`、共有 commenttext / danmaku | `style`、`placement`、`overlay`。DirectWrite の実測、上・下固定、移動と追い越し、余白を詰める順、混雑時の重なり量と負荷の制限 | VM と Wine の合成弾幕、Windows の同期デモ。空間が足りない場合は重なりが発生する |
+| 位置・色・サイズ・衝突。`native_danmaku*.go`、共有 commenttext / danmaku | `style`、`placement`、`overlay`、`caption_image`。DirectWrite の実測、上・下固定、移動と追い越し、余白を詰める順、混雑時の重なり量と負荷の制限 | VM と Wine の合成弾幕、Windows の同期デモ。空間が足りない場合は重なりが発生する |
 | 表示周期とシーク。`danmaku_clock_test.go`、`danmaku_frames_windows_test.go` | `clock`、`overlay`、`main`。音声またはメディア時計で位置を決め、画面同期か 30 / 60 / 120 fps の周期で更新。後方移動やフィルター変更で再構築 | VM、Windows、Wine。2 倍速を含めて基準時刻とサンプル間隔を比較。高リフレッシュレートでの滑らかさは実機待ち |
 | ヒートマップ。`comment_density.go`、共有 density | `comment_flow`、`controls`、`layout`。記録時刻を幅と動画長から集計。NG 後に再集計し、読み込み中・未取得・0 件・保存履歴を区別 | VM、Windows の同名コメント、Wine で区間表示とクリック。実サービスの差分更新は実機待ち |
 

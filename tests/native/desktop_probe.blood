@@ -36,7 +36,7 @@ fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     while Win.ticks()-now<20000 {
         if player_step(mut app,now)!=0 {return false}
-        if app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending && app.flow.job.thread==0 {return true}
+        if !app.m.lib.loading && app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending && app.flow.job.thread==0 {return true}
     }
     false
 }

@@ -176,7 +176,7 @@ fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.U
     let row_h=grid_size(lib.prefs)
     let n=lib.visible.len()
     if n==0 {
-        let msg=if lib.error!="" {lib.error.clone()} else if lib.filter!="" {"一致する項目がありません"} else {"このフォルダーは空です"}
+        let msg=if lib.loading {"フォルダーを読み込んでいます…"} else if lib.error!="" {lib.error.clone()} else if lib.filter!="" {"一致する項目がありません"} else {"このフォルダーは空です"}
         fit_label(mut s,inset(list,14.0),msg,13.0,if lib.error!="" {t.danger} else {t.muted},false)
     }
     clip(p,list)
@@ -193,7 +193,8 @@ fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.U
     }
     unclip(p)
     box(p,rect(0.0,r.h-35.0,r.w,1.0),t.line)
-    label(mut s,rect(15.0,r.h-32.0,r.w-24.0,29.0),"$n 件     ·     ${lib.count} 件選択",12.0,t.muted)
+    let tally=if lib.loading {"読み込み中…"} else {"$n 件     ·     ${lib.count} 件選択"}
+    label(mut s,rect(15.0,r.h-32.0,r.w-24.0,29.0),tally,12.0,t.muted)
     unclip(p)
     let strong=s.hot==SPLIT || s.focus==SPLIT || s.down==SPLIT
     box(p,rect(r.w-1.0,0.0,if strong {2.0f32} else {1.0f32},r.h),if strong {t.accent} else {t.line})
