@@ -1,20 +1,44 @@
 namespace player
 
-priv const SIDECAR:u64=1
-priv const MANUAL_FILE:u64=2
-priv const PUBLIC:u64=3
-priv const CACHE:u64=4
-priv const STORE:u64=5
-priv const SAVE_HISTORY:u64=6
+priv const OP_CANCELLED: str = "更新をキャンセルしました"
 
-priv const OP_CANCELLED:str="更新をキャンセルしました"
+/// Requests and provenance are distinct. A snapshot write never becomes a
+/// displayed source, and the demo never becomes a network operation.
+@derive(Copy, Eq, std.Json)
+priv enum Lookup { Sidecar, Manual, Public, Cache, ShowHistory, AddHistory, RefreshHistory }
+
+@derive(Copy, Eq, std.Json)
+priv enum CommentTask { Load(Lookup), Store }
+
+@derive(Copy, Eq)
+priv enum CommentSource { Unread, Demo, Loaded(Lookup), Past }
+
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
 priv struct CommentQuery {
-    op:u64
-    profile:str
-    video:str
-    file:str=""
-    rows:Vec<Comment>=[]
+    op: CommentTask
+    profile: str
+    video: str
+    file: str = ""
+    rows: Vec<Comment> = []
+}
+
+priv fn needs_network(op: Lookup) -> bool {
+    match op {
+        .Public | .RefreshHistory => true
+        .Sidecar | .Manual | .Cache | .ShowHistory | .AddHistory => false
+    }
+}
+
+priv fn lookup_caption(op: Lookup) -> str {
+    match op {
+        .Sidecar => "同名ファイルを確認中…"
+        .Manual => "ファイルを読み込み中…"
+        .Cache => "保存分を確認中…"
+        .Public => "公開コメントを取得中…"
+        .ShowHistory => "履歴を読み込み中…"
+        .AddHistory | .RefreshHistory => "履歴を更新中…"
+    }
 }
 
 priv fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {Win} {
@@ -30,44 +54,50 @@ priv fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {W
 priv fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
     query_comments_guarded(q,stop,0)
 }
-priv fn query_comments_guarded(q:CommentQuery,stop:u64,gate:u64) -> CommentData needs {Win} {
-    if cancelled(stop) {return CommentData {}}
-    let s=signer(q.profile)
-    defer {close_signer(mut s)}
-    if q.op==SIDECAR || q.op==MANUAL_FILE {return file_comments(q,s,stop)}
-    if !valid_id(q.video) {return CommentData {error:"動画IDを指定してください"}}
-    if q.op==PUBLIC {
-        let batch=guest_batch(q.video,stop)
-        if cancelled(stop) {return CommentData {}}
-        return bind_batch(mut batch,s,false)
+priv fn query_comments_guarded(q: CommentQuery, stop: u64, gate: u64) -> CommentData needs { Win } {
+    if cancelled(stop) { return CommentData {} }
+    let s = signer(q.profile)
+    defer { close_signer(mut s) }
+    if !(q.op is .Load(.Sidecar) | .Load(.Manual)) && !valid_id(q.video) {
+        return CommentData { error: "動画IDを指定してください" }
     }
-    let history=q.op==HISTORY_SHOW || q.op==HISTORY_ADD || q.op==HISTORY_REFRESH || q.op==SAVE_HISTORY
-    let base=cache_read(q.profile,q.video,history,s)
-    if cancelled(stop) {return CommentData {}}
-    if q.op==STORE {
-        if !cache_write(mut base,q.video,false,q.rows,s,CommitGuard {stop,gate}) {
-            return CommentData {error:if !base.data.ok && !base.data.missing {CACHE_BAD} else {CACHE_FAILED}}
+    let base = match q.op {
+        .Load(.Sidecar) | .Load(.Manual) => return file_comments(q, s, stop)
+        .Load(.Public) => {
+            let batch = guest_batch(q.video, stop)
+            if cancelled(stop) { return CommentData {} }
+            return bind_batch(mut batch, s, false)
         }
-        return CommentData {ok:true,saved:true}
+        .Load(.Cache) | .Store => cache_read(q.profile, q.video, false, s)
+        .Load(.ShowHistory) | .Load(.AddHistory) | .Load(.RefreshHistory) => cache_read(q.profile, q.video, true, s)
     }
-    if q.op==HISTORY_REFRESH {
-        if !base.data.ok {return base.data.clone()}
-        let batch=guest_batch(q.video,stop)
-        let fresh=bind_batch(mut batch,s,false)
-        if fresh.error!="" {return CommentData {error:fresh.error.clone()}}
-        if !fresh.complete {return CommentData {error:"取得範囲を確認できないため履歴を更新しませんでした"}}
-        if fresh.rows.len()==0 {return base.data.clone()}
-        return append_history(mut base,q.video,fresh.rows,s,CommitGuard {stop,gate})
+    if cancelled(stop) { return CommentData {} }
+    let guard = CommitGuard { stop, gate }
+    if q.op is .Store {
+        if !cache_write(mut base, q.video, false, q.rows, s, guard) {
+            return CommentData { error: if !base.data.ok && !base.data.missing { CACHE_BAD } else { CACHE_FAILED } }
+        }
+        return CommentData { ok: true, saved: true }
     }
-    if q.op==HISTORY_ADD || q.op==SAVE_HISTORY {return append_history(mut base,q.video,q.rows,s,CommitGuard {stop,gate})}
-    base.data.clone()
+    if q.op is .Load(.RefreshHistory) {
+        if !base.data.ok { return move base.data }
+        let batch = guest_batch(q.video, stop)
+        let fresh = bind_batch(mut batch, s, false)
+        if fresh.error != "" { return CommentData { error: move fresh.error } }
+        if !fresh.complete { return CommentData { error: "取得範囲を確認できないため履歴を更新しませんでした" } }
+        if fresh.rows.len() == 0 { return move base.data }
+        return append_history(mut base, q.video, fresh.rows, s, guard)
+    }
+    if q.op is .Load(.AddHistory) { return append_history(mut base, q.video, q.rows, s, guard) }
+    move base.data
 }
+
 @c_fn("bn_fetch")
 pub fn worker(p:u64) -> u32 {
     provide {std.Unsafe} {provide {Win} {
         let stop=std.ffi.Ptr.from_raw<u64>(p).read()
-        let q=std.json.decode_bytes<CommentQuery>(input_copy(p)) ?? CommentQuery {op:0,profile:"",video:""}
-        if q.op==0 || cancelled(stop) {return 1u32}
+        let q = std.json.decode_bytes<CommentQuery>(input_copy(p)) ?? return 1u32
+        if cancelled(stop) { return 1u32 }
         let result=query_comments_guarded(q,stop,p+COMMIT_LOCK)
         if !cancelled(stop) {publish_result(p,std.json.encode(result))}
         0u32
@@ -78,4 +108,22 @@ priv fn send_query(q:CommentQuery) -> Job needs {Win,Callbacks,std.Unsafe} {
 }
 priv fn receive_comments(mut job: Job) -> CommentData needs {Win,std.Unsafe} {
     std.json.decode_bytes<CommentData>(collect(mut job, .Receive)) ?? CommentData {error:"コメントを処理できませんでした"}
+}
+
+test "a worker can only request a known lookup or save a snapshot" {
+    let lookups: Vec<Lookup> = [.Sidecar, .Manual, .Cache, .Public, .ShowHistory, .AddHistory, .RefreshHistory]
+    for lookup in lookups {
+        let q = CommentQuery { op: .Load(lookup), profile: "test", video: "sm9" }
+        let decoded = std.json.decode<CommentQuery>(std.json.encode(q))?
+        assert decoded.op == q.op && lookup_caption(lookup) != ""
+        assert needs_network(lookup) == (lookup is .Public | .RefreshHistory)
+        assert local_source(CommentFlow { source: .Loaded(lookup) }) == (lookup is .Sidecar | .Manual)
+        assert history_view(CommentFlow { source: .Loaded(lookup) }) ==
+            (lookup is .ShowHistory | .AddHistory | .RefreshHistory)
+    }
+    let payload = std.json.encode(CommentQuery { op: .Store, profile: "test", video: "sm9" })
+    assert std.json.decode<CommentQuery>(payload)?.op is .Store
+    assert (try std.json.decode<CommentQuery>(r#"{"op":3,"profile":"test","video":"sm9"}"#)) is .Err(_)
+    assert (try std.json.decode<CommentQuery>(payload.replace("\"op\"", "\"command\""))) is .Err(_)
+    assert history_view(CommentFlow { source: .Past })
 }

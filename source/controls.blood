@@ -14,10 +14,15 @@ priv fn header_source(title:Rect,measured:f32) -> Rect {
     if title.w<90.0 || measured<=0.0 {return Rect {}}
     rect(title.x-3.0,title.y+25.0,minf(title.w+3.0,measured+32.0),21.0)
 }
-priv fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
-    let name=match source {
-        SIDECAR=>"同名ファイル",MANUAL_FILE=>"ファイル",PUBLIC=>"公開",CACHE=>"保存分",DEMO=>"同期デモ",
-        HISTORY_ADD | HISTORY_REFRESH | SAVE_HISTORY | HISTORY_SHOW=>"履歴",_=>""
+priv fn brief_source(source: CommentSource,count:u64,offline:bool,hidden:bool) -> str {
+    let name = match source {
+        .Loaded(.Sidecar) => "同名ファイル"
+        .Loaded(.Manual) => "ファイル"
+        .Loaded(.Public) => "公開"
+        .Loaded(.Cache) => "保存分"
+        .Demo => "同期デモ"
+        .Loaded(.AddHistory) | .Loaded(.RefreshHistory) | .Loaded(.ShowHistory) | .Past => "履歴"
+        .Unread => ""
     }
     if name=="" {return ""}
     let extra=if hidden {" · 弾幕オフ"} else if offline {" · オフライン"} else {""}
@@ -26,9 +31,9 @@ priv fn brief_source(source:u64,count:u64,offline:bool,hidden:bool) -> str {
 // A centred ellipsis can hide the count even after shortening the
 // provenance. Measure each complete alternative before drawing the link.
 // Keep alerts intact and retain the full text in the keyboard/mouse hint.
-priv fn source_caption(mut s:Screen,status:str,id:u64,n:u64,offline:bool,hidden:bool,warning:bool,width:f32) -> str needs {Com,std.Unsafe} {
+priv fn source_caption(mut s:Screen,status:str,id: CommentSource,n:u64,offline:bool,hidden:bool,warning:bool,width:f32) -> str needs {Com,std.Unsafe} {
     let room=width-29.0
-    if warning || id==0 || text_glyph(mut s,status,11.5,false).w<=room {return status.clone()}
+    if warning || id is .Unread || text_glyph(mut s,status,11.5,false).w<=room {return status.clone()}
     let brief=brief_source(id,n,offline,hidden)
     if brief=="" {return status.clone()}
     if text_glyph(mut s,brief,11.5,false).w<=room {return brief}
@@ -53,7 +58,7 @@ priv fn identity_link(mut s:Screen,r:Rect,text:str) needs {Com,std.Unsafe} {
     draw_text(mut s,rect(r.x+6.0,r.y,r.w-23.0,r.h),text,11.5,ink,0,false)
     chevron(s.paint,right(r)-8.0,cy(r),3.0,0.0,ink)
 }
-priv fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id:u64,web:Browser) needs { Com,std.Unsafe } {
+priv fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source_id: CommentSource,web:Browser) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
     let r=f.header
@@ -251,10 +256,10 @@ test "narrow player status keeps the source and actual count above the video" {
     let link=header_source(name,550.0)
     assert link.y>=name.y+24.0 && right(link)<=right(name) && bottom(link)<54.0
     assert header_source(rect(0.0,0.0,44.0,54.0),200.0).w==0.0
-    assert brief_source(SIDECAR,2,true,false)=="同名ファイル 2 件 · オフライン"
-    assert brief_source(CACHE,0,false,true)=="保存分 0 件 · 弾幕オフ"
-    assert brief_source(HISTORY_REFRESH,1200,false,false)=="履歴 1200 件"
-    assert brief_source(0,0,false,false)==""
+    assert brief_source(.Loaded(.Sidecar),2,true,false)=="同名ファイル 2 件 · オフライン"
+    assert brief_source(.Loaded(.Cache),0,false,true)=="保存分 0 件 · 弾幕オフ"
+    assert brief_source(.Loaded(.RefreshHistory),1200,false,false)=="履歴 1200 件"
+    assert brief_source(.Unread,0,false,false)==""
 }
 
 test "the title cannot overlap the clock, buttons or NG drop target" {

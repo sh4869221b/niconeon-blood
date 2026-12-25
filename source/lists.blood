@@ -52,7 +52,7 @@ priv fn center_row(mut d:Dialog,index:u64) {
     d.s.dirty=true
 }
 priv fn history_view(flow:CommentFlow) -> bool {
-    flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
+    flow.source is .Loaded(.ShowHistory) | .Loaded(.AddHistory) | .Loaded(.RefreshHistory) | .Past
 }
 priv fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     let name=if app.m.media=="" {"動画が選択されていません"} else {basename(app.m.media).to_owned()}
@@ -248,23 +248,23 @@ priv fn empty_reading(m:Model,flow:CommentFlow) -> str {
     if lookup_busy(flow) {return "コメントを確認しています…"}
     if m.all.len()!=0 {return "すべてのコメントが非表示になっています"}
     if awaiting_visibility(flow,m.config) {return "弾幕をオンにすると公開コメントを取得します"}
-    if flow.source!=0 {return "読み込んだコメントは 0 件です"}
+    if !(flow.source is .Unread) {return "読み込んだコメントは 0 件です"}
     if m.video_id=="" {return "メニューからコメントファイルか動画IDを指定してください"}
     if m.config.offline {return "オフラインで使えるコメントがありません"}
     "表示できるコメントはありません"
 }
 test "empty list explains hidden automatic requests, zero, offline and filtering" {
     let m=Model {media:"file.mp4",video_id:"sm9"}
-    let f=CommentFlow {want_online:true}
+    let f=CommentFlow {intent: .Automatic}
     m.config.comments=false
     assert empty_reading(m,f).contains("弾幕をオン")
-    f.op=CACHE
+    f.op = .Some(.Cache)
     assert empty_reading(m,f).contains("確認")
-    f.op=0
-    f.want_online=false
+    f.op = .None
+    f.intent = .None
     m.config.offline=true
     assert empty_reading(m,f).contains("オフライン")
-    f.source=CACHE
+    f.source = .Loaded(.Cache)
     assert empty_reading(m,f).contains("0 件")
     m.all=[Comment {ms:0,body:"hidden"}]
     assert empty_reading(m,f).contains("非表示")

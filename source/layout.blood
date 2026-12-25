@@ -251,7 +251,7 @@ test "heatmap records actual time, excludes end, spans at least one second" {
 
 priv fn density_status(m:Model,flow:CommentFlow,ms:u64) -> str {
     let loading=lookup_busy(flow) || flow.past.phase!=0
-    if flow.source==0 && m.all.len()==0 && !m.demo {
+    if flow.source is .Unread && m.all.len()==0 && !m.demo {
         let state=if loading {"取得中"} else {"未取得"}
         return "${time_text(ms)}   ·   コメント $state"
     }
@@ -266,11 +266,11 @@ test "density hover distinguishes loading, unrequested, cached, filtered zero an
     assert density_status(model,flow,1600).contains("未取得")
     flow.job.thread=1
     assert density_status(model,flow,1600).contains("取得中")
-    flow.source=CACHE
+    flow.source = .Loaded(.Cache)
     assert density_status(model,flow,1600).contains("0 件   ·   更新中")
     flow.job=Job {}
     model.heat=histogram([Comment {ms:1600,body:"テスト"}],12000,300.0)
-    flow.source=HISTORY_SHOW
+    flow.source = .Loaded(.ShowHistory)
     assert density_status(model,flow,1600).ends_with("1 件")
     assert density_status(model,flow,12000).ends_with("0 件")
 }

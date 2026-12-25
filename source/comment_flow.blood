@@ -1,15 +1,16 @@
 namespace player
 
+@derive(Copy, Eq)
+priv enum FetchIntent { None, Automatic, Explicit }
+
 priv struct CommentFlow {
     job:Job=Job {}
     snapshot:u64=0
-    explicit_fetch:bool=false
+    intent: FetchIntent = .None
     stale:Vec<Job>=[]
-    op:u64=0
-    source:u64=0
-    probe:bool=false
-    auto:bool=false
-    want_online:bool=false
+    op: Option<Lookup> = .None
+    source: CommentSource = .Unread
+    auto: bool = false
     blocked:bool=false
     seed:bool=false
     id_from_file:bool=false
@@ -19,17 +20,14 @@ priv struct CommentFlow {
     page_result:str=""
     past_summary:str=""
     warning:str=""
-    since:u64=0
     revision:u64=0
     last_heat_width:u64=0
 }
 priv fn stop_lookup(mut flow:CommentFlow) needs {Win} {
     discard_past(mut flow)
     retire(mut flow.stale,mut flow.job)
-    flow.explicit_fetch=false
-    flow.op=0
-    flow.want_online=false
-    flow.probe=false
+    flow.intent = .None
+    flow.op = .None
 }
 priv fn end_lookup(mut flow:CommentFlow) needs {Win} {
     stop_lookup(mut flow)
@@ -98,7 +96,7 @@ test "empty player has no separator or stale comments or audio label after a set
 priv fn refresh_badge(mut app:App) {
     let tag=source_heading(app.m.source,app.flow,app.p.audio_ok)
     let counts=""
-    if app.flow.source!=0 {
+    if !(app.flow.source is .Unread) {
         let n=app.m.rows.len()
         let count=app.m.all.len()
         let amount=if n==count {"$n 件"} else {"$n / $count 件"}
@@ -124,44 +122,46 @@ priv fn refresh_badge(mut app:App) {
 priv fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {
     valid_id(id) && !hidden && !offline && !sidecar_failed
 }
-priv fn lookup_busy(flow:CommentFlow) -> bool {
-    flow.job.thread!=0 || flow.op==CACHE
+priv fn lookup_busy(flow: CommentFlow) -> bool {
+    // Cache also represents a read waiting for its writer to finish.
+    flow.job.thread != 0 || flow.op is .Some(.Cache)
 }
-priv fn fetch_ready(flow:CommentFlow,id:str,comments:bool,offline:bool) -> bool {
-    !lookup_busy(flow) && flow.want_online && can_fetch(id,!comments && !flow.explicit_fetch,offline,flow.blocked)
+
+priv fn fetch_ready(flow: CommentFlow, id: str, comments: bool, offline: bool) -> bool {
+    !lookup_busy(flow) && !(flow.intent is .None) &&
+        can_fetch(id, !comments && !(flow.intent is .Explicit), offline, flow.blocked)
 }
-priv fn awaiting_visibility(flow:CommentFlow,c:Settings) -> bool {
-    !c.comments && !c.offline && !flow.explicit_fetch && flow.want_online && !flow.blocked && !lookup_busy(flow)
+
+priv fn awaiting_visibility(flow: CommentFlow, c: Settings) -> bool {
+    !c.comments && !c.offline && flow.intent is .Automatic && !flow.blocked && !lookup_busy(flow)
 }
-priv fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
-    retire(mut app.flow.stale,mut app.flow.job)
-    app.flow.op=0
+
+priv fn start_lookup(mut app: App, op: Lookup, file: str) needs { Win, Callbacks, std.Unsafe } {
+    retire(mut app.flow.stale, mut app.flow.job)
+    app.flow.op = .None
     if app.flow.stale.len()>6 {
-        app.flow.want_online=false
+        app.flow.intent = .None
         app.flow.detail="処理中の通信が終了してから再試行してください"
         refresh_badge(mut app)
         return
     }
-    if (op==PUBLIC || op==HISTORY_REFRESH) && app.m.config.offline {return}
-    if op==CACHE && saving_id(app.saves,app.m.video_id) {
-        app.flow.op=CACHE
+    if needs_network(op) && app.m.config.offline {return}
+    if op is .Cache && saving_id(app.saves,app.m.video_id) {
+        app.flow.op = .Some(.Cache)
         app.flow.detail="最新のコメントの保存を待っています…"
         refresh_badge(mut app)
         return
     }
-    let q=CommentQuery {op,profile:app.m.profile.clone(),video:app.m.video_id.clone(),file:file.clone()}
-    if op==HISTORY_ADD {q.rows=app.m.all.clone()}
-    app.flow.op=op
-    app.flow.since=Win.ticks()
-    app.flow.job=send_query(q)
-    app.flow.detail=match op {
-        SIDECAR=>"同名ファイルを確認中…",MANUAL_FILE=>"ファイルを読み込み中…",
-        CACHE=>"保存分を確認中…", PUBLIC=>"公開コメントを取得中…",
-        HISTORY_SHOW=>"履歴を読み込み中…",_=>"履歴を更新中…"
+    let q = CommentQuery {
+        op: .Load(op), profile: app.m.profile.clone(), video: app.m.video_id.clone(), file: file.clone()
     }
+    if op is .AddHistory { q.rows = app.m.all.clone() }
+    app.flow.op = .Some(op)
+    app.flow.job = send_query(q)
+    app.flow.detail = lookup_caption(op)
     if app.flow.job.thread==0 {
-        app.flow.op=0
-        app.flow.want_online=false
+        app.flow.op = .None
+        app.flow.intent = .None
         app.flow.detail="コメント処理を開始できませんでした"
     }
     refresh_badge(mut app)
@@ -171,9 +171,8 @@ priv fn begin_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     clear_rows(mut app.m)
     app.flow.id_from_file=valid_id(app.m.video_id)
     app.flow.auto=true
-    app.flow.probe=true
     let file="${stem(app.m.media)}.comments.json"
-    start_lookup(mut app,SIDECAR,file)
+    start_lookup(mut app, .Sidecar, file)
 }
 priv fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
     if app.m.media=="" || app.m.demo || !valid_id(id) {return}
@@ -189,93 +188,107 @@ priv fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
         app.flow.seed=seed
     }
     app.m.video_id=id.clone()
-    app.flow.want_online=!app.m.config.offline
-    app.flow.explicit_fetch=app.flow.want_online
+    app.flow.intent = if app.m.config.offline { .None } else { .Explicit }
     app.m.notice=""
-    start_lookup(mut app,CACHE,"")
+    start_lookup(mut app, .Cache, "")
 }
-priv fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
-    let source=match op {
-        SIDECAR=>if result.matched {"同名ファイル · ID一致"} else {"同名ファイル · ID未照合"},
-        MANUAL_FILE=>if result.matched {"ファイル · ID一致"} else {"ファイル · ID未照合"},
-        CACHE=>"保存分", PUBLIC=>if result.complete {"公開コメント"} else {"公開コメント · 一部"},
-        HISTORY_ADD | HISTORY_REFRESH | SAVE_HISTORY=>"履歴 · +${result.added} 件",_=>"履歴"
+priv fn source_label(source: CommentSource, result: CommentData) -> str {
+    match source {
+        .Unread => ""
+        .Demo => "同期デモ · 通信なし"
+        .Loaded(.Sidecar) => if result.matched { "同名ファイル · ID一致" } else { "同名ファイル · ID未照合" }
+        .Loaded(.Manual) => if result.matched { "ファイル · ID一致" } else { "ファイル · ID未照合" }
+        .Loaded(.Cache) => "保存分"
+        .Loaded(.Public) => if result.complete { "公開コメント" } else { "公開コメント · 一部" }
+        .Loaded(.ShowHistory) => "履歴"
+        .Loaded(.AddHistory) | .Loaded(.RefreshHistory) | .Past => "履歴 · +${result.added} 件"
     }
-    if op!=CACHE || !app.flow.blocked {app.flow.warning=result.warning.clone()}
-    app.flow.source=op
-    app.flow.snapshot=0
-    app.flow.seed=op==PUBLIC && result.complete && history_valid(result.rows)
-    app.flow.saved=""
-    app.flow.past_summary=""
-    app.m.source=source
-    app.m.all=result.rows.clone()
+}
+
+priv fn install_rows(mut app: App, source: CommentSource, move result: CommentData)
+    needs { Win, Callbacks, std.Unsafe }
+{
+    let public = source is .Loaded(.Public)
+    let complete = result.complete
+    app.m.source = source_label(source, result)
+    if !(source is .Loaded(.Cache)) || !app.flow.blocked { app.flow.warning = move result.warning }
+    app.flow.source = source
+    app.flow.snapshot = 0
+    app.flow.seed = public && complete && history_valid(result.rows)
+    app.flow.saved = ""
+    app.flow.past_summary = ""
+    app.m.all = move result.rows
     apply_filters(mut app)
-    if op==PUBLIC {plan_past(mut app)}
-    if op==PUBLIC && result.complete && !app.m.config.offline {
-        accept_snapshot(mut app)
-    }
+    if public { plan_past(mut app) }
+    if public && complete && !app.m.config.offline { accept_snapshot(mut app) }
 }
-priv fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
-    app.flow.detail=""
-    if op==SIDECAR {
-        app.flow.probe=false
-        if !result.ok {
-            app.flow.blocked=!result.missing
-            if !result.missing {app.flow.warning="同名ファイル   ${result.error}"}
-            if valid_id(app.m.video_id) {
-                app.flow.want_online=!app.m.config.offline && !app.flow.blocked
-                start_lookup(mut app,CACHE,"")
-            } else {refresh_badge(mut app)}
-            return
-        }
+
+priv fn resolved_lookup(mut app: App, op: Lookup, move result: CommentData)
+    needs { Win, Callbacks, std.Unsafe }
+{
+    app.flow.detail = ""
+    if op is .Sidecar && !result.ok {
+        app.flow.blocked = !result.missing
+        if !result.missing { app.flow.warning = "同名ファイル   ${result.error}" }
+        if valid_id(app.m.video_id) {
+            app.flow.intent = if app.m.config.offline || app.flow.blocked { .None } else { .Automatic }
+            start_lookup(mut app, .Cache, "")
+        } else { refresh_badge(mut app) }
+        return
     }
     if result.ok {
-        install_rows(mut app,op,mut result)
-    } else if op==CACHE {
-        if !app.flow.blocked && (!result.missing || app.m.config.offline) {app.flow.warning=result.error.clone()}
+        install_rows(mut app, .Loaded(op), move result)
+    } else if op is .Cache {
+        if !app.flow.blocked && (!result.missing || app.m.config.offline) { app.flow.warning = move result.error }
+    } else if op is .Public && app.flow.source is .Loaded(.Cache) {
+        app.flow.warning = "${result.error}。保存分を表示しています"
     } else {
-        app.flow.warning=result.error.clone()
-        if op==PUBLIC && app.flow.source==CACHE {app.flow.warning="${result.error}。保存分を表示しています"}
+        app.flow.warning = move result.error
     }
     refresh_badge(mut app)
 }
+
 priv fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     reap(mut app.flow.stale, .Ready)
     service_saves(mut app,false)
-    if app.flow.op==CACHE && app.flow.job.thread==0 && !saving_id(app.saves,app.m.video_id) {
-        start_lookup(mut app,CACHE,"")
+    if app.flow.op is .Some(.Cache) && app.flow.job.thread == 0 && !saving_id(app.saves, app.m.video_id) {
+        start_lookup(mut app, .Cache, "")
     }
     if ready_job(app.flow.job) {
-        let op=app.flow.op
-        let result=receive_comments(mut app.flow.job)
-        app.flow.op=0
-        resolved_lookup(mut app,op,mut result)
+        let result = receive_comments(mut app.flow.job)
+        if app.flow.op.take() is .Some(op) { resolved_lookup(mut app, op, move result) }
     }
-    if fetch_ready(app.flow,app.m.video_id,app.m.config.comments,app.m.config.offline) {
-        app.flow.want_online=false
-        app.flow.explicit_fetch=false
-        start_lookup(mut app,PUBLIC,"")
+    if fetch_ready(app.flow, app.m.video_id, app.m.config.comments, app.m.config.offline) {
+        app.flow.intent = .None
+        start_lookup(mut app, .Public, "")
     }
 }
-priv fn online_changed(mut app:App) needs {Win,Callbacks,std.Unsafe} {
-    let flow=app.flow
-    let local=flow.source==SIDECAR || flow.source==MANUAL_FILE || flow.op==SIDECAR || flow.op==MANUAL_FILE
-    let history=flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
-    app.flow.explicit_fetch=false
+
+priv fn local_source(flow: CommentFlow) -> bool {
+    (flow.source is .Loaded(.Sidecar) | .Loaded(.Manual)) ||
+        (flow.op is .Some(.Sidecar) | .Some(.Manual))
+}
+
+priv fn online_changed(mut app: App) needs { Win, Callbacks, std.Unsafe } {
+    let local = local_source(app.flow)
+    let history = history_view(app.flow)
     if app.m.config.offline {
         cancel_saves(mut app)
-        app.flow.want_online=false
-        if app.flow.op==PUBLIC || app.flow.op==HISTORY_REFRESH {
-            retire(mut app.flow.stale,mut app.flow.job)
-            app.flow.op=0
-            app.flow.detail=""
+        app.flow.intent = .None
+        if app.flow.op is .Some(op) && needs_network(op) {
+            retire(mut app.flow.stale, mut app.flow.job)
+            app.flow.op = .None
+            app.flow.detail = ""
         }
-        if !local && !history && app.flow.source==0 && !lookup_busy(app.flow) && valid_id(app.m.video_id) {
-            start_lookup(mut app,CACHE,"")
+        if !local && !history && app.flow.source is .Unread && !lookup_busy(app.flow) && valid_id(app.m.video_id) {
+            start_lookup(mut app, .Cache, "")
         }
-    } else if !local && !history && !app.flow.blocked && valid_id(app.m.video_id) {app.flow.want_online=true}
+    } else if !local && !history && !app.flow.blocked && valid_id(app.m.video_id) {
+        app.flow.intent = .Automatic
+    }
     refresh_badge(mut app)
 }
+
 priv fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
     if id==CANCEL_FETCH {
         stop_lookup(mut app.flow)
@@ -284,11 +297,17 @@ priv fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
         return
     }
     if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || lookup_busy(app.flow) || app.flow.past.phase!=0 {return}
-    if id==HISTORY_ADD && !app.flow.seed {return}
-    if id==HISTORY_REFRESH && app.m.config.offline {return}
-    app.flow.auto=false
-    app.flow.want_online=false
-    start_lookup(mut app,id,"")
+    let op: Lookup = match id {
+        HISTORY_SHOW => .ShowHistory
+        HISTORY_ADD => .AddHistory
+        HISTORY_REFRESH => .RefreshHistory
+        _ => return
+    }
+    if op is .AddHistory && !app.flow.seed { return }
+    if needs_network(op) && app.m.config.offline { return }
+    app.flow.auto = false
+    app.flow.intent = .None
+    start_lookup(mut app, op, "")
 }
 test "invalid local files, offline or hidden overlays never initiate automatic guest fetch" {
     assert !can_fetch("sm9",false,false,true)
@@ -299,14 +318,14 @@ test "invalid local files, offline or hidden overlays never initiate automatic g
 }
 
 test "explicit ID or refresh works with the overlay hidden, automatic work waits for it" {
-    let f=CommentFlow {want_online:true}
+    let f=CommentFlow {intent: .Automatic}
     assert !fetch_ready(f,"sm9",false,false) && fetch_ready(f,"sm9",true,false)
-    f.explicit_fetch=true
+    f.intent = .Explicit
     assert fetch_ready(f,"sm9",false,false)
     assert !fetch_ready(f,"sm9",true,true) && !fetch_ready(f,"sm9",false,true)
-    f.op=CACHE
+    f.op = .Some(.Cache)
     assert !fetch_ready(f,"sm9",true,false) && lookup_busy(f)
-    f.op=0
+    f.op = .None
     f.blocked=true
     assert !fetch_ready(f,"sm9",true,false)
 }
@@ -315,8 +334,8 @@ test "unread comments are distinct from a valid empty source and the video filte
     let f=CommentFlow {}
     assert source_heading("",f,true)=="コメント未取得"
     assert source_heading("",f,false)=="コメント未取得 · 音声なし"
-    f.op=CACHE
+    f.op = .Some(.Cache)
     assert source_heading("",f,true)=="コメント"
-    f.source=CACHE
+    f.source = .Loaded(.Cache)
     assert source_heading("保存分",f,true)=="保存分"
 }

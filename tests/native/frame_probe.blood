@@ -83,12 +83,12 @@ priv fn probe_header_count(mut s:Screen) -> bool needs {Com,std.Unsafe} {
     for width in [90.0f32,115.0f32,141.0f32,210.0f32,450.0f32] {
         for n in [0u64,2u64,15000u64] {
             let full="同名ファイル · ID一致  $n 件   ·   オフライン"
-            let text=source_caption(mut s,full,SIDECAR,n,true,false,false,width)
+            let text=source_caption(mut s,full,.Loaded(.Sidecar),n,true,false,false,width)
             let w=text_glyph(mut s,text,11.5,false).w
             let link=header_source(rect(58.0,3.0,width,48.0),w)
             if !text.contains("$n 件") || w>link.w-31.0 {return false}
             if width>=450.0 && text!=full {return false}
-            if source_caption(mut s,full,SIDECAR,n,true,false,true,width)!=full {return false}
+            if source_caption(mut s,full,.Loaded(.Sidecar),n,true,false,true,width)!=full {return false}
         }
     }
     true

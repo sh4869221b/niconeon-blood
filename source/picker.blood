@@ -144,7 +144,7 @@ priv fn service_picker(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         }
         stop_lookup(mut app.flow)
         app.flow.auto=false
-        start_lookup(mut app,MANUAL_FILE,result.path)
+        start_lookup(mut app, .Manual, result.path)
     }
 }
 /// Normal shutdown goes through service_picker. On a device or render

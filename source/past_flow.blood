@@ -5,7 +5,7 @@ priv fn waiting_for_past(web:Browser) -> bool {
 }
 priv fn plan_past(mut app:App) {
     let flow=app.flow
-    if !flow.auto || !flow.seed || !flow.id_from_file || flow.source!=PUBLIC || flow.blocked ||
+    if !flow.auto || !flow.seed || !flow.id_from_file || flow.source != CommentSource.Loaded(.Public) || flow.blocked ||
        app.m.config.offline || app.m.config.goal==0 || app.m.demo || !valid_id(app.m.video_id) {return}
     app.flow.auto=false
     if app.past_guard.stopped {app.flow.past_summary=PAST_STOPPED;return}
@@ -17,7 +17,7 @@ priv fn plan_past(mut app:App) {
 /// A later lookup of the same video may also use the same page boundary.
 /// Accept a result only once and only for the specific page that asked.
 priv fn accept_past_result(mut flow:CommentFlow,video:str,key:str,raw:str) -> bool {
-    if flow.past.phase!=PAST_WEB || flow.past.id!=video || flow.source!=PUBLIC ||
+    if flow.past.phase!=PAST_WEB || flow.past.id!=video || flow.source != CommentSource.Loaded(.Public) ||
        key=="" || key!=flow.past.request || raw=="" || flow.page_result!="" {return false}
     flow.past.request=""
     flow.page_result=raw.clone()
@@ -68,7 +68,7 @@ priv fn past_progress(p:PastFetch) -> str {
 priv fn past_success(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     let p=std.mem.replace(mut app.flow.past,PastFetch {})
     let result=CommentData {ok:true,complete:true,matched:true,rows:p.rows.clone(),added:p.staged,saved:p.staged>0}
-    install_rows(mut app,SAVE_HISTORY,mut result)
+    install_rows(mut app, .Past, move result)
     app.flow.past_summary=past_progress(p)
     if p.reason!="" {app.flow.past_summary="${app.flow.past_summary}   ·   ${p.reason}"}
     refresh_badge(mut app)
@@ -133,7 +133,7 @@ priv fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if app.m.config.offline || app.m.config.goal!=app.flow.past.goal || app.m.video_id!=app.flow.past.id ||
-        app.flow.source!=PUBLIC || app.m.media=="" || app.m.demo {
+        app.flow.source != CommentSource.Loaded(.Public) || app.m.media=="" || app.m.demo {
         cancel_past(mut app,true)
         return
     }
@@ -176,7 +176,7 @@ test "manual login, logout and hidden session checks cannot race an automatic fe
 }
 
 test "web history rejects a late page, a different title and repeated delivery" {
-    let stale=CommentFlow {source:PUBLIC,past:PastFetch {id:"sm300",phase:PAST_WEB,request:"old"}}
+    let stale=CommentFlow {source: .Loaded(.Public),past:PastFetch {id:"sm300",phase:PAST_WEB,request:"old"}}
     stale.past=PastFetch {}
     assert !accept_past_result(mut stale,"sm300","old","{}")
     stale.past=PastFetch {id:"sm300",phase:PAST_WEB,request:"new"}

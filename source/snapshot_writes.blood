@@ -58,7 +58,7 @@ priv fn accept_snapshot(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         app.flow.saved=CACHE_FAILED
         return
     }
-    let payload=std.json.encode(CommentQuery {op:STORE,profile:app.m.profile.clone(),video:video.clone(),rows:app.m.all.clone()})
+    let payload=std.json.encode(CommentQuery {op: .Store,profile:app.m.profile.clone(),video:video.clone(),rows:app.m.all.clone()})
     if !save_capacity(app.saves,payload.len()) {app.flow.saved=CACHE_FAILED;return}
     app.saves.last+=1
     let ticket=app.saves.last

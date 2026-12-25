@@ -4,7 +4,7 @@ namespace player
 // public comment test case. No account, playback URL, GET of media, cache
 // write or output of untrusted response data is involved.
 priv fn public_comment_trial(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
-    let job=send_query(CommentQuery {op:PUBLIC,profile:profile.clone(),video:"sm9"})
+    let job=send_query(CommentQuery {op: .Load(.Public),profile:profile.clone(),video:"sm9"})
     if job.thread==0 {return false}
     if Win.wait(job.thread,40000)!=0 {
         let _=collect(mut job, .Discard)
