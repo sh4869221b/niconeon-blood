@@ -45,7 +45,8 @@ fn focus_player(mut app:App,id:u64) needs {Win} {
 }
 fn toggle_panel(mut app:App,show:bool) needs {Win} {
     if app.m.full {return}
-    app.m.lib.prefs.show=show
+    if app.s.width<NARROW_WINDOW {app.m.drawer=show}
+    else {app.m.lib.prefs.show=show;app.m.drawer=false}
     if show {read_saved_library(mut app.m.lib,app.m.media)}
     focus_player(mut app,if show {LIBRARY} else {PANEL})
     mark_dirty(mut app)
@@ -134,6 +135,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         if app.m.dragging!=0 || app.s.down!=0 {cancel_drag(mut app)}
         else if app.m.full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
         else if app.m.pending!="" {cancel_open(mut app)}
+        else if app.m.drawer && app.s.width<NARROW_WINDOW {toggle_panel(mut app,false)}
         else {app.m.notice="";focus_player(mut app,0)}
         return
     }
@@ -190,7 +192,8 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         full_mode(app.s.hwnd,mut app.m,mut app.s,!app.m.full,false)
         return
     }
-    if id==PANEL {toggle_panel(mut app,!app.m.lib.prefs.show);return}
+    if id==PANEL {let show=!panel_open(app.m,app.s.width);toggle_panel(mut app,show);return}
+    if id==DRAWER_CLOSE || id==CLOSE_DIALOG {toggle_panel(mut app,false);return}
     if id==SEARCH {
         if !app.m.full {toggle_panel(mut app,true);focus_player(mut app,SEARCH)}
         return

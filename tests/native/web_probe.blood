@@ -69,7 +69,7 @@ fn probe_web(profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     }
     let entry=runtime_procedure()
     if entry==0 {log("probe=webview2-client-not-trusted-or-not-found");return false}
-    let h=make_window()
+    let h=Win.window(0,wide("STATIC"),wide("WebView2 test"),0x02cf0000,0,0,550,390,0,0,Win.module(0),0)
     if h==0 {return false}
     defer {let _=Win.destroy(h)}
     let _=Win.show(h,0)

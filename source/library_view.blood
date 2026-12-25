@@ -128,12 +128,31 @@ fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Iden
 fn sort_text(kind:u64) -> str {
     match kind {1=>"更新日時",2=>"サイズ",_=>"ファイル名"}
 }
+fn draw_shade(mut s:Screen) needs {Com,std.Unsafe} {
+    s.hits.clear()
+    let stage=rect(0.0,0.0,s.width,s.height)
+    shade(s.paint,stage,0.0,0x020407,0.65)
+    hit(mut s,DRAWER_CLOSE,stage,"",false)
+}
+fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe} {
+    let close=rect(right(panel)+9.0,9.0,38.0,38.0)
+    pill(s.paint,close,7.0,s.palette.bar)
+    icon_button(mut s,CLOSE_DIALOG,close,"ライブラリを閉じる   Esc",false)
+    if (m.pending!="" || (m.problem && m.notice!="")) && m.modal==0 {
+        let area=rect(5.0,panel.h-34.0,panel.w-10.0,33.0)
+        box(s.paint,area,s.palette.bar)
+        let msg=if m.pending!="" {"動画を準備しています…"} else {m.notice.clone()}
+        fit_label(mut s,inset(area,6.0),msg,12.0,if m.pending!="" {s.palette.muted} else {s.palette.danger},false)
+        hit(mut s,901,area,msg,false)
+    }
+}
 fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.Unsafe } {
     if r.w<1.0 { return }
     let p=s.paint
     let t=s.palette
     let lib=m.lib
     box(p,r,t.bar)
+    hit(mut s,907,r,"",false)
     clip(p,r)
     draw_text(mut s,rect(16.0,6.0,r.w-122.0,42.0),"ライブラリ",16.0,t.text,0,true)
     icon_button(mut s,PARENT,rect(r.w-108.0,11.0,30.0,31.0),"親フォルダーへ",false)
@@ -177,6 +196,7 @@ fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.U
     unclip(p)
     let strong=s.hot==SPLIT || s.focus==SPLIT || s.down==SPLIT
     box(p,rect(r.w-1.0,0.0,if strong {2.0f32} else {1.0f32},r.h),if strong {t.accent} else {t.line})
+    if s.width<NARROW_WINDOW {return}
     hit(mut s,SPLIT,rect(r.w-4.0,0.0,8.0,r.h),"ライブラリの幅を変更",true)
 }
 

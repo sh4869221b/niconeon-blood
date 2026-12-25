@@ -54,7 +54,7 @@ fn start_drag(mut app:App,id:u64) {
     let prefs=app.m.lib.prefs
     let next=adjacent_column(prefs.columns,left)
     if next>=5 {return}
-    let f=layout(app.s.width,app.s.height,prefs,app.m.full,app.m.hide)
+    let f=window_layout(app.s,app.m)
     let cells=column_cells(prefs,rect(0.0,140.0,f.library.w,28.0))
     app.m.divider=rect(cells[left].x,140.0,cells[left].w+cells[next].w,28.0)
     app.m.dragging=id

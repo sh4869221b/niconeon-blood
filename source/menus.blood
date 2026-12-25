@@ -79,6 +79,7 @@ fn popup_move(mut p:Popup,key:u64,cap:u64) {
 }
 fn open_popup(mut m:Model,s:Screen,kind:u64,x:f32,y:f32) {
     let choices=menu_choices(m,kind)
+    if kind==MENU {for c in mut choices {if c.id==PANEL {c.checked=panel_open(m,s.width)}}}
     let p=Popup {kind,x,y,items:move choices,owner:s.hwnd,prior:s.focus}
     if kind==RATE || kind==SORT {
         for j in 0..p.items.len() { if p.items[j].checked { p.index=j; break } }

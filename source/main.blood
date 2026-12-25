@@ -204,7 +204,7 @@ fn mark_dirty(mut app:App) needs { Win } {
 fn after_play(mut app:App,ended:bool) needs { Win } {
     if app.m.automatic { full_mode(app.s.hwnd,mut app.m,mut app.s,false,false) }
     if ended && app.m.config.open_end {
-        app.m.lib.prefs.show=true
+        if app.s.width<NARROW_WINDOW {app.m.drawer=true} else {app.m.lib.prefs.show=true}
         read_saved_library(mut app.m.lib,app.m.media)
         app.s.focus=LIBRARY
     }
@@ -248,6 +248,7 @@ fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     cancel_drag(mut app)
     app.m.modal=0
     app.m.popup=Popup {}
+    app.m.drawer=false
     if app.m.config.close_start { app.m.lib.prefs.show=false }
     if app.m.config.auto_full && !app.m.full { full_mode(app.s.hwnd,mut app.m,mut app.s,true,true) }
     app.m.demo=app.m.pending_demo
@@ -293,7 +294,15 @@ fn advance_player(mut app:App) needs { Win,Com,std.Unsafe } {
     }
 }
 fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
-    let f=layout(app.s.width,app.s.height,app.m.lib.prefs,app.m.full,app.m.hide)
+    if !app.m.full {
+        let library=app.s.focus==LIBRARY || app.s.focus==SEARCH || app.s.focus==FOLDER_ENTER || app.s.focus==SPLIT
+        if app.s.width<NARROW_WINDOW && library {app.m.drawer=true}
+        if app.s.width>=NARROW_WINDOW && app.m.drawer {
+            app.m.drawer=false
+            if library && !app.m.lib.prefs.show {focus_player(mut app,PANEL)}
+        }
+    }
+    let f=window_layout(app.s,app.m)
     let ready=app.m.media!=""
     if f.library.w>0.0 {
         app.m.lib.page=page_count(f.library,app.m.lib.prefs)
@@ -321,7 +330,9 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         status_bar(mut app.s,app.m,f)
     }
     draw_clock(mut app.s,app.m,f)
+    if f.floating {draw_shade(mut app.s)}
     draw_library(mut app.s,app.m,f.library,app.images)
+    if f.floating {draw_drawer_edge(mut app.s,f.library,app.m)}
     if app.m.modal!=0 { draw_confirmation(mut app.s,app.m) }
     else if app.m.popup.kind!=0 { draw_popup(mut app.s,app.m.popup) }
     else if app.s.hot>=THUMB_ID && app.s.hot<LIST_ID {hover_image(app.s,app.m.lib,app.images)}
@@ -398,48 +409,55 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
     defer { cleanup(mut app) }
     let began=Win.ticks()
     while !app.m.done {
-        pump(mut app)
-        if app.m.done && clearing_account(app.web) {app.m.done=false;app.close_after_clear=true}
-        if app.m.done {break}
-        let now=Win.ticks()
-        if app.m.timeout>0 && app.m.timeout<=3600 {
-            if (app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000) ||
-               (app.p.stats.started==0 && now-began>=app.m.timeout*1000+5000) {break}
-        }
-        service_open(mut app)
-        service_comments(mut app)
-        service_account(mut app)
-        service_past(mut app)
-        service_dialogs(mut app)
-        advance_player(mut app)
-        if app.m.full && now>=app.next_clock {
-            let time:[u16;8]=[0;8]
-            Win.local_time(mut time)
-            let text=date_label(time)
-            if text!=app.m.date { app.m.date=text;app.s.dirty=true }
-            app.next_clock=now+500
-        }
-        let hidden=app.m.full && app.m.media!="" && app.m.popup.kind==0 && !app.p.t.paused && !app.p.t.ended &&
-            app.s.down==0 && app.s.focus==0 && now>app.m.last_move+2600
-        if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
-        if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}
-        if app.m.config.resume && now>app.m.last_save+12000 && app.m.media!="" {save_state(mut app)}
-        if Win.minimized(app.s.hwnd)!=0 {pause_thumbnails(mut app.images);start_playback(mut app);Win.sleep(10);continue}
-        if app.s.dirty || app.p.dirty {
-            let before=app.g.rt
-            if !refresh_size(mut app.s,mut app.g) {return 3u8}
-            if before!=app.g.rt {clear_images(mut app.images)}
-        }
-        if poll_images(mut app.images,app.g.rt,app.m.profile) {app.s.dirty=true}
-        if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
-        let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
-        if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}
-        if active && (app.last_picture!=app.p.v.uploaded || now>=app.last_frame+40) {app.s.dirty=true}
-        if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});continue}
-        if !draw_main(mut app,now) {return 3u8}
-        start_playback(mut app)
-        app.p.dirty=false
+        let result=player_step(mut app,began)
+        if result!=0 {return if result==1 {0u8} else {result}}
     }
+    0u8
+}
+/// Test builds drive this same message pump, asynchronous services,
+/// timeline and D2D presentation path with synthetic WM_DROPFILES.
+fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
+    pump(mut app)
+    if app.m.done && clearing_account(app.web) {app.m.done=false;app.close_after_clear=true}
+    if app.m.done {return 1u8}
+    let now=Win.ticks()
+    if app.m.timeout>0 && app.m.timeout<=3600 {
+        if (app.p.stats.started!=0 && std.perf.now_ns()-app.p.stats.started>=app.m.timeout*1000000000) ||
+           (app.p.stats.started==0 && now-began>=app.m.timeout*1000+5000) {return 1u8}
+    }
+    service_open(mut app)
+    service_comments(mut app)
+    service_account(mut app)
+    service_past(mut app)
+    service_dialogs(mut app)
+    advance_player(mut app)
+    if app.m.full && now>=app.next_clock {
+        let time:[u16;8]=[0;8]
+        Win.local_time(mut time)
+        let text=date_label(time)
+        if text!=app.m.date { app.m.date=text;app.s.dirty=true }
+        app.next_clock=now+500
+    }
+    let hidden=app.m.full && app.m.media!="" && app.m.popup.kind==0 && !app.p.t.paused && !app.p.t.ended &&
+        app.s.down==0 && app.s.focus==0 && now>app.m.last_move+2600
+    if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
+    if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}
+    if app.m.config.resume && now>app.m.last_save+12000 && app.m.media!="" {save_state(mut app)}
+    if Win.minimized(app.s.hwnd)!=0 {pause_thumbnails(mut app.images);start_playback(mut app);Win.sleep(10);return 0u8}
+    if app.s.dirty || app.p.dirty {
+        let before=app.g.rt
+        if !refresh_size(mut app.s,mut app.g) {return 3u8}
+        if before!=app.g.rt {clear_images(mut app.images)}
+    }
+    if poll_images(mut app.images,app.g.rt,app.m.profile) {app.s.dirty=true}
+    if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
+    let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
+    if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}
+    if active && (app.last_picture!=app.p.v.uploaded || now>=app.last_frame+40) {app.s.dirty=true}
+    if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});return 0u8}
+    if !draw_main(mut app,now) {return 3u8}
+    start_playback(mut app)
+    app.p.dirty=false
     0u8
 }
 pub fn main() -> u8 {

@@ -2,7 +2,7 @@ namespace player
 
 fn visible_ids(lib:Library,show:bool) -> Vec<str> {
     let ids:Vec<str>=[]
-    if !show || !lib.prefs.thumbs || !lib.prefs.show || !lib.loaded {return ids}
+    if !show || !lib.prefs.thumbs || !lib.loaded {return ids}
     for i in lib.top..std.num.min(lib.visible.len(),lib.top+lib.page) {
         let row=at(lib,i)
         if row.dir || !valid_id(row.video) || ids.contains(row.video) {continue}

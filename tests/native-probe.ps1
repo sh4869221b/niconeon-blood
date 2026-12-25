@@ -16,6 +16,7 @@ $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 $start.ArgumentList.Add('--profile-dir')
 $start.ArgumentList.Add($trial)
+$start.ArgumentList.Add((Resolve-Path (Join-Path $PSScriptRoot '../testdata/silent.mp4')).Path)
 $p = [Diagnostics.Process]::Start($start)
 $out = $p.StandardOutput.ReadToEndAsync()
 $err = $p.StandardError.ReadToEndAsync()
@@ -23,7 +24,7 @@ try {
     if (-not $p.WaitForExit(200000)) { throw 'Native integration timeout' }
     $trace = $out.GetAwaiter().GetResult()
     $trace -split '\r?\n' | Where-Object { $_ -cmatch '^probe=[a-zA-Z0-9_-]+$' } | Write-Output
-    if ($p.ExitCode -ne 0 -or $trace -notmatch 'probe=complete') {
+    if ($p.ExitCode -ne 0 -or $trace -notmatch 'probe=complete' -or $trace -notmatch 'probe=fullscreen-focus-ok') {
         throw "Native integration failed, exit code $($p.ExitCode)"
     }
     if ($trace -match 'probe=webview2-skipped') {
