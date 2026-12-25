@@ -153,6 +153,7 @@ priv fn prepare_tiles(mut o:Overlay,p:Paint,rows:[Comment],first:u64,ms:u64,scal
         let c=o.track.cues[i]
         let plan=o.plan[i]
         if c.end<=ms+150 || plan.caption.page<PLATES || plan.glyph.layout==0 {continue}
+        let .At(area) = plan.decision else { continue }
         let tile=measured_caption(plan.glyph,scale)
         if tile.w==0 {continue}
         let k=o.gallery.current
@@ -180,7 +181,7 @@ priv fn prepare_tiles(mut o:Overlay,p:Paint,rows:[Comment],first:u64,ms:u64,scal
         let local=Paint {rt:page.rt,ink:page.ink}
         let r=rect(tile.x.to_f32()/scale,tile.y.to_f32()/scale,tile.w.to_f32()/scale,tile.h.to_f32()/scale)
         clip(local,r)
-        let bounds=rect(r.x+tile.padding,r.y+tile.top,plan.rect.w,plan.rect.h)
+        let bounds=rect(r.x+tile.padding,r.y+tile.top,area.w,area.h)
         paint_label(local,plan.glyph.layout,bounds,rows[c.row].rgb,o.live.len()>HISTORY_BUDGET)
         unclip(local)
         tile.page=k

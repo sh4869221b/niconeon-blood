@@ -55,7 +55,7 @@ priv fn apply_filters(mut app:App) {
             if hidden==1 {app.rules.hidden_text+=1;continue}
             if hidden==2 {app.rules.hidden_posters+=1;continue}
         }
-        if r.invisible || formatted(r.body,true)=="" {continue}
+        if r.invisible || formatted(r.body, .Overlay)=="" {continue}
         app.m.rows.push(r.clone())
     }
     app.m.overlay_revision+=1

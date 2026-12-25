@@ -25,7 +25,7 @@ priv fn checkpoint_tiles(p:Paint,scale:f32) -> bool needs {Com,std.Unsafe} {
         let old=prior[i]
         let now=a.plan[i]
         if old.glyph.layout==0 || old.glyph.layout!=now.glyph.layout || old.caption.page!=now.caption.page ||
-           old.caption.x!=now.caption.x || old.caption.y!=now.caption.y || !now.ready {return false}
+           old.caption.x!=now.caption.x || old.caption.y!=now.caption.y || !(now.decision is .At(_)) {return false}
     }
     let b=Overlay {width:a.width,height:a.height,picture_height:a.picture_height,font:a.font,track:make_track(rows),
         plan:Vec.filled<Placement>(rows.len(),Placement {})}
@@ -34,12 +34,12 @@ priv fn checkpoint_tiles(p:Paint,scale:f32) -> bool needs {Com,std.Unsafe} {
     plan_until(mut b,p,rows,2450)
     if a.live.len()!=b.live.len() {return false}
     for i in a.live {
-        let left=a.plan[i].rect
-        let right=b.plan[i].rect
+        let .At(left) = a.plan[i].decision else { return false }
+        let .At(right) = b.plan[i].decision else { return false }
         if left.y!=right.y || left.w!=right.w || left.h!=right.h {return false}
     }
     plan_until(mut a,p,rows,7250)
-    if a.live.len()!=1 || a.live[0]!=4 || !a.plan[4].ready {return false}
+    if a.live.len()!=1 || a.live[0]!=4 || !(a.plan[4].decision is .At(_)) {return false}
     for i in 0..4u64 {if a.plan[i].glyph.layout!=0 || a.plan[i].caption.page!=PLATES {return false}}
     plan_until(mut a,p,rows,2100)
     if a.live.len()!=4 || a.plan[4].glyph.layout!=0 || a.plan[0].caption.page!=PLATES {return false}

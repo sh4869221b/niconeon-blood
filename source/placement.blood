@@ -7,7 +7,7 @@ priv const MOVING_MS:u64=4000
 priv const STILL_MS:u64=3000
 priv const HISTORY_BUDGET:u64=192
 @derive(Copy)
-priv struct Entrance {row:u64,start:u64,end:u64,mode:u64}
+priv struct Entrance { row: u64, start: u64, end: u64, mode: CaptionMode }
 @derive(Copy)
 priv struct Extent {y:f32=0.0,w:f32=0.0,h:f32=0.0}
 @derive(Copy)
@@ -22,19 +22,20 @@ priv fn make_track(rows:[Comment]) -> Track {
     let ends:Vec<u64>=[]
     for i in 0..rows.len() {
         let row=rows[i]
-        let start=row.ms+if row.mode==0 {0u64} else {LEAD}
-        let end=start+if row.mode==0 {MOVING_MS} else {STILL_MS}
-        t.cues.push(Entrance {row:i,start,end,mode:row.mode})
+        let mode = caption_mode(row.mode) ?? .Scroll
+        let start = row.ms + if mode is .Scroll { 0u64 } else { LEAD }
+        let end = start + if mode is .Scroll { MOVING_MS } else { STILL_MS }
+        t.cues.push(Entrance { row: i, start, end, mode })
         ends.push(end)
     }
-    t.cues.sort_by_key(|c:Entrance| -> u64 {(c.start<<16)+c.row})
+    t.cues.sort_by_key { c => (c.start << 16) + c.row }
     let after=rows.len()
     t.fixed=Vec.filled<u64>(after,after)
     let k=after
     while k>0 {
         k-=1
         t.fixed[k]=after
-        if t.cues[k].mode!=0 {after=k}
+        if t.cues[k].mode is .Top | .Bottom {after=k}
     }
     // Partition by expiration count rather than wall time. Playback and
     // seeking therefore rebuild identical survivors at identical boundaries.
@@ -53,28 +54,19 @@ priv fn make_track(rows:[Comment]) -> Track {
     }
     t
 }
-priv fn restart_point(cuts:[u64],ms:u64) -> u64 {
-    let lo=0u64
-    let hi=cuts.len()
-    while lo<hi {
-        let mid=(lo+hi)/2
-        if cuts[mid]<=ms {lo=mid+1} else {hi=mid}
-    }
-    if lo==0 {0u64} else {cuts[lo-1]}
+priv fn restart_point(cuts: [u64], ms: u64) -> u64 {
+    let after = std.slice.partition_point(cuts) { time => time <= ms }
+    if after == 0 { 0 } else { cuts[after - 1] }
 }
-priv fn scan_from(cues:[Entrance],ms:u64) -> u64 {
-    if ms<MOVING_MS {return 0}
-    let lo=0u64
-    let hi=cues.len()
-    let cutoff=ms-MOVING_MS
-    while lo<hi {
-        let mid=(lo+hi)/2
-        if cues[mid].start<=cutoff {lo=mid+1} else {hi=mid}
-    }
-    lo
+
+priv fn scan_from(cues: [Entrance], ms: u64) -> u64 {
+    if ms < MOVING_MS { return 0 }
+    let cutoff = ms - MOVING_MS
+    std.slice.partition_point(cues) { cue => cue.start <= cutoff }
 }
+
 priv fn x_at(c:Entrance,ms:u64,width:f32,view:f32) -> f32 {
-    if c.mode!=0 {return (view-width)*0.5}
+    if c.mode is .Top | .Bottom {return (view-width)*0.5}
     let d=if ms<=c.start {0u64} else {ms-c.start}
     view-(view+width)*d.to_f32()/MOVING_MS.to_f32()
 }
@@ -119,10 +111,10 @@ priv fn least_overlap(bands:[Band],h:f32,height:f32) -> f32 {
 }
 priv fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_bottom:bool,avoid:bool) -> f32 {
     if h>=height {return if avoid && tight.len()!=0 {-1.0f32} else {0.0f32}}
-    padded.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
+    padded.sort_by_key { band => band.a.to_bits() }
     let y=first_gap(padded,h,height)
     if y<0.0 {
-        tight.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
+        tight.sort_by_key { band => band.a.to_bits() }
         y=first_gap(tight,h,height)
     }
     if y<0.0 && avoid {return -1.0}
@@ -179,13 +171,13 @@ test "lead time, fixed lookahead, ties and deterministic seek windows" {
     assert x_at(t.cues[0],1000,200.0,1000.0)==700.0
 }
 test "moving tails catch up and fixed labels crossing the middle are reserved" {
-    let a=Entrance {start:0,end:4000,row:0,mode:0}
-    let b=Entrance {start:1000,end:5000,row:1,mode:0}
+    let a=Entrance {start:0,end:4000,row:0,mode:.Scroll}
+    let b=Entrance {start:1000,end:5000,row:1,mode:.Scroll}
     assert crossing(a,100.0,b,900.0,1000.0,0.0)
     assert !crossing(a,100.0,b,100.0,1000.0,0.0)
-    let fixed=Entrance {start:100,end:3100,row:3,mode:1}
+    let fixed=Entrance {start:100,end:3100,row:3,mode:.Top}
     assert crossing(a,100.0,fixed,180.0,1000.0,0.0)
-    assert !crossing(a,100.0,Entrance {start:3700,end:6700,row:4,mode:2},100.0,1000.0,0.0)
+    assert !crossing(a,100.0,Entrance {start:3700,end:6700,row:4,mode:.Bottom},100.0,1000.0,0.0)
 }
 test "dense bands prefer free gaps, then the minimum total overlap, with edge ties" {
     let tight:Vec<Band>=[Band {a:20.0,b:60.0},Band {a:0.0,b:18.0}]
@@ -212,4 +204,31 @@ test "optional overlap control uses all space before omitting a caption" {
     assert choose_y(mut none,mut tight,10.0,80.0,true,true)==70.0
     assert choose_y(mut none,mut full,90.0,80.0,true,true)<0.0
     assert !Settings {}.avoid_overlap
+}
+
+test "seek windows include every active caption at exact starts, exits and reverse jumps" (seed: u64, mut t: std.Tape) {
+    let rows: Vec<Comment> = []
+    for i in 0..12u64 {
+        let ms = t.uint_span(0, 24) * 500
+        rows.push(Comment { ms, body: "$i", mode: (i + seed % 3) % 3 })
+    }
+    sort_rows(mut rows)
+    let track = make_track(rows)
+    assert track.cues.len() == rows.len()
+    for cue in track.cues {
+        let row = rows[cue.row]
+        assert mode_code(cue.mode) == row.mode
+        assert cue.end == row.ms + MOVING_MS
+        for time in [cue.end, cue.start, t.uint_span(0, 17000), cue.end - 1, 0u64] {
+            let first = scan_from(track.cues, time)
+            let expected = for i in 0..track.cues.len() {
+                if track.cues[i].start + MOVING_MS > time { break i }
+            } else { track.cues.len() }
+            assert first == expected
+            let cut = restart_point(track.cuts, time)
+            assert cut <= time
+            for mark in track.cuts { assert mark <= cut || mark > time }
+            for i in 0..first { assert track.cues[i].end <= time }
+        }
+    }
 }

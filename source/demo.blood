@@ -32,6 +32,6 @@ test "sync demo uses recorded seconds for peaks and entrance clock for scrolling
     let track=make_track(rows)
     let h=histogram(rows,16000,600.0)
     assert h.max==3 && h.counts[4]==3 && h.counts[12]==3 && h.counts[3]==0
-    assert track.cues[2].start==3000+LEAD && track.cues[2].mode==0
+    assert track.cues[2].start==3000+LEAD && track.cues[2].mode is .Scroll
     assert rows[7].size==38 && rows[11].size==15
 }

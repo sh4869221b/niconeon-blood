@@ -37,7 +37,7 @@ priv fn valid_cache(snap:Snapshot,video:str,history:bool) -> bool {
     for i in 0..snap.rows.len() {
         let row=snap.rows[i]
         if row.order!=i || row.ms<prev || row.ms>86400000 || row.body=="" || row.body.len()>16390 || blank_text(row.body) ||
-            row.rgb>0xffffff || row.mode>2 || (row.size!=15 && row.size!=26 && row.size!=38) ||
+            row.rgb>0xffffff || caption_mode(row.mode) is .None || (row.size!=15 && row.size!=26 && row.size!=38) ||
             (row.poster!="" && !token_valid(row.poster)) || (row.origin!="" && !hash_string(row.origin)) {return false}
         if history {
             if seen.contains(row.origin) {return false}

@@ -40,12 +40,7 @@ priv fn list_ink(d:Dialog,j:u64) -> u32 {
     row_ink(t,j==d.selected,d.s.active,d.s.hot==LIST_ID+j)
 }
 priv fn nearby(rows:[Comment],ms:u64) -> u64 {
-    let lo=0u64
-    let hi=rows.len()
-    while lo<hi {
-        let k=(lo+hi)/2
-        if rows[k].ms<ms {lo=k+1} else {hi=k}
-    }
+    let lo = std.slice.partition_point(rows) { row => row.ms < ms }
     if lo==0 {return 0}
     if lo>=rows.len() || rows[lo].ms-ms>ms-rows[lo-1].ms {return lo-1}
     lo
@@ -134,9 +129,9 @@ priv fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
             label(mut d.s,rect(b.x+10.0,b.y,tw,b.h),time,13.0,fg)
             let side=if narrow {84.0f32} else {220.0f32}
             let title=rect(b.x+tw+8.0,b.y,b.w-tw-side-12.0,b.h)
-            let text=formatted(row.body,true)
+            let text=formatted(row.body, .Overlay)
             fit_label(mut d.s,title,text,13.5,fg,false)
-            let detail=formatted(row.body,false)
+            let detail=formatted(row.body, .List)
             d.s.hits[d.s.hits.len()-1].hint="$time    $who    $detail"
             if !narrow {fit_label(mut d.s,rect(right(b)-216.0,b.y,137.0,b.h),who,11.5,fg,false)}
         } else {label(mut d.s,rect(b.x+15.0,b.y,b.w-101.0,b.h),who,14.0,fg)}

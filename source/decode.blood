@@ -67,7 +67,7 @@ priv fn parse_raw(item:std.json.Cursor,local:bool) -> RawRow fails {std.json.Bad
         if seen.len()>=128 || seen.contains(key) {return RawRow {error:BAD_FILE}}
         seen.insert(key,true)
         let value=field.value
-        if name=="body" {body=formatted(value.as_str()?,false)}
+        if name=="body" {body=formatted(value.as_str()?, .List)}
         else if name=="vposMs" {ms=value.as_i64()?}
         else if name=="commands" {
             let cmds=value
