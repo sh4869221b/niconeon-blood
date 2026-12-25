@@ -6,9 +6,6 @@ priv const INFO_REFRESH: u64 = 37200
 priv enum OpenRoute { Unselected, Startup, Picker, Drop, Library, Demo, Resume }
 
 @derive(Copy)
-priv enum DecodePath { Hardware, Software }
-
-@derive(Copy)
 priv enum OpenFailure { Decoder, Input, Timeout, Worker }
 
 @derive(Copy)

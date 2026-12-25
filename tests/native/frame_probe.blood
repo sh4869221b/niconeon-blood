@@ -152,8 +152,8 @@ priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std
     user_seek(mut app,5*SECOND)
     if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*SECOND {return false}
     let a=app.p.v.view
-    let w=if app.p.v.cpu.enabled {app.p.v.cpu.width} else {app.g.width.to_u64()}
-    let h=if app.p.v.cpu.enabled {app.p.v.cpu.height} else {app.g.height.to_u64()}
+    let w=if app.p.v.path is .Software {app.p.v.cpu.width} else {app.g.width.to_u64()}
+    let h=if app.p.v.path is .Software {app.p.v.cpu.height} else {app.g.height.to_u64()}
     log("probe=coded-${w}x$h-visible-${a.w}x${a.h}-aspect-${a.pixel_x}x${a.pixel_y}")
     if a.w!=480 || a.h!=270 || a.pixel_x!=a.pixel_y ||
        app.g.raster.w!=a.w || app.g.raster.h!=a.h || !probe_full_hd(app.g) {return false}
@@ -188,7 +188,7 @@ priv fn probe_full_hd(device:Graphics) -> bool needs {Win,Com,FrameRead,std.Unsa
     let g=Graphics {dev:device.dev,ctx:device.ctx,rt:device.rt}
     defer {release_picture(mut g)}
     let visible=VideoArea {w:1920,h:1080}
-    let raster=output_raster(visible,true)
+    let raster=output_raster(visible, .Software)
     if !allocate_picture(mut g,raster) {return false}
     let s=Software {width:1920,height:1088,stride:1920}
     apply_crop(mut s,visible)

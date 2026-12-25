@@ -122,15 +122,15 @@ priv fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
     g.raster=Raster {}
     g.shared=false
 }
-priv fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
+priv fn stage_picture(src:Graphics,mut dest:Graphics,mut v:Video,sample:u64,method:DecodePath) -> bool needs { Win,Com,std.Unsafe } {
     dest.dev=src.dev
     dest.ctx=src.ctx
     dest.rt=src.rt
     dest.vc=src.vc
     dest.vd=src.vd
-    v.cpu.enabled=!gpu
+    v.path = method
     if !format_video(mut v,mut dest) {return false}
-    if gpu { return dest.shared && upload(dest,sample) }
+    if method is .Hardware { return dest.shared && upload(dest,sample) }
     if !software_frame(mut v.cpu,dest,sample) {return false}
     dest.shared || standalone_bitmap(mut dest,v.cpu.bgra)
 }
@@ -171,8 +171,7 @@ priv fn stage_session(mut app: App, move candidate: OpenCandidate, method: Decod
         release_picture(mut temporary)
     }
     let .Some(speed) = SpeedPercent.check(app.m.config.speed) else { fail .Speed }
-    let gpu = method is .Hardware
-    if !stage_picture(app.g, mut temporary, mut next.v, data.first, gpu) { fail .Picture }
+    if !stage_picture(app.g, mut temporary, mut next.v, data.first, method) { fail .Picture }
     next.t.length = data.length
     next.t.speed = speed
     next.v.ready = true
@@ -191,7 +190,7 @@ priv fn stage_session(mut app: App, move candidate: OpenCandidate, method: Decod
     publish_picture(mut app.g, temporary)
     app.p = move next
     app.m.active_id = data.id
-    log(if gpu { "video=GPU" } else { "video=CPU" })
+    log(match method { .Hardware => "video=GPU", .Software => "video=CPU" })
     log("picture=staged width=${app.g.raster.w} height=${app.g.raster.h} matrix=${app.p.v.color.matrix} range=${app.p.v.color.range}")
 }
 

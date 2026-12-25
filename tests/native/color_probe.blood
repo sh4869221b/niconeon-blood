@@ -17,7 +17,7 @@ priv fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u
     let v=Video {reader:packet.reader,fallback_color:packet.fallback_color}
     let g=Graphics {}
     defer {release_picture(mut g)}
-    if !stage_picture(device,mut g,mut v,packet.first,false) || !v.cpu.enabled ||
+    if !stage_picture(device,mut g,mut v,packet.first, .Software) || !(v.path is .Software) ||
        g.raster.w!=w || g.raster.h!=h || v.view.w!=w || v.view.h!=h {
         log("probe=stage-color-failed-$w-${g.raster.w}-${g.raster.h}")
         return false

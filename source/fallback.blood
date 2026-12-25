@@ -3,7 +3,6 @@ namespace player
 /// Contiguous NV12 with the decoder's SDR color information. Only selected if hardware
 /// processing is unavailable or explicitly disabled for diagnostics.
 priv struct Software {
-    enabled: bool = false
     coeff:Coefficients=Coefficients {}
     width: u64 = 0
     height: u64 = 0
@@ -31,7 +30,7 @@ priv fn configure_software(mut s: Software, t: u64, width: u32, height: u32, are
     true
 }
 priv fn apply_crop(mut s:Software,area:VideoArea) {
-    let size=output_raster(area,true)
+    let size=output_raster(area, .Software)
     s.out_w=size.w.to_u64()
     s.out_h=size.h.to_u64()
     s.top=area.y.to_u64()
@@ -61,18 +60,23 @@ priv fn convert_nv12(mut s: Software) {
     }
 }
 
-priv fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+// A locked pointer never escapes this function. Unlock before touching
+// the graphics context, then release the buffer on every return path.
+priv fn copy_nv12(mut dest: [u8], sample: u64) -> bool needs { Win, Com, std.Unsafe } {
     let p: [u64;1] = [0]
-    if Com.out(slot(sample,41),sample,mut p) < 0 { return false }
+    if Com.out(slot(sample,41), sample, mut p) < 0 || p[0] == 0 { return false }
     let buf = p[0]
     defer { release(buf) }
     let len: [u32;1] = [0]
-    if Com.lock(slot(buf,3),buf,mut p,0,mut len) < 0 { return false }
-    let valid = p[0]!=0 && s.source.len() == len[0].to_u64()
-    if valid { Win.copy_out(mut s.source,p[0],len[0].to_u64()) }
-    let _ = Com.unlock(slot(buf,4),buf)
-    if !valid { log("error=NV12-size"); return false }
-    upload_nv12(mut s,g)
+    if Com.lock(slot(buf,3), buf, mut p, 0, mut len) < 0 { return false }
+    defer { let _ = Com.unlock(slot(buf,4), buf) }
+    if p[0] == 0 || dest.len() != len[0].to_u64() { log("error=NV12-size"); return false }
+    Win.copy_out(mut dest, p[0], dest.len())
+    true
+}
+
+priv fn software_frame(mut s: Software, g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
+    copy_nv12(mut s.source, sample) && upload_nv12(mut s, g)
 }
 priv fn upload_nv12(mut s:Software,g:Graphics) -> bool needs {Com,std.Unsafe} {
     if g.video==0 || g.raster.w.to_u64()!=s.out_w || g.raster.h.to_u64()!=s.out_h ||

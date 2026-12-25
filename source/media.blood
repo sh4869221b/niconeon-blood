@@ -115,7 +115,11 @@ test "a stream tick is not an error and a final sample may also change format" {
     assert stream_index(.Video) == VIDEO && stream_index(.Audio) == AUDIO
 }
 
+@derive(Copy)
+priv enum DecodePath { Hardware, Software }
+
 priv struct Video {
+    path: DecodePath = .Hardware
     cpu: Software = Software {}
     view: VideoArea = VideoArea {}
     color:VideoColor=VideoColor {}
@@ -135,7 +139,7 @@ priv struct Video {
 priv fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.Unsafe } {
     let r=v.reader
     let p: [u64;1] = [0]
-    if Com.out_index(slot(r,6),r,VIDEO,mut p) < 0 { return false }
+    if Com.out_index(slot(r,6),r,VIDEO,mut p) < 0 || p[0] == 0 { return false }
     let t = p[0]
     defer { release(t) }
     let sub: [u32;4] = [0;4]
@@ -146,11 +150,11 @@ priv fn format_video(mut v:Video,mut g:Graphics) -> bool needs { Win, Com, std.U
     let h = (size[0] & 0xffffffffu64).to_u32()
     if w<2 || h<2 || w>16384 || h>16384 {return false}
     let area=display_area(r,t,w,h)
-    let size=output_raster(area,v.cpu.enabled)
+    let size=output_raster(area, v.path)
     if !allocate_picture(mut g,size) {return false}
     v.view=area
     v.color=fill_color(video_color(r,t),v.fallback_color)
-    if v.cpu.enabled {
+    if v.path is .Software {
         v.cpu.coeff=coefficients(v.color)
         return configure_software(mut v.cpu,t,w,h,area)
     }
@@ -188,6 +192,7 @@ test "the fast path drains more than one normal video batch after a late draw" {
 
 priv fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com, std.Unsafe } {
     let latest: u64 = 0
+    defer { release(latest) }
     let stamp: u64 = 0
     let start = std.perf.now_ns()
     let late=catching_up(v,time)
@@ -196,10 +201,7 @@ priv fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com
     for i in 0..reads {
         if v.pending == 0 {
             if v.eof { break }
-            let sample = read_sample(v.reader, .Video) ?? {
-                release(latest)
-                return false
-            }
+            let sample = read_sample(v.reader, .Video) ?? return false
             // Transfer a sample to the pending slot. Keep earlier type-change
             // notifications until a frame with the new format is due.
             if sample.info.changed { v.changed = true }
@@ -210,41 +212,24 @@ priv fn frame(mut v: Video, mut g: Graphics, time: u64) -> bool needs { Win, Com
             v.decoded += 1
         }
         if v.next_pts > time && (v.ready || latest != 0) { break }
-        if latest != 0 { release(latest); v.skipped += 1 }
+        if latest != 0 { release(std.mem.replace(mut latest, 0)); v.skipped += 1 }
         if v.changed {
             if !format_video(mut v,mut g) {return false}
             v.changed=false
         }
-        latest = v.pending
+        latest = std.mem.replace(mut v.pending, 0)
         stamp = v.next_pts
-        v.pending = 0
         if std.perf.now_ns()-start >= budget { break }
     }
     if latest != 0 {
-        let ok = if v.cpu.enabled { software_frame(mut v.cpu,g,latest) } else { upload(g,latest) }
-        release(latest)
+        let ok = match v.path {
+            .Software => software_frame(mut v.cpu, g, latest),
+            .Hardware => upload(g, latest)
+        }
         if !ok { return false }
         v.pts = stamp
         v.uploaded += 1
         v.ready = true
     }
     v.ready || !v.eof
-}
-priv fn init_video(mut v: Video, mut g: Graphics, path: str) -> bool needs { Win, Com, std.Unsafe } {
-    if g.vd != 0 && g.vc != 0 && env("BLOOD_SOFTWARE") != "1" {
-        v.reader = reader_for(path, g.manager, .Video) ?? 0
-        if v.reader != 0 && format_video(mut v,mut g) && frame(mut v,mut g,0) && v.ready {
-            log("video=GPU width=${g.width} height=${g.height}")
-            return true
-        }
-        release(v.pending)
-        release(v.reader)
-        release_processor(mut g)
-        v = Video {}
-    }
-    v.cpu.enabled = true
-    v.reader = reader_for(path, 0, .Video) ?? 0
-    if v.reader == 0 || !format_video(mut v,mut g) || !frame(mut v,mut g,0) { return false }
-    log("video=CPU width=${v.cpu.width} height=${v.cpu.height}")
-    v.ready
 }
