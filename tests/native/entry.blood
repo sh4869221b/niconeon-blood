@@ -1,5 +1,27 @@
 namespace player
 
+// Strictly opt-in and never run in CI. Use the reference implementation's
+// public comment test case. No account, playback URL, GET of media, cache
+// write or output of untrusted response data is involved.
+fn public_comment_trial(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
+    let job=send_query(CommentQuery {op:PUBLIC,profile:profile.clone(),video:"sm9"})
+    if job.thread==0 {return false}
+    if Win.wait(job.thread,40000)!=0 {
+        let _=collect(job,true)
+        return false
+    }
+    let reply=receive_comments(job)
+    if !reply.ok || reply.error!="" {return false}
+    let count=0u64
+    let eligible=0u64
+    for row in reply.rows {
+        if !row.invisible && formatted(row.body,true)!="" {count+=1}
+        if hash_string(row.origin) && row.posted>0 {eligible+=1}
+    }
+    log("probe=public-comments-$count-eligible-$eligible-complete-${reply.complete}")
+    count>0
+}
+
 /// Test executable only. The packaged player has its own unchanged entry.
 fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
     let q=launch()
@@ -15,6 +37,10 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
     if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated",false) || !probe_storage(q.profile) {
         log("probe=profile-not-new-or-unwritable")
         return 8u8
+    }
+    if q.media=="" && env("NICONEON_CHECK_PUBLIC")=="1" {
+        if !public_comment_trial(q.profile) {log("probe=public-unavailable");return 9u8}
+        return 0u8
     }
     if !probe_handlers() {log("probe=com-handler-failed");return 4u8}
     log("probe=com-handlers-ok")
