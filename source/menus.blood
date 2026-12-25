@@ -152,6 +152,21 @@ fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
 }
 
 fn confirmation_rows(height:f32) -> u64 {maxf(1.0,(minf(380.0,height-22.0)-180.0)/24.0).to_u64()}
+fn review_scroll(top:u64,count:u64,page:u64,key:u64) -> u64 {
+    let last=last_top(count,page)
+    if key==36 {return 0}
+    if key==35 {return last}
+    let step=if key==33 || key==34 {page} else {1u64}
+    move_by(std.num.min(top,last),step,last,key==34 || key==40)
+}
+test "the full target and results lists are reachable without arming a confirmation" {
+    assert review_scroll(0,1000,8,35)==992
+    assert review_scroll(992,1000,8,33)==984
+    assert review_scroll(984,1000,8,36)==0
+    assert review_scroll(0,1000,8,34)==8
+    assert review_scroll(8,10,5,38)==4
+    assert review_scroll(0,1,3,40)==0
+}
 fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
@@ -205,7 +220,7 @@ fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
         hit(mut s,RESULT_ITEM+j,line_r,label,false)
     }
     let by=bottom(r)-53.0
-    if n>rows {label(mut s,rect(x,by-22.0,avail,19.0),"${start+1}–$last / $n     ↑↓ で確認",11.0,t.muted)}
+    if n>rows {label(mut s,rect(x,by-22.0,avail,19.0),"${start+1}–$last / $n     ↑↓ ・ PageUp / PageDown で確認",11.0,t.muted)}
     if done || running {
         button(mut s,CANCEL,rect(right(r)-160.0,by,142.0,36.0),if done {"閉じる"} else if b.stop {"停止中…"} else {"残りを中止"},false)
         return

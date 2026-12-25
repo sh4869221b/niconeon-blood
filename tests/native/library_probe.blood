@@ -98,7 +98,19 @@ fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Com,std
     let h=app.s.hwnd
     if !test_click(mut app,ROW_ID+1) {return false}
     key_main(mut app,65,true,false,false)
-    if app.m.lib.count!=46 || !test_click(mut app,VIDEOS_ONLY) ||
+    // Review only. These navigation keys must not arm, start or change
+    // the batch, the underlying selection or the playing movie.
+    if app.m.lib.count!=46 || !review_directory(mut app,0,46,1,false) {return false}
+    let page=confirmation_rows(app.s.height)
+    let end=last_top(46,page)
+    if !test_key(mut app,h,35) || app.m.modal_top!=end ||
+        !test_key(mut app,h,33) || app.m.modal_top!=end-page ||
+        !test_key(mut app,h,36) || app.m.modal_top!=0 ||
+        !test_key(mut app,h,34) || app.m.modal_top!=page ||
+        app.s.focus!=CANCEL || app.m.removal.phase!=REVIEW_FILES ||
+        !test_key(mut app,h,27) || app.m.modal!=0 || app.m.lib.count!=46 {return false}
+    log("probe=review-scroll-and-escape-ok")
+    if !test_click(mut app,VIDEOS_ONLY) ||
         !app.m.lib.prefs.videos_only || app.m.lib.visible.len()!=2 || app.m.lib.count!=2 ||
         !at(app.m.lib,0).dir || at(app.m.lib,1).name!=movie || files_only(app.m.lib) {return false}
     if !test_click(mut app,ROW_ID+1) || !test_key(mut app,h,46) || app.m.modal!=RECYCLE ||

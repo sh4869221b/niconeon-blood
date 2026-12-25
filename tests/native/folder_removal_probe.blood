@@ -30,6 +30,23 @@ fn no_file(path:str) -> bool needs {Win} {
     let code=Win.last_error()
     code==2 || code==3
 }
+// Wait for the verified worker to request the actual decoder release,
+// but deliver Esc to the normal message pump before it can close the movie.
+fn probe_abort_before_release(mut app:App,movie:str,pos:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let h=app.s.hwnd
+    let pin=app.p.pin
+    if !review_directory(mut app,pos,1,1,true) {return false}
+    confirm_remove(mut app,ACCEPT)
+    service_remove(mut app)
+    let signal=app.m.removal.gate.request
+    if signal==0 || Win.wait(signal,7000)!=0 {return false}
+    if !test_key(mut app,h,27) || !removal_idle(mut app) || app.m.removal.cancelled!=1 ||
+        app.m.removal.failed!=0 || app.m.removal.success!=0 || app.m.media!=movie || app.p.pin!=pin ||
+        !app.p.t.paused || !same_id(get_id(movie,false),app.m.active_id) || selected_pos(app.m.lib)!=pos ||
+        !test_key(mut app,h,27) || app.m.modal!=0 {return false}
+    log("probe=escape-before-video-release-ok")
+    true
+}
 fn probe_locked_parent(mut app:App,movie:str,dir:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let pos=pos_of(app.m.lib,basename(dir))
     let hold=Win.create_file(wide(movie),0x80000000,1,0,3,0x00200000,0)
@@ -112,6 +129,10 @@ fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callbacks,Com
         !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
         app.m.modal!=0 || app.m.media!=movie || app.p.pin==0 || !app.p.t.paused {log("probe=folder-review-failed");return false}
     log("probe=folder-menu-only-and-cancel-ok")
+    if env("NICONEON_PROBE_SHARED")=="1" && !probe_abort_before_release(mut app,movie,pos) {
+        log("probe=cancel-during-preflight-failed")
+        return false
+    }
     if !probe_mixed_recycle(mut app,other,keep,loose) {log("probe=mixed-failed");return false}
     if !no_file(other) {
         if env("NICONEON_PROBE_SHARED")=="1" || open_doc(inside,64).raw!="synthetic" {return false}

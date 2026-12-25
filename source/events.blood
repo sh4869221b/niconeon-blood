@@ -104,8 +104,8 @@ fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Cal
         if key==27 {run_command(mut app,CANCEL)}
         else if (key==9 || key==37 || key==39) && app.m.removal.phase==REVIEW_FILES {focus_player(mut app,if app.s.focus==CANCEL {ACCEPT} else {CANCEL})}
         else if (key==13 || key==32) && !repeat {run_command(mut app,app.s.focus)}
-        else if key==38 || key==40 {
-            app.m.modal_top=move_by(app.m.modal_top,1,last_top(app.m.removal.items.len(),confirmation_rows(app.s.height)),key==40)
+        else if key==38 || key==40 || (key>=33 && key<=36) {
+            app.m.modal_top=review_scroll(app.m.modal_top,app.m.removal.items.len(),confirmation_rows(app.s.height),key)
             app.s.dirty=true
         }
         return

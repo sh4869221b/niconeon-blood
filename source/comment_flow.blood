@@ -80,8 +80,18 @@ fn source_heading(source:str,flow:CommentFlow,audio:bool) -> str {
 // If the adjacent account link already reports offline status, do not
 // repeat it in the source label. Keep errors and notice text intact.
 fn source_status(m:Model,identity:bool) -> str {
+    if m.media=="" {return if m.config.offline {"オフライン"} else {""}}
     if m.config.offline && (!identity || m.config.clear_login) {return "${m.status}   ·   オフライン"}
     m.status.clone()
+}
+test "empty player has no separator or stale comments or audio label after a settings change" {
+    let m=Model {status:"コメント未取得 · 音声なし"}
+    assert source_status(m,false)==""
+    m.config.offline=true
+    assert source_status(m,false)=="オフライン"
+    m.media="clip.mp4"
+    assert source_status(m,false)=="コメント未取得 · 音声なし   ·   オフライン"
+    assert source_status(m,true)==m.status
 }
 fn refresh_badge(mut app:App) {
     let tag=source_heading(app.m.source,app.flow,app.p.audio_ok)
