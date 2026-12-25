@@ -1,0 +1,57 @@
+namespace player
+
+priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
+    if !app.m.full {
+        let library=library_control(app.s.focus)
+        if app.s.width<NARROW_WINDOW && library {app.m.drawer=true}
+        if app.s.width>=NARROW_WINDOW && app.m.drawer {
+            app.m.drawer=false
+            if library && !app.m.lib.prefs.show {focus_player(mut app,PANEL)}
+            else if app.s.focus==CLOSE_DIALOG {focus_player(mut app,LIBRARY)}
+        }
+    }
+    let f=window_layout(app.s,app.m)
+    let ready=app.m.media!=""
+    if f.library.w>0.0 {
+        let size=page_count(f.library,app.m.lib.prefs)
+        resize_page(mut app.m.lib,size)
+        materialize_view(mut app.m.lib)
+    }
+    update_visible(mut app.images,visible_ids(app.m.lib,f.library.w>0.0),app.m.config.offline || app.m.demo || app.m.pending_demo)
+    if ready && !(app.g.surface.bitmap is .Shared(_)) && (app.g.surface.bitmap is .Empty || app.last_picture!=app.p.v.uploaded) {
+        if !standalone_bitmap(mut app.g,app.p.v.cpu.bgra) {return false}
+    }
+    app.last_picture=app.p.v.uploaded
+    if ready {refresh_heat(mut app,f.footer.w-36.0)}
+    begin_screen(mut app.s,app.g)
+    box(app.s.paint,f.viewport,app.s.palette.video)
+    hit(mut app.s,VIDEO_FACE,f.viewport,"",false)
+    if ready {
+        let area=fit_video(f.viewport,app.p.v.view)
+        image(app.s.paint,picture_handle(app.g),area)
+        let plane=comment_window(f,area)
+        paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,area.h,app.p.t.media,
+            app.p.t.state != .Playing || app.p.dirty,std.perf.now_ns(),app.s.scale)
+    } else { draw_empty(mut app.s,app.m,f.viewport) }
+    if !f.hidden {
+        let warning=app.flow.warning!="" || app.rules.invalid_posters || app.rules.invalid_rules
+        draw_header(mut app.s,app.m,f,ready,warning,app.flow.source,app.web)
+        transport(mut app.s,app.m,app.flow,f,app.p)
+        status_bar(mut app.s,app.m,f)
+    }
+    draw_clock(mut app.s,app.m,f)
+    if f.floating {draw_shade(mut app.s)}
+    draw_library(mut app.s,app.m,f.library,app.images)
+    if f.floating {draw_drawer_edge(mut app.s,f.library,app.m)}
+    if app.m.removal.method is .Some(_) {draw_confirmation(mut app.s,app.m);tooltip(mut app.s,now)}
+    else if app.m.popup.kind != .Closed {
+        draw_popup(mut app.s,app.m.popup)
+        if app.s.hot==FILE_HINT {tooltip(mut app.s,now)}
+    }
+    else if app.s.hot>=THUMB_ID && app.s.hot<LIST_ID {hover_image(app.s,app.m.lib,app.images)}
+    else if app.s.hot!=SEEK {tooltip(mut app.s,now)}
+    if !finish_screen(mut app.s,app.g) {return false}
+    if ready && !app.start_pending { rendered(mut app.p) }
+    app.last_frame=now
+    true
+}

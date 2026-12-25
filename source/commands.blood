@@ -5,74 +5,6 @@ priv fn move_by(value:u64, amount:u64, max:u64, up:bool) -> u64 {
     if value<=amount {return 0}
     value-amount
 }
-priv fn user_seek(mut app:App,requested:u64) needs {Win,Com,std.Unsafe} {
-    let _=attempt_seek(mut app,requested)
-}
-priv const SEEK_REFUSED:str="位置を変更できません。元の位置を維持します"
-priv const SEEK_UNREADABLE:str="指定した位置を読み込めませんでした"
-// Signal success only once the new picture is ready. A rejected
-// operation must not stop, unmute, re-time, or tear down current playback.
-priv fn attempt_seek(mut app:App,requested:u64) -> bool needs {Win,Com,std.Unsafe} {
-    if app.m.media=="" || app.p.t.length==0 {return false}
-    let ended=app.p.t.state == .Ended
-    let end=app.p.t.length
-    let plan = seek_plan(requested, end)
-    let target = plan.position
-    if !video_seek(mut app.p.v,target) {
-        tell(mut app.m,SEEK_REFUSED,true)
-        app.s.dirty=true
-        return false
-    }
-    let ready=prime_seek(mut app.p,mut app.g,target)
-    if !ready {
-        app.p.t.state = .Paused
-        app.p.t.source = .Wall
-        after_play(mut app,false)
-        tell(mut app.m,SEEK_UNREADABLE,true)
-    } else {
-        if app.m.notice==SEEK_REFUSED || app.m.notice==SEEK_UNREADABLE {tell(mut app.m,"",false)}
-        app.p.seek_to_end = plan.at_end
-        if ended && app.p.t.state != .Paused && !app.p.seek_to_end {start_visibility(mut app)}
-    }
-    app.m.overlay_revision+=1
-    mark_dirty(mut app)
-    ready
-}
-priv fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
-    let n=std.num.min(value,100u64)
-    app.p.a.volume=n
-    app.p.a.muted=mute
-    if apply_volume(app.p.a) {
-        app.m.config.volume=n
-        app.m.config.muted=mute
-    } else {
-        app.p.a.volume=app.m.config.volume
-        app.p.a.muted=app.m.config.muted
-        tell(mut app.m,"音量を変更できませんでした",true)
-    }
-    mark_dirty(mut app)
-}
-priv fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Unsafe} {
-    let .Some(speed) = SpeedPercent.check(proposed.speed) else { return false }
-    if !proposed.rates.contains(speed) { return false }
-    if app.m.media!="" && !change_rate(mut app.p,speed) {
-        let reason=if app.p.audio_ok {"音声の速度を変更できません"} else {"音声出力を再開できません"}
-        tell(mut app.m,"$reason。現在は ${speed_text(app.p.t.speed)}× です",true)
-        app.s.dirty=true
-        return false
-    }
-    app.m.config.rates=proposed.rates.clone()
-    app.m.config.speed = proposed.speed
-    mark_dirty(mut app)
-    true
-}
-priv fn set_rate(mut app:App,value:SpeedPercent) -> bool needs {Win,Com,std.Unsafe} {
-    let proposed=app.m.config.clone()
-    if !proposed.rates.contains(value) && !add_preset(mut proposed,value) {return false}
-    let stored: u64 = value
-    proposed.speed = stored
-    commit_rate(mut app,proposed)
-}
 priv fn focus_player(mut app:App,id:u64) needs {Win} {
     app.s.focus=id
     app.s.key_hint=0
@@ -160,47 +92,6 @@ priv fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std
     }
     else if id==DENSITY {app.m.config.density=!app.m.config.density}
 }
-/// Decode only the IDs for playback. File, settings and context actions
-/// never reach the player as an unvalidated multiplier.
-@derive(Copy, Eq)
-priv enum PlaybackCommand { Toggle, Home, Step(Direction), Mute, Rate(SpeedPercent), Stop }
-
-priv fn playback_command(id: u64) -> Option<PlaybackCommand> {
-    match id {
-        PAUSE | VIDEO_FACE => .Some(.Toggle)
-        START => .Some(.Home)
-        BACK => .Some(.Step(.Less))
-        FORWARD => .Some(.Step(.More))
-        MUTE => .Some(.Mute)
-        NORMAL => .Some(.Rate(100))
-        DOUBLE => .Some(.Rate(200))
-        STOP => .Some(.Stop)
-        _ => {
-            if id < RATE_ID { return .None }
-            let .Some(rate) = SpeedPercent.check(id-RATE_ID) else { return .None }
-            .Some(.Rate(rate))
-        }
-    }
-}
-
-priv fn control_playback(mut app: App, command: PlaybackCommand) needs { Win, Com, std.Unsafe } {
-    match command {
-        .Toggle => {
-            if app.m.media == "" { return }
-            match app.p.t.state {
-                .Ended => user_seek(mut app, 0)
-                .Paused => pause(mut app.p, false)
-                .Playing => pause(mut app.p, true)
-            }
-        }
-        .Home => user_seek(mut app, 0)
-        .Step(direction) => user_seek(mut app, step_request(app.p.t.media, direction))
-        .Mute => set_gain(mut app, app.m.config.volume, !app.m.config.muted)
-        .Rate(rate) => { let _ = set_rate(mut app, rate) }
-        .Stop => close_media(mut app)
-    }
-}
-
 priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=app.m.media!=""
     app.s.dirty=true
@@ -306,21 +197,4 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
 test "bounded adjustments keep unsigned limits" {
     assert move_by(1,5,100,false)==0 && move_by(100,5,100,true)==100
     assert move_by(80,5,100,true)==85 && move_by(80,5,100,false)==75
-}
-
-test "transport actions accept the exact preset range and keep menu IDs separate" {
-    assert playback_command(VIDEO_FACE) == playback_command(PAUSE)
-    assert playback_command(BACK) is .Some(.Step(.Less))
-    assert playback_command(FORWARD) is .Some(.Step(.More))
-    assert playback_command(START) is .Some(.Home)
-    assert playback_command(STOP) is .Some(.Stop)
-    assert playback_command(NORMAL) == playback_command(RATE_ID + 100)
-    assert playback_command(DOUBLE) == playback_command(RATE_ID + 200)
-    for n in 50..201u64 {
-        let .Some(.Rate(rate)) = playback_command(RATE_ID+n) else { assert false; return }
-        assert rate == n
-    }
-    for id in [OPEN, RATE, RATE_EDIT, RATE_ID+49, RATE_ID+201, MENU_ID, DISMISS_NOTICE, RECYCLE, LOGOUT_YES] {
-        assert playback_command(id) is .None
-    }
 }

@@ -1,4 +1,7 @@
 namespace player
+
+// Original rc2 reference fixtures. Keep their fixed time base and test
+// cases independent of the production placement and overlay state.
 priv const W: f32 = 1280.0
 priv const DURATION: u64 = 4000000000u64
 priv const INTERVAL: u64 = 100000000u64
