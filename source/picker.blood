@@ -120,7 +120,7 @@ priv fn picker_window(job:Job,owner:u64) -> u64 needs {Win} {
     0
 }
 priv fn picker_current(p: Picker, m: Model) -> bool {
-    if p.closing || m.modal != 0 || m.generation != p.generation { return false }
+    if p.closing || m.removal.method is .Some(_) || m.generation != p.generation { return false }
     match p.origin {
         .Idle => false
         .Media => true
@@ -141,7 +141,7 @@ priv fn picker_failure(mut app:App) {
     app.s.dirty=true
 }
 priv fn begin_picker(mut app:App,mode:PickerMode) needs {Win,Callbacks,std.Unsafe} {
-    if app.picker.job.thread!=0 || app.m.modal!=0 {return}
+    if app.picker.job.thread!=0 || app.m.removal.method is .Some(_) {return}
     if mode is .Comments && (app.m.media=="" || app.m.demo || app.m.pending!="") {return}
     let q=PickerRequest {mode,owner:app.s.hwnd}
     let job=submit(Callbacks.picker_fn().raw(),std.json.encode(q))

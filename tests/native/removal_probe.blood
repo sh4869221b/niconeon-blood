@@ -19,7 +19,7 @@ priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Uns
         !test_showpoint(mut app,"row-context") || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 {return false}
     for index in [2u64,3u64] {
         if !right_click_row(mut app,2) || !test_click(mut app,MENU_ID+index) ||
-            app.m.modal!=if index==2 {RECYCLE} else {PERMANENT} {return false}
+            app.m.removal.method != .Some(if index == 2 { RemovalMethod.Recycle } else { RemovalMethod.DeleteFiles }) {return false}
         if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!="b.txt" ||
             app.s.focus!=CANCEL || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 {return false}
     }
@@ -32,7 +32,7 @@ priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Uns
     if !right_click_row(mut app,1) {return false}
     // The same names in a freshly rebuilt list must not inherit a click.
     rebuild_library(mut app.m.lib,"b.txt","")
-    if !test_click(mut app,MENU_ID+3) || app.m.modal!=0 || app.m.popup.kind!=0 || !app.m.problem ||
+    if !test_click(mut app,MENU_ID+3) || app.m.removal.method is .Some(_) || app.m.popup.kind!=0 || !app.m.problem ||
         app.m.lib.count!=2 || movie!=app.m.media {return false}
     tell(mut app.m,"",false)
     log("probe=context-row-preserved-selection-and-generation-ok")
@@ -43,7 +43,7 @@ priv fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbac
     if pos>=app.m.lib.visible.len() || !test_click(mut app,ROW_ID+pos) {return false}
     if app.m.lib.count!=1 || app.s.focus!=LIBRARY {log("probe=selection-missing");return false}
     key_main(mut app, KeyStroke { key: 46, shift: method==PERMANENT })
-    if !advance_test(mut app,75) || app.s.focus!=CANCEL || app.m.modal!=method {return false}
+    if !advance_test(mut app,75) || app.s.focus!=CANCEL || app.m.removal.method != removal_method(method) {return false}
     if app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=name {return false}
     in_window(app.s,ACCEPT) && in_window(app.s,CANCEL)
 }
@@ -68,17 +68,17 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
     if !probe_menu_targets(mut app) {log("probe=context-target-failed");return false}
-    if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
+    if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.removal.method is .Some(_) {return false}
     key_main(mut app, KeyStroke { key: 46, shift: true })
     key_main(mut app, KeyStroke { key: 65, ctrl: true })
-    if app.m.lib.count!=4 || app.m.modal!=0 || !test_key(mut app,h,46) || app.m.modal!=0 {return false}
+    if app.m.lib.count!=4 || app.m.removal.method is .Some(_) || !test_key(mut app,h,46) || app.m.removal.method is .Some(_) {return false}
     if !review_probe(mut app,"a.txt",RECYCLE) || !test_showpoint(mut app,"delete-review") {return false}
-    if !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}
+    if !test_key(mut app,h,13) || app.m.removal.method is .Some(_) || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}
     if !review_probe(mut app,"b.txt",PERMANENT) || !test_showpoint(mut app,"permanent-review") {return false}
     if !test_key(mut app,h,9) || app.s.focus!=ACCEPT {return false}
     let _=Win.send_msg(h,6,0,0)
-    if !advance_test(mut app,70) || app.m.modal!=PERMANENT || app.s.focus!=CANCEL ||
-        !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
+    if !advance_test(mut app,70) || app.m.removal.method != .Some(.DeleteFiles) || app.s.focus!=CANCEL ||
+        !test_key(mut app,h,13) || app.m.removal.method is .Some(_) || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
     log("probe=deactivate-rearms-cancel-ok")
     log("probe=file-only-default-cancel-ok")
     let parent_before=app.m.lib.dir_id

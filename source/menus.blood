@@ -170,7 +170,7 @@ test "the full target and results lists are reachable without arming a confirmat
 priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
     let p=s.paint
     let t=s.palette
-    let permanent=m.modal==PERMANENT
+    let permanent=m.removal.method is .Some(.DeleteFiles)
     let b=m.removal
     let running = b.phase is .Working | .Stopping
     let done = b.phase is .Finished
@@ -203,7 +203,7 @@ priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
     fit_label(mut s,folder,m.lib.prefs.folder,12.0,t.muted,false)
     hit(mut s,RESULT_ITEM-2,folder,m.lib.prefs.folder,false)
     let rows=confirmation_rows(s.height)
-    let start=std.num.min(last_top(n,rows),m.modal_top)
+    let start=std.num.min(last_top(n,rows),m.removal.top)
     let last=std.num.min(n,start+rows)
     for j in start..last {
         let item=b.items[j]
@@ -264,19 +264,19 @@ test "a row context is independent of the selection until the user acts" {
     select_row(mut m.lib, 1, .Only)
     let p=file_popup(m,2,0.0,0.0)
     assert p.detail.contains("b.mp4") && !p.items[0].disabled && !p.items[2].disabled
-    let target=context_remove(m.lib,p.row,RECYCLE,Identity {})
+    let target=context_remove(m.lib,p.row,.Recycle,Identity {})
     assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
     assert selected_pos(m.lib)==1 && m.lib.cursor==1
     assert !file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[2].disabled
     select_row(mut m.lib, 2, .Range)
     let outside=file_popup(m,3,0.0,0.0)
     assert outside.items[0].disabled && outside.items[2].disabled && outside.items[3].disabled
-    assert context_remove(m.lib,3,PERMANENT,Identity {}).items.len()==0
-    assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==2
+    assert context_remove(m.lib,3,.DeleteFiles,Identity {}).items.len()==0
+    assert context_remove(m.lib,1,.DeleteFiles,Identity {}).items.len()==2
     select_all(mut m.lib)
-    let mixed=context_remove(m.lib,1,RECYCLE,Identity {})
+    let mixed=context_remove(m.lib,1,.Recycle,Identity {})
     assert mixed.items.len()==4 && mixed.folders==1 && mixed.items[0].target.action is .RecycleFolder
-    assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==0
-    assert materialize_remove(m.lib,RECYCLE,Identity {}).items.len()==0
-    assert materialize_remove(m.lib,PERMANENT,Identity {}).items.len()==0
+    assert context_remove(m.lib,1,.DeleteFiles,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,.Recycle,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,.DeleteFiles,Identity {}).items.len()==0
 }

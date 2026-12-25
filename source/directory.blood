@@ -242,7 +242,7 @@ priv fn service_directory(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     }
     let order=sort_code(app.directory.sort,app.directory.down)
     publish_directory(mut app.m.lib,mut app.directory.partial,order)
-    if app.m.lib.enter_when_ready && app.s.focus==LIBRARY && app.m.modal==0 && app.m.lib.visible.len()>0 {
+    if app.m.lib.enter_when_ready && app.s.focus==LIBRARY && app.m.removal.method is .None && app.m.lib.visible.len()>0 {
         select_row(mut app.m.lib, 0, .Only)
     }
     app.m.lib.enter_when_ready=false

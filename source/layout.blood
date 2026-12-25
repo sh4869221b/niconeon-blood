@@ -198,8 +198,6 @@ priv struct Model {
     all:Vec<Comment>=[]
     heat:Heatmap=Heatmap {}
     removal:Removal=Removal {}
-    modal:u64=0
-    modal_top:u64=0
     overlay_revision:u64=0
     scrub:u64=0
     dragging:u64=0

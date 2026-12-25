@@ -103,19 +103,19 @@ priv fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Co
     if app.m.lib.count!=46 || !review_directory(mut app,0,46,1,false) {return false}
     let page=confirmation_rows(app.s.height)
     let end=last_top(46,page)
-    if !test_key(mut app,h,35) || app.m.modal_top!=end ||
-        !test_key(mut app,h,33) || app.m.modal_top!=end-page ||
-        !test_key(mut app,h,36) || app.m.modal_top!=0 ||
-        !test_key(mut app,h,34) || app.m.modal_top!=page ||
+    if !test_key(mut app,h,35) || app.m.removal.top!=end ||
+        !test_key(mut app,h,33) || app.m.removal.top!=end-page ||
+        !test_key(mut app,h,36) || app.m.removal.top!=0 ||
+        !test_key(mut app,h,34) || app.m.removal.top!=page ||
         app.s.focus!=CANCEL || !(app.m.removal.phase is .Review) ||
-        !test_key(mut app,h,27) || app.m.modal!=0 || app.m.lib.count!=46 {return false}
+        !test_key(mut app,h,27) || app.m.removal.method is .Some(_) || app.m.lib.count!=46 {return false}
     log("probe=review-scroll-and-escape-ok")
     if !test_click(mut app,VIDEOS_ONLY) ||
         !app.m.lib.prefs.videos_only || app.m.lib.visible.len()!=2 || app.m.lib.count!=2 ||
         !at(app.m.lib,0).dir || at(app.m.lib,1).name!=movie || files_only(app.m.lib) {return false}
-    if !test_click(mut app,ROW_ID+1) || !test_key(mut app,h,46) || app.m.modal!=RECYCLE ||
+    if !test_click(mut app,ROW_ID+1) || !test_key(mut app,h,46) || app.m.removal.method != .Some(.Recycle) ||
         app.m.removal.items.len()!=1 || app.m.removal.items[0].target.name!=movie ||
-        !test_key(mut app,h,27) || app.m.modal!=0 {return false}
+        !test_key(mut app,h,27) || app.m.removal.method is .Some(_) {return false}
     save_state(mut app)
     let d=open_doc(app.m.panel_store.path,131072)
     let prefs=load_panel(mut d)

@@ -326,7 +326,7 @@ priv fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     finish_screen(mut d.s,d.g)
 }
 priv fn returning_focus(s:Screen,m:Model,prior:u64) -> u64 {
-    if m.modal!=0 {return CANCEL}
+    if m.removal.method is .Some(_) {return CANCEL}
     if prior==0 {return 0}
     if library_control(prior) && !panel_open(m,s.width) {return if m.full {0u64} else {PANEL}}
     for target in s.hits {
@@ -404,7 +404,7 @@ test "closing a tool window only returns focus to a control the player still sho
     assert returning_focus(s,m,SEARCH)==PANEL
     m.full=true
     assert returning_focus(s,m,SEARCH)==0
-    m.modal=PERMANENT
+    m.removal.method = .Some(.DeleteFiles)
     assert returning_focus(s,m,ACCEPT)==CANCEL && returning_focus(s,m,0)==CANCEL
 }
 

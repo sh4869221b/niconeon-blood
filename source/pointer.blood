@@ -45,7 +45,7 @@ priv fn dismiss_transient_input(mut app:App) needs {Win} {
     app.m.popup=Popup {}
     // Preserve a pending review. Never leave its destructive action
     // armed when Windows transfers focus back from another window.
-    if app.m.modal!=0 {app.s.focus=CANCEL}
+    if app.m.removal.method is .Some(_) {app.s.focus=CANCEL}
 }
 priv fn folder_button(id:u64) -> bool {id>=FOLDER_ROW_ID && id<FOLDER_ROW_ID+ROW_ID}
 priv fn row_target(id:u64) -> bool {id>=ROW_ID && id<LIST_ID}
@@ -104,7 +104,7 @@ priv fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,
     let id=app.s.hot
     let shift=(mods & 4)!=0
     let ctrl=(mods & 8)!=0
-    if app.m.popup.kind==0 && app.m.modal==0 {
+    if app.m.popup.kind==0 && app.m.removal.method is .None {
         if (row_target(id) || folder_button(id)) && app.s.rows_drawn!=app.m.lib.revision {return}
         if row_target(id) || (folder_button(id) && (ctrl || shift)) {
             let position=id%ROW_ID
@@ -162,7 +162,7 @@ priv fn pointer_up(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     }
 }
 priv fn context_command(mut app:App,id:u64,x:f32,y:f32) needs {Win} {
-    if app.m.modal!=0 || app.s.down!=0 || app.m.dragging!=0 {return}
+    if app.m.removal.method is .Some(_) || app.s.down!=0 || app.m.dragging!=0 {return}
     if app.m.popup.kind!=0 {app.m.popup=Popup {};app.s.dirty=true;return}
     if id==COLUMNS || divider_target(id) {focus_player(mut app,0);menu_at(mut app,COLUMNS,x,y);return}
     if id==LIBRARY || row_target(id) || folder_button(id) || id==FOLDER_ENTER {
@@ -203,7 +203,7 @@ priv fn mouse(mut app:App,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsa
     else if msg==0x205 {context_command(mut app,hot,app.s.x,app.s.y)}
     else if msg==0x20a {
         let up=signed_word(w>>16)>0
-        if app.m.modal!=0 {app.m.modal_top=move_by(app.m.modal_top,3,last_top(app.m.removal.items.len(),confirmation_rows(app.s.height)),!up)}
+        if app.m.removal.method is .Some(_) {app.m.removal.top=move_by(app.m.removal.top,3,last_top(app.m.removal.items.len(),confirmation_rows(app.s.height)),!up)}
         else if app.m.popup.kind!=0 {popup_wheel(mut app.m,popup_capacity(app.s),up)}
         else if inside(area_for(app.s,LIBRARY),app.s.x,app.s.y) {
             app.m.lib.top=move_by(app.m.lib.top,3,last_top(app.m.lib.visible.len(),app.m.lib.page),!up)

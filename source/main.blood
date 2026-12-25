@@ -232,7 +232,7 @@ priv fn mark_dirty(mut app:App) needs { Win } {
 
 priv fn start_visibility(mut app:App) needs {Win} {
     if app.m.automatic && !app.m.config.auto_full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
-    if app.m.full || app.m.modal!=0 {return}
+    if app.m.full || app.m.removal.method is .Some(_) {return}
     if app.m.config.auto_full {full_mode(app.s.hwnd,mut app.m,mut app.s,true,true)}
     else if app.m.config.close_start && panel_open(app.m,app.s.width) {
         toggle_panel(mut app,false)
@@ -241,7 +241,7 @@ priv fn start_visibility(mut app:App) needs {Win} {
 }
 priv fn show_after_end(app:App,ended:bool) -> bool {
     ended && app.m.config.open_end && !app.p.seek_to_end && app.m.pending=="" &&
-        !app.m.full && !panel_open(app.m,app.s.width) && app.m.modal==0
+        !app.m.full && !panel_open(app.m,app.s.width) && app.m.removal.method is .None
 }
 priv fn after_play(mut app:App,ended:bool) needs { Win } {
     if app.m.automatic { full_mode(app.s.hwnd,mut app.m,mut app.s,false,false) }
@@ -289,7 +289,7 @@ priv fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.s.focus=0
     app.s.hot=0
     cancel_drag(mut app)
-    app.m.modal=0
+    app.m.removal.method = .None
     app.m.popup=Popup {}
     app.m.drawer=false
     start_visibility(mut app)
@@ -388,7 +388,7 @@ priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     if f.floating {draw_shade(mut app.s)}
     draw_library(mut app.s,app.m,f.library,app.images)
     if f.floating {draw_drawer_edge(mut app.s,f.library,app.m)}
-    if app.m.modal!=0 {draw_confirmation(mut app.s,app.m);tooltip(mut app.s,now)}
+    if app.m.removal.method is .Some(_) {draw_confirmation(mut app.s,app.m);tooltip(mut app.s,now)}
     else if app.m.popup.kind!=0 {
         draw_popup(mut app.s,app.m.popup)
         if app.s.hot==FILE_HINT {tooltip(mut app.s,now)}

@@ -448,14 +448,14 @@ test "movie filter intersects search and hidden sidecars never enter removal or 
             row.selected=true
         }
     }
-    for action in [RECYCLE,PERMANENT] {
+    for action in [RemovalMethod.Recycle, .DeleteFiles] {
         let batch=materialize_remove(lib,action,Identity {})
         assert batch.items.len()==1 && batch.items[0].target.name=="映画.MP4"
     }
     snapshot_library(mut lib)
     assert lib.prefs.selected=="映画.MP4"
     lib.count=2
-    assert !files_only(lib) && materialize_remove(lib,RECYCLE,Identity {}).items.len()==0
+    assert !files_only(lib) && materialize_remove(lib,.Recycle,Identity {}).items.len()==0
     rebuild_library(mut lib,"","")
     toggle_movies(mut lib)
     assert lib.visible.len()==2 && lib.count==1 && !lib.prefs.videos_only

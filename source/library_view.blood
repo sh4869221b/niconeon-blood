@@ -170,7 +170,7 @@ priv fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe}
     let close=rect(right(panel)+9.0,9.0,38.0,38.0)
     pill(s.paint,close,7.0,s.palette.bar)
     icon_button(mut s,CLOSE_DIALOG,close,"ライブラリを閉じる   Esc",false)
-    if (m.pending!="" || (m.problem && m.notice!="")) && m.modal==0 {
+    if (m.pending!="" || (m.problem && m.notice!="")) && m.removal.method is .None {
         let area=rect(5.0,panel.h-34.0,panel.w-10.0,33.0)
         box(s.paint,area,s.palette.bar)
         let msg=if m.pending!="" {"動画を準備しています…"} else {m.notice.clone()}

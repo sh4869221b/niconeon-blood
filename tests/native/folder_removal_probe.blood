@@ -11,18 +11,18 @@ priv fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std
     test_key(mut app,h,32) && app.p.t.paused
 }
 priv fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !test_key(mut app,app.s.hwnd,46) || app.m.modal!=0 {return false}
+    if !test_key(mut app,app.s.hwnd,46) || app.m.removal.method is .Some(_) {return false}
     key_main(mut app, KeyStroke { key: 46, shift: true })
-    if app.m.modal!=0 || !right_click_row(mut app,pos) {return false}
+    if app.m.removal.method is .Some(_) || !right_click_row(mut app,pos) {return false}
     let menu=app.m.popup
     if menu.items.len()!=3 || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
         menu.items[2].suffix!="" || !test_click(mut app,MENU_ID+2) {return false}
     let batch=app.m.removal
-    app.m.modal==RECYCLE && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
+    app.m.removal.method is .Some(.Recycle) && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
         batch.items.len()==count && batch.items[0].target.action is .RecycleFolder && in_window(app.s,ACCEPT)
 }
 priv fn allow_recycle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.m.modal!=RECYCLE || !(app.m.removal.phase is .Review) || !test_click(mut app,ACCEPT) {return false}
+    if app.m.removal.method != .Some(.Recycle) || !(app.m.removal.phase is .Review) || !test_click(mut app,ACCEPT) {return false}
     removal_idle(mut app)
 }
 priv fn no_file(path:str) -> bool needs {Win} {
@@ -43,7 +43,7 @@ priv fn probe_abort_before_release(mut app:App,movie:str,pos:u64) -> bool needs 
     if !test_key(mut app,h,27) || !removal_idle(mut app) || app.m.removal.cancelled!=1 ||
         app.m.removal.failed!=0 || app.m.removal.success!=0 || app.m.media!=movie || app.p.pin!=pin ||
         !app.p.t.paused || !same_id(get_id(movie,false),app.m.active_id) || selected_pos(app.m.lib)!=pos ||
-        !test_key(mut app,h,27) || app.m.modal!=0 {return false}
+        !test_key(mut app,h,27) || app.m.removal.method is .Some(_) {return false}
     log("probe=escape-before-video-release-ok")
     true
 }
@@ -127,7 +127,7 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
     let pos=pos_of(app.m.lib,basename(own))
     if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) ||
         !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
-        app.m.modal!=0 || app.m.media!=movie || app.p.pin==0 || !app.p.t.paused {log("probe=folder-review-failed");return false}
+        app.m.removal.method is .Some(_) || app.m.media!=movie || app.p.pin==0 || !app.p.t.paused {log("probe=folder-review-failed");return false}
     log("probe=folder-menu-only-and-cancel-ok")
     if env("NICONEON_PROBE_SHARED")=="1" && !probe_abort_before_release(mut app,movie,pos) {
         log("probe=cancel-during-preflight-failed")

@@ -56,7 +56,12 @@ priv struct RemovalCase {
     reply: Option<RemoveReply> = .None
 }
 
+@derive(Copy, Eq)
+priv enum RemovalMethod { Recycle, DeleteFiles }
+
 priv struct Removal {
+    method: Option<RemovalMethod> = .None
+    top: u64 = 0
     phase: RemovalPhase = .Review
     items: Vec<RemovalCase> = []
     index: u64 = 0
@@ -70,20 +75,31 @@ priv struct Removal {
     job: Job = Job {}
 }
 
-priv fn removal_action(command: u64, folder: bool) -> Option<RemovalAction> {
-    if command == RECYCLE { return if folder { .Some(.RecycleFolder) } else { .Some(.RecycleFile) } }
-    if command == PERMANENT && !folder { return .Some(.DeleteFile) }
-    .None
-}
-
-priv fn matches_command(action: RemovalAction, command: u64) -> bool {
-    match action {
-        .RecycleFile | .RecycleFolder => command == RECYCLE
-        .DeleteFile => command == PERMANENT
+// Only decode numeric button IDs at the UI edge. In particular,
+// neither an unrecognized command nor a folder can produce DeleteFile.
+priv fn removal_method(id: u64) -> Option<RemovalMethod> {
+    match id {
+        RECYCLE => .Some(.Recycle)
+        PERMANENT => .Some(.DeleteFiles)
+        _ => .None
     }
 }
 
-priv fn collect_target(mut batch: Removal, lib: Library, item: Entry, command: u64, playing: Identity) -> bool {
+priv fn removal_action(method: RemovalMethod, folder: bool) -> Option<RemovalAction> {
+    match method {
+        .Recycle => if folder { .Some(.RecycleFolder) } else { .Some(.RecycleFile) }
+        .DeleteFiles => if folder { .None } else { .Some(.DeleteFile) }
+    }
+}
+
+priv fn matches_command(action: RemovalAction, method: RemovalMethod) -> bool {
+    match action {
+        .RecycleFile | .RecycleFolder => method is .Recycle
+        .DeleteFile => method is .DeleteFiles
+    }
+}
+
+priv fn collect_target(mut batch: Removal, lib: Library, item: Entry, command: RemovalMethod, playing: Identity) -> bool {
     let .Some(action) = removal_action(command, item.dir) else { return false }
     let target = RemovalTarget {
         dir: lib.prefs.folder.clone(), folder: lib.dir_id, name: item.name.clone()
@@ -95,7 +111,7 @@ priv fn collect_target(mut batch: Removal, lib: Library, item: Entry, command: u
     true
 }
 
-priv fn selected_targets(lib: Library, anchor: u64, command: u64, playing: Identity) -> Removal {
+priv fn selected_targets(lib: Library, anchor: u64, command: RemovalMethod, playing: Identity) -> Removal {
     let batch = Removal { anchor }
     for index in lib.visible {
         let item = lib.rows[index]
@@ -106,14 +122,14 @@ priv fn selected_targets(lib: Library, anchor: u64, command: u64, playing: Ident
 }
 
 /// #91. Both keyboard commands require a files-only selection.
-priv fn materialize_remove(lib: Library, method: u64, playing: Identity) -> Removal {
+priv fn materialize_remove(lib: Library, method: RemovalMethod, playing: Identity) -> Removal {
     if !files_only(lib) { return Removal {} }
     selected_targets(lib, lib.cursor, method, playing)
 }
 
 /// #42. The context command can recycle a folder. A multi-selection
 /// is eligible only if it contains the row under the pointer.
-priv fn context_remove(lib: Library, pos: u64, method: u64, playing: Identity) -> Removal {
+priv fn context_remove(lib: Library, pos: u64, method: RemovalMethod, playing: Identity) -> Removal {
     if pos >= lib.visible.len() { return Removal {} }
     if lib.count > 1 {
         if !at(lib, pos).selected { return Removal {} }
@@ -174,25 +190,26 @@ priv fn record_remove(mut batch: Removal, reply: RemoveReply) {
     batch.index += 1
 }
 
-priv fn begin_remove(mut app:App,id:u64) needs {Win} {
-    let batch=materialize_remove(app.m.lib,id,app.m.active_id)
-    review_removal(mut app,id,move batch)
+priv fn begin_remove(mut app: App, method: RemovalMethod) needs { Win } {
+    let batch = materialize_remove(app.m.lib, method, app.m.active_id)
+    review_removal(mut app, method, move batch)
 }
-priv fn review_removal(mut app:App,id:u64,move batch:Removal) needs {Win} {
-    if app.s.focus!=LIBRARY || app.m.pending!="" || app.m.modal!=0 {return}
-    if batch.items.len()==0 || (batch.folders!=0 && id!=RECYCLE) {return}
-    let current=if app.m.media!="" {playback_path(app)} else {""}
+
+priv fn review_removal(mut app: App, method: RemovalMethod, move batch: Removal) needs { Win } {
+    if app.s.focus != LIBRARY || app.m.pending != "" || app.m.removal.method is .Some(_) { return }
+    if batch.items.len() == 0 || (batch.folders != 0 && method is .DeleteFiles) { return }
+    let current = if app.m.media != "" { playback_path(app) } else { "" }
     for row in batch.items {
-        if !matches_command(row.target.action, id) {return}
-        if affects_movie(row.target,current,app.m.active_id) {batch.player=true}
+        if !matches_command(row.target.action, method) { return }
+        if affects_movie(row.target, current, app.m.active_id) { batch.player = true }
     }
-    app.m.removal=move batch
-    app.m.modal=id
-    app.m.modal_top=0
-    focus_player(mut app,CANCEL)
+    batch.method = .Some(method)
+    app.m.removal = move batch
+    focus_player(mut app, CANCEL)
 }
+
 priv fn confirm_remove(mut app: App, id: u64) needs { Win } {
-    if app.m.modal != RECYCLE && app.m.modal != PERMANENT { return }
+    if app.m.removal.method is .None { return }
     match app.m.removal.phase {
         .Working | .Stopping => {
             if id == CANCEL {
@@ -206,7 +223,7 @@ priv fn confirm_remove(mut app: App, id: u64) needs { Win } {
         .Review => {
             if id == ACCEPT && app.m.removal.items.len() > 0 {
                 app.m.removal.phase = .Working
-                app.m.modal_top = 0
+                app.m.removal.top = 0
                 focus_player(mut app, CANCEL)
                 return
             }
@@ -214,7 +231,6 @@ priv fn confirm_remove(mut app: App, id: u64) needs { Win } {
         .Finished => {}
     }
     if id == CANCEL {
-        app.m.modal = 0
         app.m.removal = Removal {}
         focus_player(mut app, LIBRARY)
     }
@@ -235,12 +251,13 @@ priv fn finish_removal(mut app:App) needs {Win} {
     app.m.lib.retained_top=top
     app.m.lib.retained_cursor=pos
     app.m.removal.phase = .Finished
-    app.m.modal_top=0
+    app.m.removal.top=0
     focus_player(mut app,CANCEL)
     mark_dirty(mut app)
 }
 priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
-    if app.m.modal == 0 || !(app.m.removal.phase is .Working | .Stopping) { return }
+    let .Some(method) = app.m.removal.method else { return }
+    if !(app.m.removal.phase is .Working | .Stopping) { return }
     let n = app.m.removal.items.len()
     if app.m.removal.job.thread != 0 {
         if !ready_job(app.m.removal.job) { service_release(mut app); return }
@@ -259,7 +276,7 @@ priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
     if app.m.removal.index >= n { finish_removal(mut app); return }
     let index = app.m.removal.index
     let item = app.m.removal.items[index].target.clone()
-    if !matches_command(item.action, app.m.modal) { app.m.removal.phase = .Stopping; return }
+    if !matches_command(item.action, method) { app.m.removal.phase = .Stopping; return }
     let gate = ReleaseGate {}
     let ready = try prepare_gate(app, item, mut gate)
     if ready is .Err(issue) {
@@ -276,7 +293,7 @@ priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
         close_gate(mut app.m.removal.gate)
         record_remove(mut app.m.removal, .Failed(.Start))
     }
-    app.m.modal_top = std.num.min(index, last_top(n, confirmation_rows(app.s.height)))
+    app.m.removal.top = std.num.min(index, last_top(n, confirmation_rows(app.s.height)))
     app.s.dirty = true
 }
 
@@ -288,10 +305,10 @@ test "batch review cannot drift with selection or repeat a completed action" {
     lib.rows.push(Entry {name:"b.txt",id:Identity {index:456},selected:true})
     lib.rows.push(Entry {name:"folder",dir:true})
     rebuild_library(mut lib,"","")
-    let batch=materialize_remove(lib,RECYCLE,id)
+    let batch=materialize_remove(lib,.Recycle,id)
     assert batch.items.len()==2 && batch.player
     select_all(mut lib)
-    assert materialize_remove(lib,PERMANENT,id).items.len()==0
+    assert materialize_remove(lib,.DeleteFiles,id).items.len()==0
     lib.rows.clear()
     assert batch.items[0].target.name=="a.mp4" && batch.items[0].target.action is .RecycleFile
     record_remove(mut batch, .Completed(.RecycleFile))
@@ -338,13 +355,13 @@ test "folder selections are recyclable only through the context command" (seed: 
     }
     rebuild_library(mut lib, "", "")
     let playing = Identity {}
-    let selection = context_remove(lib, 0, RECYCLE, playing)
+    let selection = context_remove(lib, 0, .Recycle, playing)
     assert selection.items.len() == count && selection.folders == folders
     for candidate in selection.items { assert !(candidate.target.action is .DeleteFile) }
-    assert context_remove(lib, 0, 0, playing).items.len() == 0
+    for bad in [0u64, ACCEPT, CANCEL, MENU, QUIT] { assert removal_method(bad) is .None }
     let allowed = if folders == 0 { count } else { 0u64 }
-    assert materialize_remove(lib, PERMANENT, playing).items.len() == allowed
-    assert materialize_remove(lib, RECYCLE, playing).items.len() == allowed
-    assert context_remove(lib, 0, PERMANENT, playing).items.len() == allowed
-    assert removal_action(PERMANENT, true) is .None
+    assert materialize_remove(lib, .DeleteFiles, playing).items.len() == allowed
+    assert materialize_remove(lib, .Recycle, playing).items.len() == allowed
+    assert context_remove(lib, 0, .DeleteFiles, playing).items.len() == allowed
+    assert removal_action(.DeleteFiles, true) is .None
 }
