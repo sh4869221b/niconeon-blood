@@ -42,92 +42,89 @@ priv fn open_item(path: str) -> u64 needs { Win } {
     p[0]
 }
 
-priv const REMOVE_CHANGED: str = "項目が変更されたか、安全に確認できません"
-priv const BIN_ERROR: str = "ごみ箱を使えません。完全削除は行いません"
-priv const VERIFY_BIN: str = "移動を確認できません。元の場所とごみ箱を確認してください"
 
 /// RecycleItem is the sole Shell operation. A continuation, unavailable
 /// recycle bin, or failure returns an error without requesting deletion.
-priv fn recycle_entry(path:str,e:Entry,gate:ReleaseGate) -> str needs { Win,Com,std.Unsafe } {
-    if !bin_available(path) {return BIN_ERROR}
+priv fn recycle_entry(path: str, e: Entry, gate: ReleaseGate) needs { Win, Com, std.Unsafe } fails { RemovalFailure } {
+    if !bin_available(path) {fail .BinUnavailable}
     let h=Win.create_file(wide(path),0x80,7,0,3,REMOVE_FLAGS,0)
-    if h==BAD_HANDLE {return file_error(Win.last_error())}
+    if h==BAD_HANDLE {fail file_error(Win.last_error())}
     defer { let _=Win.shut(h) }
-    if !matches_entry(h,path,e) { return REMOVE_CHANGED }
+    if !matches_entry(h,path,e) { fail .Changed }
     if e.dir {
-        let reason=inspect_tree(path,e.id,gate.abort)
-        if reason!="" {return reason}
+        inspect_tree(path, e.id, gate.abort)?
     }
     let bin=open_item("::{645FF040-5081-101B-9F08-00AA002F954E}")
-    if bin==0 { return BIN_ERROR }
+    if bin==0 { fail .BinUnavailable }
     defer { release(bin) }
     let item=open_item(path)
-    if item==0 { return REMOVE_CHANGED }
+    if item==0 { fail .Changed }
     defer { release(item) }
     let p: [u64;1]=[0]
-    if shell_path(item)!=path || Com.out(slot(item,4),item,mut p)!=0 || p[0]==0 { return REMOVE_CHANGED }
+    if shell_path(item)!=path || Com.out(slot(item,4),item,mut p)!=0 || p[0]==0 { fail .Changed }
     let folder=p[0]
     defer { release(folder) }
-    if shell_path(folder)!=parent_dir(path) || Com.bind(slot(folder,3),folder,0,BHID_TRANSFER,IID_TRANSFER_SOURCE,mut p)!=0 || p[0]==0 { return BIN_ERROR }
+    if shell_path(folder)!=parent_dir(path) || Com.bind(slot(folder,3),folder,0,BHID_TRANSFER,IID_TRANSFER_SOURCE,mut p)!=0 || p[0]==0 { fail .BinUnavailable }
     let transfer=p[0]
     defer { release(transfer) }
-    if !matches_entry(h,path,e) {return REMOVE_CHANGED}
-    let reason=release_video(gate)
-    if reason!="" {return reason}
+    if !matches_entry(h,path,e) {fail .Changed}
+    release_video(gate)?
     // Re-examine children after decoder shutdown. A newly added junction
     // must prevent the transfer even if the root timestamp was preserved.
     if e.dir && gate.request!=0 {
-        let again=inspect_tree(path,e.id,gate.abort)
-        if again!="" {return again}
+        inspect_tree(path, e.id, gate.abort)?
     }
     let check=Win.create_file(wide(path),0x10080,3,0,3,REMOVE_FLAGS,0)
-    if check==BAD_HANDLE {return file_error(Win.last_error())}
+    if check==BAD_HANDLE {fail file_error(Win.last_error())}
     let same=matches_entry(check,path,e) && matches_entry(h,path,e)
-    if Win.shut(check)==0 || !same { return REMOVE_CHANGED }
-    if cancelled(gate.abort) {return REMOVE_CANCELLED}
+    if Win.shut(check)==0 || !same { fail .Changed }
+    if cancelled(gate.abort) {fail .Cancelled}
     p[0]=0
     let hr=Com.recycle(slot(transfer,8),transfer,item,bin,0,mut p)
     let moved=p[0]
     defer { release(moved) }
-    if hr!=0 && hr!=0x00270008 {return recycle_error(hr)}
-    if moved==0 { return VERIFY_BIN }
+    if hr!=0 && hr!=0x00270008 {fail recycle_error(hr)}
+    if moved==0 { fail .VerifyBin }
     let dst=shell_path(moved)
     let expected=join_path(path[0..3],"$$RECYCLE.BIN\\")
     if !std.text.ascii_lower_str(dst).starts_with(std.text.ascii_lower_str(expected)) ||
-       !same_id(get_id(dst,e.dir),e.id) || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { return VERIFY_BIN }
-    ""
+       !same_id(get_id(dst,e.dir),e.id) || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { fail .VerifyBin }
 }
 /// Only reachable from the distinct, confirmed Shift+Delete action.
-priv fn permanent_file(path:str,e:Entry,gate:ReleaseGate) -> str needs {Win} {
-    if e.dir {return REMOVE_CHANGED}
+priv fn permanent_file(path: str, e: Entry, gate: ReleaseGate) needs { Win } fails { RemovalFailure } {
+    if e.dir {fail .Changed}
     if gate.request!=0 {
         let before=Win.create_file(wide(path),0x80,7,0,3,0x00200000,0)
-        if before==BAD_HANDLE {return file_error(Win.last_error())}
+        if before==BAD_HANDLE {fail file_error(Win.last_error())}
         let valid=matches_entry(before,path,e)
-        if Win.shut(before)==0 || !valid {return REMOVE_CHANGED}
-        let reason=release_video(gate)
-        if reason!="" {return reason}
+        if Win.shut(before)==0 || !valid {fail .Changed}
+        release_video(gate)?
     }
     let h=Win.create_file(wide(path),0x10080,0,0,3,0x00200000,0)
-    if h==BAD_HANDLE {return file_error(Win.last_error())}
-    if !matches_entry(h,path,e) { let _=Win.shut(h); return REMOVE_CHANGED }
-    if cancelled(gate.abort) {let _=Win.shut(h);return REMOVE_CANCELLED}
+    if h==BAD_HANDLE {fail file_error(Win.last_error())}
+    if !matches_entry(h,path,e) { let _=Win.shut(h); fail .Changed }
+    if cancelled(gate.abort) {let _=Win.shut(h);fail .Cancelled}
     let done=Win.file_disposition(h,4,[1],1)!=0
     let closed=Win.shut(h)!=0
-    if !done || !closed || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { return "完全削除を確認できません" }
-    ""
+    if !done || !closed || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { fail .VerifyFile }
 }
 
-priv fn confirmed_remove(dir:str,parent:Identity,e:Entry,permanent:bool,gate:ReleaseGate) -> str needs { Win,Com,std.Unsafe } {
-    if (permanent && e.dir) || parent.index==0 || e.id.index==0 || !ntfs_drive(dir) || !normal_dir(dir,false) || !list_name(e.name) {return REMOVE_CHANGED}
+priv fn confirmed_remove(dir: str, parent: Identity, e: Entry, action: RemovalAction, gate: ReleaseGate)
+    needs { Win, Com, std.Unsafe } fails { RemovalFailure }
+{
+    if e.dir != (action is .RecycleFolder) || parent.index==0 || e.id.index==0 || !ntfs_drive(dir) || !normal_dir(dir,false) || !list_name(e.name) {fail .Changed}
     let path=join_path(dir,e.name)
-    if !bin_path(path) {return REMOVE_CHANGED}
+    if !bin_path(path) {fail .Changed}
     // Prevent renaming any ancestor while validating and acting on the item.
     let pins: Vec<u64>=[]
     defer { release_pins(pins) }
-    if !pin_directory(mut pins,dir,parent) {return REMOVE_CHANGED}
-    if cancelled(gate.abort) {return REMOVE_CANCELLED}
-    if permanent {return permanent_file(path,e,gate)}
-    if !shell_parents(pins,dir) {return REMOVE_CHANGED}
-    recycle_entry(path,e,gate)
+    if !pin_directory(mut pins,dir,parent) {fail .Changed}
+    if cancelled(gate.abort) {fail .Cancelled}
+    match action {
+        .DeleteFile => permanent_file(path, e, gate)?
+        .RecycleFile | .RecycleFolder => {
+            if !shell_parents(pins, dir) { fail .Changed }
+            recycle_entry(path, e, gate)?
+        }
+    }
 }

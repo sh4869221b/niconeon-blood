@@ -107,7 +107,7 @@ priv fn probe_movies_only(mut app:App,movie:str) -> bool needs {Win,Callbacks,Co
         !test_key(mut app,h,33) || app.m.modal_top!=end-page ||
         !test_key(mut app,h,36) || app.m.modal_top!=0 ||
         !test_key(mut app,h,34) || app.m.modal_top!=page ||
-        app.s.focus!=CANCEL || app.m.removal.phase!=REVIEW_FILES ||
+        app.s.focus!=CANCEL || !(app.m.removal.phase is .Review) ||
         !test_key(mut app,h,27) || app.m.modal!=0 || app.m.lib.count!=46 {return false}
     log("probe=review-scroll-and-escape-ok")
     if !test_click(mut app,VIDEOS_ONLY) ||

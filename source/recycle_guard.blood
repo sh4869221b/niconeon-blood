@@ -1,10 +1,6 @@
 namespace player
 
-priv const UNSAFE_TREE:str="内部のリンクや確認できない項目があるため、フォルダーを残しました"
-priv const NO_ACCESS:str="アクセスできません。権限を確認してください"
-priv const IN_USE:str="使用中のため処理できません"
-priv const RELEASE_ERROR:str="再生ファイルの解放を確認できません。項目を残しました"
-priv const REMOVE_CANCELLED:str="処理を中止しました"
+
 priv const REMOVE_FLAGS:u32=0x02200000 // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
 
 priv fn bin_path(path:str) -> bool {
@@ -29,18 +25,18 @@ priv fn bin_available(path:str) -> bool needs {Win} {
     let info:[u64;3]=[24,0,0]
     Win.query_bin(wide(path[0..3]),mut info)==0
 }
-priv fn file_error(code:u32) -> str {
-    if code==5 {return NO_ACCESS}
-    if code==32 || code==33 {return IN_USE}
-    REMOVE_CHANGED
+priv fn file_error(code: u32) -> RemovalFailure {
+    if code==5 {return .Access}
+    if code==32 || code==33 {return .InUse}
+    .Changed
 }
-priv fn recycle_error(code:u32) -> str {
+priv fn recycle_error(code: u32) -> RemovalFailure {
     match code {
-        0x800704c7|0x80004004|0x80270000|0x80270001|0x00270005=>REMOVE_CANCELLED,
-        0x80070005|0x80270002|0x80270021|0x80270022|0x8027003f=>NO_ACCESS,
-        0x80070020|0x80270027|0x80270028=>IN_USE,
-        0x80070002|0x80070003|0x80270023=>REMOVE_CHANGED,
-        _=>BIN_ERROR
+        0x800704c7|0x80004004|0x80270000|0x80270001|0x00270005=>.Cancelled,
+        0x80070005|0x80270002|0x80270021|0x80270022|0x8027003f=>.Access,
+        0x80070020|0x80270027|0x80270028=>.InUse,
+        0x80070002|0x80070003|0x80270023=>.Changed,
+        _=>.BinUnavailable
     }
 }
 // Shell name matching is ambiguous inside a case-sensitive Windows directory.
@@ -57,41 +53,41 @@ priv fn shell_parents(pins:[u64],dir:str) -> bool needs {Win} {
 // Enumerate the pinned directory itself. Do not reuse the filtered library:
 // hidden and system children, including junctions, must be checked too.
 // This function never removes a child. The entire tree is one Shell item.
-priv fn inspect_tree(path:str,expected:Identity,abort:u64) -> str needs {Win} {
-    if cancelled(abort) {return REMOVE_CANCELLED}
-    if !bin_path(path) || expected.index==0 {return UNSAFE_TREE}
+priv fn inspect_tree(path: str, expected: Identity, abort: u64) needs { Win } fails { RemovalFailure } {
+    if cancelled(abort) {fail .Cancelled}
+    if !bin_path(path) || expected.index==0 {fail .UnsafeTree}
     let h=Win.create_file(wide(path),0x81,3,0,3,REMOVE_FLAGS,0)
-    if h==BAD_HANDLE {return file_error(Win.last_error())}
+    if h==BAD_HANDLE {fail file_error(Win.last_error())}
     defer {let _=Win.shut(h)}
     let info:[u32;13]=[0;13]
     if Win.file_info(h,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=DIRECTORY ||
-        !same_id(expected,identity(info)) || canonical_name(h)!=path || !shell_directory(h) {return UNSAFE_TREE}
+        !same_id(expected,identity(info)) || canonical_name(h)!=path || !shell_directory(h) {fail .UnsafeTree}
     let data=Vec.filled<u16>(32768,0)
     loop {
-        if cancelled(abort) {return REMOVE_CANCELLED}
+        if cancelled(abort) {fail .Cancelled}
         if Win.directory_info(h,10,mut data,65536)==0 {
             let error=Win.last_error()
-            return if error==18 {""} else {file_error(error)}
+            if error == 18 { return }
+            fail file_error(error)
         }
         // FILE_ID_BOTH_DIR_INFO offsets are in bytes, the buffer in WCHARs.
         let pos=0u64
         loop {
-            if cancelled(abort) {return REMOVE_CANCELLED}
-            if pos+52>data.len() {return UNSAFE_TREE}
+            if cancelled(abort) {fail .Cancelled}
+            if pos+52>data.len() {fail .UnsafeTree}
             let next=read_u32_at(data,pos).to_u64()
             let bytes=read_u32_at(data,pos+30).to_u64()
             if bytes==0 || bytes%2!=0 || bytes>510 || pos+52+bytes/2>data.len() ||
-                (next!=0 && (next%8!=0 || next<104+bytes || pos+next/2+52>data.len())) {return UNSAFE_TREE}
+                (next!=0 && (next%8!=0 || next<104+bytes || pos+next/2+52>data.len())) {fail .UnsafeTree}
             let flags=read_u32_at(data,pos+28)
-            if (flags & REPARSE)!=0 {return UNSAFE_TREE}
-            let name=std.utf16.utf16_to_utf8_strict(data[pos+52..pos+52+bytes/2]) ?? ""
+            if (flags & REPARSE)!=0 {fail .UnsafeTree}
+            let name=std.utf16.utf16_to_utf8_strict(data[pos+52..pos+52+bytes/2]) ?? fail .UnsafeTree
             if name!="." && name!=".." {
                 let child=join_path(path,name)
-                if !list_name(name) || !bin_path(child) {return UNSAFE_TREE}
+                if !list_name(name) || !bin_path(child) {fail .UnsafeTree}
                 if (flags & DIRECTORY)!=0 {
                     let id=Identity {volume:expected.volume,index:wide_pair(data,pos+48),created:wide_pair(data,pos+4)}
-                    let reason=inspect_tree(child,id,abort)
-                    if reason!="" {return reason}
+                    inspect_tree(child, id, abort)?
                 }
             }
             if next==0 {break}
@@ -106,6 +102,6 @@ test "recycle names exclude shell aliases, invisible controls, relative names an
     assert !bin_path(r"D:\ folder\a.mp4") && !bin_path("C:\\${std.text.repeat("あ",257)}")
     assert within_folder(r"D:\動画\本編\1.mp4",r"D:\動画")
     assert !within_folder(r"D:\動画集\1.mp4",r"D:\動画") && !within_folder("x","")
-    assert recycle_error(0x80270000)==REMOVE_CANCELLED && recycle_error(0x80070005)==NO_ACCESS
-    assert recycle_error(0x00270004)==BIN_ERROR
+    assert recycle_error(0x80270000) is .Cancelled && recycle_error(0x80070005) is .Access
+    assert recycle_error(0x00270004) is .BinUnavailable
 }

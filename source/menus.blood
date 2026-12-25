@@ -172,12 +172,12 @@ priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
     let t=s.palette
     let permanent=m.modal==PERMANENT
     let b=m.removal
-    let running=b.phase==REMOVE_RUNNING
-    let done=b.phase==REMOVE_DONE
+    let running = b.phase is .Working | .Stopping
+    let done = b.phase is .Finished
     let n=b.items.len()
     let action=if permanent {"完全に削除"} else {"ごみ箱に移す"}
     let title=if permanent {"完全に削除しますか？"} else {"ごみ箱に移しますか？"}
-    if running {title=if b.stop {"停止中…"} else {"処理中   ${b.index} / $n 件"}}
+    if running {title=if b.phase is .Stopping {"停止中…"} else {"処理中   ${b.index} / $n 件"}}
     if done {title=if permanent {"完全削除の結果"} else {"ごみ箱への移動結果"}}
     let w=minf(570.0,s.width-24.0)
     let h=minf(minf(380.0,s.height-22.0),191.0+24.0*n.to_f32())
@@ -209,11 +209,18 @@ priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
         let item=b.items[j]
         let line_r=rect(x,y+83.0+(j-start).to_f32()*24.0,avail,24.0)
         let part=if done || running {avail*0.50} else {avail}
-        let label=if item.target.directory {"フォルダー   ·   ${item.target.name}"} else {item.target.name.clone()}
+        let label=if item.target.action is .RecycleFolder {"フォルダー   ·   ${item.target.name}"} else {item.target.name.clone()}
         fit_label(mut s,rect(x,line_r.y,part,line_r.h),label,13.0,t.text,false)
         if done || running {
-            let msg=if item.detail!="" {item.detail.clone()} else if j==b.index {"処理中…"} else {"待機中"}
-            let c=if item.state==CASE_ERROR {t.danger} else if item.state==CASE_OK {if t.contrast {t.text} else {t.accent}} else {t.muted}
+            let msg = match item.reply {
+                .Some(reply) => removal_message(reply)
+                .None => if j == b.index { "処理中…" } else { "待機中" }
+            }
+            let c = match item.reply {
+                .Some(.Completed(_)) => if t.contrast { t.text } else { t.accent }
+                .Some(.Failed(.Cancelled)) | .None => t.muted
+                .Some(.Failed(_)) => t.danger
+            }
             fit_label(mut s,rect(x+part+10.0,line_r.y,avail-part-10.0,24.0),msg,12.0,c,false)
             label="$label    $msg"
         }
@@ -222,7 +229,7 @@ priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
     let by=bottom(r)-53.0
     if n>rows {label(mut s,rect(x,by-22.0,avail,19.0),"${start+1}–$last / $n     ↑↓ ・ PageUp / PageDown で確認",11.0,t.muted)}
     if done || running {
-        button(mut s,CANCEL,rect(right(r)-160.0,by,142.0,36.0),if done {"閉じる"} else if b.stop {"停止中…"} else {"残りを中止"},false)
+        button(mut s,CANCEL,rect(right(r)-160.0,by,142.0,36.0),if done {"閉じる"} else if b.phase is .Stopping {"停止中…"} else {"残りを中止"},false)
         return
     }
     let ok=minf(184.0,avail*0.56)
@@ -268,7 +275,7 @@ test "a row context is independent of the selection until the user acts" {
     assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==2
     select_all(mut m.lib)
     let mixed=context_remove(m.lib,1,RECYCLE,Identity {})
-    assert mixed.items.len()==4 && mixed.folders==1 && mixed.items[0].target.directory
+    assert mixed.items.len()==4 && mixed.folders==1 && mixed.items[0].target.action is .RecycleFolder
     assert context_remove(m.lib,1,PERMANENT,Identity {}).items.len()==0
     assert materialize_remove(m.lib,RECYCLE,Identity {}).items.len()==0
     assert materialize_remove(m.lib,PERMANENT,Identity {}).items.len()==0

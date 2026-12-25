@@ -19,10 +19,10 @@ priv fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool)
         menu.items[2].suffix!="" || !test_click(mut app,MENU_ID+2) {return false}
     let batch=app.m.removal
     app.m.modal==RECYCLE && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
-        batch.items.len()==count && batch.items[0].target.directory && in_window(app.s,ACCEPT)
+        batch.items.len()==count && batch.items[0].target.action is .RecycleFolder && in_window(app.s,ACCEPT)
 }
 priv fn allow_recycle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.m.modal!=RECYCLE || app.m.removal.phase!=REVIEW_FILES || !test_click(mut app,ACCEPT) {return false}
+    if app.m.modal!=RECYCLE || !(app.m.removal.phase is .Review) || !test_click(mut app,ACCEPT) {return false}
     removal_idle(mut app)
 }
 priv fn no_file(path:str) -> bool needs {Win} {
@@ -54,7 +54,7 @@ priv fn probe_locked_parent(mut app:App,movie:str,dir:str) -> bool needs {Win,Ca
     defer {let _=Win.shut(hold)}
     if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) || !allow_recycle(mut app) {return false}
     if app.m.media!="" || app.p.pin!=0 || app.m.removal.failed!=1 ||
-        app.m.removal.items[0].detail!=RELEASE_ERROR || get_id(movie,false).index==0 ||
+        !(app.m.removal.items[0].reply is .Some(.Failed(.Release))) || get_id(movie,false).index==0 ||
         selected_pos(app.m.lib)!=pos || !test_key(mut app,app.s.hwnd,27) {return false}
     log("probe=locked-nested-video-stopped-folder-intact")
     true
@@ -114,8 +114,8 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
     if !atomic_write(movie,bytes,false) {return false}
     if env("NICONEON_PROBE_SHARED")=="1" {
         let unsafe_folder=join_path(app.m.profile,"guard")
-        if inspect_tree(own,get_id(own,true),0)!="" {log("probe=ordinary-tree-declined");return false}
-        if inspect_tree(unsafe_folder,get_id(unsafe_folder,true),0)!=UNSAFE_TREE {log("probe=junction-not-rejected");return false}
+        if (try inspect_tree(own, get_id(own, true), 0)).is_err() {log("probe=ordinary-tree-declined");return false}
+        if !((try inspect_tree(unsafe_folder, get_id(unsafe_folder, true), 0)) is .Err(.UnsafeTree)) {log("probe=junction-not-rejected");return false}
         log("probe=hidden-junction-declined-ok")
     }
     let h=app.s.hwnd

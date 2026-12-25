@@ -51,7 +51,7 @@ priv fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let start=Win.ticks()
     while Win.ticks()-start<18000 {
         if !advance_test(mut app,10) {return false}
-        if app.m.removal.phase==REMOVE_DONE && !app.m.lib.loading {return app.s.focus==CANCEL && area_for(app.s,ACCEPT).w==0.0}
+        if app.m.removal.phase is .Finished && !app.m.lib.loading {return app.s.focus==CANCEL && area_for(app.s,ACCEPT).w==0.0}
     }
     false
 }
