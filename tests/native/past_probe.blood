@@ -16,7 +16,7 @@ priv fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs 
     app.flow.id_from_file=true
     app.flow.auto=true
     app.m.config.goal=goal
-    app.web=Browser {phase:WEB_ACTIVE,hidden:true}
+    app.web=Browser {phase:WebPhase.Active,hidden:true}
     let seed=Comment {body:"新着の試験コメント",ms:3600,origin:mac(s,"history/identity","seed-$video"),posted:1640995200,main:true}
     let reply=CommentData {ok:true,complete:true,matched:true,rows:[seed]}
     resolved_lookup(mut app, .Public, move reply)
@@ -48,7 +48,7 @@ priv fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,s
     true
 }
 priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !app.m.config.offline || !app.p.t.paused || app.web.phase!=0 || app.windows.len()!=0 ||
+    if !app.m.config.offline || !app.p.t.paused || app.web.phase != WebPhase.Idle || app.windows.len()!=0 ||
         app.m.config.restore_login || app.m.lib.prefs.thumbs {return false}
     let time=app.p.t.media
     let guard=std.mem.replace(mut app.past_guard,PastGuard {})
@@ -95,7 +95,7 @@ priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,st
     let stop_id="sm900900903"
     if !seed_past_trial(mut app,s,stop_id,5) || !supply_past_page(mut app,fake_page()) ||
        !supply_past_page(mut app,r#""limit""#) || !advance_test(mut app,95) {return false}
-    if app.flow.past.phase!=0 || !app.past_guard.stopped || app.flow.past_summary!=PAST_LIMIT || app.web.phase!=0 ||
+    if app.flow.past.phase!=0 || !app.past_guard.stopped || app.flow.past_summary!=PAST_LIMIT || app.web.phase != WebPhase.Idle ||
        !test_list_snapshot(app,1,1,.Loaded(.Public)) || !cache_read(app.m.profile,stop_id,true,s).data.missing {return false}
     log("probe=past-limit-intact-ok")
     close_child(mut app,COMMENT_LIST)

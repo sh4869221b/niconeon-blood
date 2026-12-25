@@ -133,7 +133,7 @@ priv fn web_script_result(p:u64) -> str needs {Win,std.Unsafe} {
     std.utf16.utf16_to_utf8_lossy(content)
 }
 priv fn report_navigation(p:u64,kind:u64,arg:u64) needs {Win,Com,std.Unsafe} {
-    if kind==WEB_NAV && (web_read(p,6)!=0 || web_source(arg,3)==0) {
+    if kind==WEB_NAV && (web_read(p,6)!=0 || web_source(arg, 3) is .None) {
         let _=Com.wv_int(slot(arg,8),arg,1)
         return
     }

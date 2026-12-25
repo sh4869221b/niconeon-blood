@@ -1,25 +1,38 @@
 namespace player
 
-priv const WEB_SET_UP:u64=1
-priv const WEB_MAKE_VIEW:u64=2
-priv const WEB_CLEARING:u64=3
-priv const WEB_LOADING:u64=4
-priv const WEB_SHOWING:u64=5
-priv const WEB_TESTING:u64=6
-priv const WEB_ACTIVE:u64=7
-priv const WEB_HISTORY:u64=8
-priv const WEB_EVENT_COUNT:u64=7
-priv const WEB_HOME:u64=37201
+@derive(Copy, Eq)
+priv enum AccountMode { Interactive, Check, Restore, Logout }
 
-priv struct Watch {
-    handler:u64=0
-    method:u64=0
-    token:u64=0
-}
+@derive(Copy, Eq)
+priv enum BrowserStart { Environment, Controller, Clearing }
+
+@derive(Copy, Eq)
+priv enum WebPhase { Idle, Preparing(BrowserStart), Loading, Showing, Checking, Active, History }
+
+priv const WEB_HOME: u64 = 37201
+
+/// The raw kind is the private callback discriminator in web_callbacks.
+/// WebView2 pairs each add_X vtable slot with remove_X immediately after.
+@derive(Copy)
+priv struct WebBinding { kind: u64, add: u64 }
+
+priv const WEB_BINDINGS: [WebBinding;7] = [
+    WebBinding { kind: WEB_NAV, add: 7 }
+    WebBinding { kind: WEB_LOAD, add: 15 }
+    WebBinding { kind: WEB_POPUP, add: 44 }
+    WebBinding { kind: WEB_PERMIT, add: 23 }
+    WebBinding { kind: WEB_FAIL, add: 25 }
+    WebBinding { kind: WEB_DOWNLOAD, add: 75 }
+    WebBinding { kind: WEB_EXTERNAL, add: 117 }
+]
+
+/// Own the handler reference until its event token is unregistered.
+priv struct Watch { handler: u64, binding: WebBinding, token: u64 }
+
 priv struct Browser {
     hwnd:u64=0
-    mode:u64=0
-    phase:u64=0
+    mode: AccountMode = .Check
+    phase: WebPhase = .Idle
     pending:u64=0
     delegate:u64=0
     env:u64=0
@@ -33,7 +46,7 @@ priv struct Browser {
     start:u64=0
     complete:u64=0
     failed:u64=0
-    host:u64=0
+    host: Option<OfficialHost> = .None
     nav_id:u64=0
     deadline:u64=0
     key:str=""
@@ -42,14 +55,19 @@ priv struct Browser {
     hidden:bool=false
     status:str=""
 }
-priv fn loading_account(web:Browser) -> bool {web.phase>0 && web.phase<WEB_ACTIVE && web.mode!=LOGOUT_YES}
-priv fn clearing_account(web:Browser) -> bool {web.phase!=0 && web.mode==LOGOUT_YES}
-priv fn registered_method(kind:u64) -> u64 {
-    match kind {
-        WEB_NAV=>7,WEB_LOAD=>15,WEB_PERMIT=>23,WEB_FAIL=>25,WEB_POPUP=>44,
-        WEB_DOWNLOAD=>75,WEB_EXTERNAL=>117,_=>0
+priv fn loading_account(web: Browser) -> bool {
+    if web.mode is .Logout { return false }
+    match web.phase {
+        .Idle | .Active | .History => false
+        .Preparing(_) | .Loading | .Showing | .Checking => true
     }
 }
+
+priv fn clearing_account(web: Browser) -> bool {
+    !(web.phase is .Idle) && web.mode is .Logout
+}
+
+
 priv fn web_options(core:u64) -> bool needs {Com,std.Unsafe} {
     let base=web_output(core,3)
     if base==0 {return false}
@@ -66,21 +84,21 @@ priv fn web_options(core:u64) -> bool needs {Com,std.Unsafe} {
 }
 priv fn add_web_events(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let view=web.view
-    for kind in WEB_NAV..WEB_EXTERNAL+1 {
-        let index=registered_method(kind)
+    for binding in WEB_BINDINGS {
+        let kind = binding.kind
         let handler=web_handler(kind)
         if handler==0 {return false}
         let token:[u64;1]=[0]
-        if Com.wv_event(slot(view,index),view,handler,mut token)<0 {
+        if Com.wv_event(slot(view,binding.add),view,handler,mut token)<0 {
             release(handler)
             return false
         }
-        web.events.push(Watch {handler,method:index,token:token[0]})
+        web.events.push(Watch { handler, binding, token: token[0] })
         if kind==WEB_NAV {web.start=handler}
         if kind==WEB_LOAD {web.complete=handler}
         if kind==WEB_FAIL {web.failed=handler}
     }
-    web.events.len()==WEB_EVENT_COUNT
+    web.events.len() == WEB_BINDINGS.len()
 }
 priv fn abort_web_job(mut web:Browser) needs {Win,Com,std.Unsafe} {
     if web.key!="" && web.view!=0 {
@@ -92,7 +110,7 @@ priv fn abort_web_job(mut web:Browser) needs {Win,Com,std.Unsafe} {
     web.key=""
     web.deadline=0
     web.polling=false
-    if web.phase==WEB_HISTORY {web.phase=WEB_ACTIVE}
+    if web.phase==WebPhase.History {web.phase=WebPhase.Active}
 }
 priv fn release_browser(mut web:Browser) needs {Win,Com,std.Unsafe} {
     abort_web_job(mut web)
@@ -100,7 +118,7 @@ priv fn release_browser(mut web:Browser) needs {Win,Com,std.Unsafe} {
     if web.view!=0 {
         let _=Com.wv_verb(slot(web.view,43),web.view)
         for ev in web.events {
-            let _=Com.wv_address(slot(web.view,ev.method+1),web.view,ev.token)
+            let _=Com.wv_address(slot(web.view,ev.binding.add+1),web.view,ev.token)
             release(ev.handler)
         }
     }
@@ -124,7 +142,7 @@ priv fn browser_begin(mut web:Browser,entry:u64,profile:str) -> bool needs {Win,
     web.pending=web_handler(WEB_ENV)
     if web.pending==0 {return false}
     web.deadline=Win.ticks()+25000
-    web.phase=WEB_SET_UP
+    web.phase = .Preparing(.Environment)
     Com.wv_environment(entry,1,0,wide(data),0,web.pending)>=0
 }
 /// Verify the actual runtime location before creating the controller.
@@ -165,7 +183,7 @@ priv fn make_controller(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Un
     if !right_environment(web.env,web.folder) {web.wrong_folder=true;return false}
     web.pending=web_handler(WEB_CONTROLLER)
     if web.env==0 || web.pending==0 {return false}
-    web.phase=WEB_MAKE_VIEW
+    web.phase = .Preparing(.Controller)
     Com.wv_pair(slot(web.env,3),web.env,web.hwnd,web.pending)>=0
 }
 priv fn configure_web(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
@@ -180,12 +198,12 @@ priv fn configure_web(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsa
     let profile=web_output(web.view,105)
     defer {release(profile)}
     if !owned_profile(mut web.pins,profile,web.folder) {web.wrong_folder=true;return false}
-    if web.mode==LOGOUT_YES {
+    if web.mode==AccountMode.Logout {
         web.profile=web_interface(profile,WEB_PROFILE2)
         if web.profile==0 {return false}
         web.pending=web_handler(WEB_CLEARED)
         if web.pending==0 {return false}
-        web.phase=WEB_CLEARING
+        web.phase = .Preparing(.Clearing)
         web.deadline=Win.ticks()+30000
         return Com.wv_address(slot(web.profile,12),web.profile,web.pending)>=0
     }
@@ -194,7 +212,7 @@ priv fn configure_web(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsa
 /// Keep the official window's preferred scheme in its isolated profile.
 /// Automatic and contrast modes defer to the operating system.
 priv fn web_theme(web:Browser,mode:ThemeMode,contrast:bool) -> bool needs {Com,std.Unsafe} {
-    if web.view==0 || web.mode==LOGOUT_YES {return false}
+    if web.view==0 || web.mode==AccountMode.Logout {return false}
     let profile=web_output(web.view,105)
     if profile==0 {return false}
     defer {release(profile)}
@@ -204,21 +222,21 @@ priv fn web_theme(web:Browser,mode:ThemeMode,contrast:bool) -> bool needs {Com,s
     Com.wv_int(slot(profile,9),profile,desired)>=0 &&
         Com.wv_value(slot(profile,8),profile,mut value)>=0 && value[0]==desired
 }
-priv fn navigate_official(mut web:Browser,account:bool) -> bool needs {Win,Com,std.Unsafe} {
+priv fn navigate_official(mut web: Browser, destination: OfficialHost) -> bool needs {Win,Com,std.Unsafe} {
     if web.view==0 || web.start==0 || web.complete==0 {return false}
-    let url=if account {"$LOGIN_ACCOUNT/login"} else {LOGIN_HOME}
+    let url=match destination { .Account => "$LOGIN_ACCOUNT/login", .Home => LOGIN_HOME }
     web_write(web.start,3,0)
     web_write(web.start,6,0)
     web_write(web.complete,3,0)
-    web.host=0
+    web.host = .None
     web.nav_id=0
-    web.phase=WEB_LOADING
+    web.phase=WebPhase.Loading
     web.status="公式ページを読み込んでいます…"
     web.deadline=Win.ticks()+if web.hidden {16000u64} else {30000u64}
     Com.wv_text(slot(web.view,5),web.view,wide(url))>=0
 }
 priv fn resize_browser(web:Browser,s:Screen) needs {Com,std.Unsafe} {
-    if web.controller==0 || web.hidden || web.phase<WEB_LOADING {return}
+    if web.controller==0 || web.hidden || (web.phase is .Idle | .Preparing(_)) {return}
     let w=(s.width*s.scale).to_i32()
     let h=((s.height-59.0)*s.scale).to_i32()
     let rect:[i32;4]=[0,(145.0*s.scale).to_i32(),w,h]
@@ -230,59 +248,72 @@ priv fn resize_browser(web:Browser,s:Screen) needs {Com,std.Unsafe} {
     let _=Com.wv_int(slot(web.controller,4),web.controller,1)
 }
 priv fn eval_on_page(mut web:Browser,script:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if script=="" || web.delegate!=0 || web.host!=2 || web_source(web.view,4)!=2 {return false}
+    if script=="" || web.delegate!=0 || !(web.host is .Some(.Home)) || !(web_source(web.view, 4) is .Some(.Home)) {return false}
     web.delegate=web_handler(WEB_EXECUTE)
     if web.delegate==0 {return false}
     Com.wv_script(slot(web.view,29),web.view,wide(script),web.delegate)>=0
 }
-priv fn begin_web_request(mut web:Browser,id:str,before:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if web.view==0 || web.key!="" || web.start==0 || web.host!=2 {return false}
-    if id!="" && web.phase!=WEB_ACTIVE {return false}
-    web.key=script_key()
-    if web.key=="" {return false}
-    web_write(web.start,6,1)
-    web.phase=if id=="" {WEB_TESTING} else {WEB_HISTORY}
-    web.deadline=Win.ticks()+if id=="" {16000u64} else {25000u64}
-    web.polling=false
-    let script=make_script(web.key,id,before)
-    eval_on_page(mut web,script)
+priv fn begin_web_request(mut web: Browser, request: PageRequest) -> bool
+    needs { Win, Callbacks, Com, std.Unsafe }
+{
+    if web.view == 0 || web.key != "" || web.start == 0 || !(web.host is .Some(.Home)) { return false }
+    if request is .History { .. } && !(web.phase is .Active) { return false }
+    web.key = script_key()
+    if web.key == "" { return false }
+    web_write(web.start, 6, 1)
+    match request {
+        .Verify => {
+            web.phase = .Checking
+            web.deadline = Win.ticks() + 16000
+        }
+        .History { .. } => {
+            web.phase = .History
+            web.deadline = Win.ticks() + 25000
+        }
+    }
+    web.polling = false
+    eval_on_page(mut web, make_script(web.key, request))
 }
+
 /// WebView2 ExecuteScript returns a JSON-encoded value synchronously from
 /// the script body, not the resolution of a Promise. Poll the private result
 /// only from the same approved top-level document, then remove its key.
-priv fn evaluate_progress(mut web:Browser,now:u64) -> str needs {Win,Callbacks,Com,std.Unsafe} {
-    if now>=web.deadline {return "\"timeout\""}
-    if web.delegate==0 {
-        if now>=web.next_poll {
-            let script=poll_script(web.key)
-            if !eval_on_page(mut web,script) {return "\"network\""}
+priv fn evaluate_progress(mut web: Browser, now: u64) -> Option<str>
+    needs { Win, Callbacks, Com, std.Unsafe }
+{
+    if now >= web.deadline { return .Some("\"timeout\"") }
+    if web.delegate == 0 {
+        if now >= web.next_poll {
+            let script = poll_script(web.key)
+            if !eval_on_page(mut web, script) { return .Some("\"network\"") }
         }
-        return ""
+        return .None
     }
-    if web_read(web.delegate,3)==0 {return ""}
-    let raw=web_script_result(web.delegate)
+    if web_read(web.delegate, 3) == 0 { return .None }
+    let raw = web_script_result(web.delegate)
     release(web.delegate)
-    web.delegate=0
+    web.delegate = 0
     if !web.polling {
-        if raw!="true" {return "\"invalid\""}
-        web.polling=true
-    } else if raw!="0" {
-        if raw=="" {return "\"invalid\""}
-        web.key=""
-        web.polling=false
-        web.deadline=0
-        return raw
+        if raw != "true" { return .Some("\"invalid\"") }
+        web.polling = true
+    } else if raw != "0" {
+        if raw == "" { return .Some("\"invalid\"") }
+        web.key = ""
+        web.polling = false
+        web.deadline = 0
+        return .Some(move raw)
     }
-    web.next_poll=now+120
-    ""
+    web.next_poll = now + 120
+    .None
 }
+
 test "all WebView event hooks are registered by paired slots" {
-    let count=0u64
-    for i in WEB_NAV..WEB_EXTERNAL+1 {
-        assert registered_method(i)>0
-        for j in WEB_NAV..i {assert registered_method(i)!=registered_method(j)}
-        count+=1
+    assert WEB_BINDINGS.len() == 7
+    let methods: Set<u64> = Set.new()
+    let kinds: Set<u64> = Set.new()
+    for binding in WEB_BINDINGS {
+        assert binding.add > 0 && methods.insert(binding.add) && methods.insert(binding.add + 1)
+        assert binding.kind >= WEB_NAV && binding.kind <= WEB_EXTERNAL && kinds.insert(binding.kind)
     }
-    assert count==WEB_EVENT_COUNT
-    assert !clearing_account(Browser {mode:LOGOUT_YES}) && clearing_account(Browser {mode:LOGOUT_YES,phase:1})
+    assert !clearing_account(Browser {mode:AccountMode.Logout}) && clearing_account(Browser {mode: .Logout, phase: .Preparing(.Environment)})
 }

@@ -6,9 +6,9 @@ priv fn login_label(c:Settings,web:Browser,unknown:bool) -> str {
     if clearing_account(web) {return "ログアウト中"}
     if c.clear_login {return "ログアウト未完了"}
     if c.offline {return "オフライン"}
-    if web.phase==WEB_ACTIVE || web.phase==WEB_HISTORY {return "ログイン済み"}
-    if web.phase!=0 {
-        if web.mode==LOGIN && web.phase!=WEB_TESTING {return "ログイン操作中"}
+    if web.phase==WebPhase.Active || web.phase==WebPhase.History {return "ログイン済み"}
+    if web.phase != WebPhase.Idle {
+        if web.mode==AccountMode.Interactive && web.phase!=WebPhase.Checking {return "ログイン操作中"}
         return "ログイン確認中"
     }
     if unknown {return "ログイン状態不明"}
@@ -29,9 +29,16 @@ priv fn account_status(mut app:App,text:str,problem:bool) {
     if problem {tell(mut app.m,text,true)}
     refresh_dialogs(mut app)
 }
-priv fn save_account(mut app:App,restore:bool,clear:bool) -> bool needs {Win} {
-    app.m.config.restore_login=restore
-    app.m.config.clear_login=clear
+@derive(Copy)
+priv enum SessionPreference { Forget, Restore, PendingClear }
+
+priv fn set_session_preference(mut settings: Settings, choice: SessionPreference) {
+    settings.restore_login = choice is .Restore
+    settings.clear_login = choice is .PendingClear
+}
+
+priv fn save_account(mut app: App, choice: SessionPreference) -> bool needs { Win } {
+    set_session_preference(mut app.m.config, choice)
     let settings=app.m.config.clone()
     settings.volume=app.m.start_volume
     settings.muted=false
@@ -41,7 +48,7 @@ priv fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Un
     for d in mut app.windows {
         if d.kind==LOGIN_VIEW && d.s.hwnd==app.web.hwnd {d.close=true}
     }
-    if app.web.phase==WEB_HISTORY {let _=accept_past_result(mut app.flow,app.m.video_id,app.web.key,"\"network\"")}
+    if app.web.phase==WebPhase.History {let _=accept_past_result(mut app.flow,app.m.video_id,app.web.key,"\"network\"")}
     let wrong=app.web.wrong_folder
     release_browser(mut app.web)
     account_status(mut app,if wrong {WEB_FOLDER_ERROR} else {status},problem || wrong)
@@ -52,16 +59,16 @@ priv fn hide_login(mut web:Browser) needs {Win,Com,std.Unsafe} {
     if web.hwnd!=0 {let _=Win.show(web.hwnd,0)}
 }
 priv fn checking_login(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.web.host!=2 || app.web.phase==WEB_HISTORY || app.web.phase==WEB_TESTING {return}
+    if !(app.web.host is .Some(.Home)) || app.web.phase==WebPhase.History || app.web.phase==WebPhase.Checking {return}
     app.web.status="ログイン状態を確認しています…"
     account_status(mut app,"ログイン状態を確認中…",false)
-    if !begin_web_request(mut app.web,"",0) {close_account(mut app,WEB_VERIFY_ERROR,true)}
+    if !begin_web_request(mut app.web, .Verify) {close_account(mut app,WEB_VERIFY_ERROR,true)}
 }
 priv fn login_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.s.hwnd!=app.web.hwnd {return}
-    if id==WEB_HOME && app.web.host==1 {
-        if !navigate_official(mut app.web,false) {close_account(mut app,WEB_OPEN_ERROR,true);d.close=true}
-    } else if id==LOGIN_CONFIRM && app.web.host==2 {
+    if id==WEB_HOME && app.web.host is .Some(.Account) {
+        if !navigate_official(mut app.web, .Home) {close_account(mut app,WEB_OPEN_ERROR,true);d.close=true}
+    } else if id==LOGIN_CONFIRM && app.web.host is .Some(.Home) {
         checking_login(mut app)
         if app.web.hwnd==0 {d.close=true}
     }
@@ -69,39 +76,46 @@ priv fn login_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,s
 priv fn login_close_request(mut app:App,mut d:Dialog) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.s.hwnd!=app.web.hwnd {return}
     if clearing_account(app.web) {d.close=false;return}
-    if app.web.phase==WEB_TESTING || app.web.phase==WEB_ACTIVE || app.web.phase==WEB_HISTORY {
+    if app.web.phase==WebPhase.Checking || app.web.phase==WebPhase.Active || app.web.phase==WebPhase.History {
         hide_login(mut app.web)
         d.close=false
         return
     }
-    if app.web.phase==WEB_SHOWING {
+    if app.web.phase==WebPhase.Showing {
         hide_login(mut app.web)
         d.close=false
-        if app.web.host==2 {checking_login(mut app)}
-        else if !navigate_official(mut app.web,false) {close_account(mut app,WEB_OPEN_ERROR,true)}
+        if app.web.host is .Some(.Home) {checking_login(mut app)}
+        else if !navigate_official(mut app.web, .Home) {close_account(mut app,WEB_OPEN_ERROR,true)}
         if app.web.hwnd==0 {d.close=true}
         return
     }
     close_account(mut app,"ログインを中止しました",false)
 }
-priv fn login_mode(request:u64) -> bool {
-    request==LOGIN || request==CHECK_LOGIN || request==RESTORE_LOGIN || request==LOGOUT_YES
+priv fn login_mode(request: u64) -> Option<AccountMode> {
+    match request {
+        LOGIN => .Some(.Interactive)
+        CHECK_LOGIN => .Some(.Check)
+        RESTORE_LOGIN => .Some(.Restore)
+        LOGOUT_YES => .Some(.Logout)
+        _ => .None
+    }
 }
+
 priv fn can_restore(c:Settings) -> bool {c.goal>0 && c.restore_login && !c.clear_login && !c.offline}
-priv fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} {
-    let logout=mode==LOGOUT_YES
+priv fn login_window(mut app: App, mode: AccountMode) needs {Win,Callbacks,Com,std.Unsafe} {
+    let logout=mode==AccountMode.Logout
     if clearing_account(app.web) {return}
     if app.m.config.offline {
         account_status(mut app,"オフライン中は公式サイトに接続できません",false)
         return
     }
     if !logout && app.m.config.clear_login {account_status(mut app,WEB_PURGE_ERROR,true);return}
-    if mode==RESTORE_LOGIN && !can_restore(app.m.config) {return}
+    if mode==AccountMode.Restore && !can_restore(app.m.config) {return}
     if !logout && app.past_guard.stopped {account_status(mut app,PAST_STOPPED,true);return}
     if !logout && app.flow.past.phase!=0 {account_status(mut app,"過去コメントの取得完了後に再確認できます",false);return}
-    if !logout && app.web.phase!=0 {
-        if app.web.phase==WEB_ACTIVE {checking_login(mut app)}
-        else if app.web.phase==WEB_HISTORY {account_status(mut app,"過去コメントの取得完了後に再確認できます",false)}
+    if !logout && app.web.phase != WebPhase.Idle {
+        if app.web.phase==WebPhase.Active {checking_login(mut app)}
+        else if app.web.phase==WebPhase.History {account_status(mut app,"過去コメントの取得完了後に再確認できます",false)}
         else if !app.web.hidden {
             let _=Win.show(app.web.hwnd,9)
             let _=Win.raise_window(app.web.hwnd)
@@ -110,7 +124,7 @@ priv fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} 
     }
     if logout {
         cancel_past(mut app,true)
-        let persisted=save_account(mut app,false,true)
+        let persisted=save_account(mut app, .PendingClear)
         release_browser(mut app.web)
         for d in mut app.windows {if d.kind==LOGIN_VIEW {d.close=true}}
         if !persisted {account_status(mut app,"ログアウト予約を記録できません。設定の保存先を確認してください",true);return}
@@ -118,7 +132,7 @@ priv fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} 
     if external_web_config() {account_status(mut app,WEB_POLICY_ERROR,true);return}
     if app.web_entry==0 {app.web_entry=runtime_procedure()}
     if app.web_entry==0 {account_status(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true);return}
-    app.web=Browser {mode,hidden:mode!=LOGIN,status:"WebView2 を準備しています…"}
+    app.web=Browser {mode,hidden:mode!=AccountMode.Interactive,status:"WebView2 を準備しています…"}
     for d in mut app.windows {
         if d.kind==LOGIN_VIEW {
             d.close=false
@@ -132,24 +146,83 @@ priv fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} 
         close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true)
         return
     }
-    let text=if logout {"ログアウト処理中…"} else if mode==LOGIN {"公式サイトでログインを完了してください"} else {"保存済みのログイン状態を確認中…"}
+    let text=if logout {"ログアウト処理中…"} else if mode==AccountMode.Interactive {"公式サイトでログインを完了してください"} else {"保存済みのログイン状態を確認中…"}
     account_status(mut app,text,false)
 }
-priv fn finished_check(mut app:App,result:str) needs {Win,Com,std.Unsafe} {
-    if result=="\"ready\"" {
-        app.web.phase=WEB_ACTIVE
-        hide_login(mut app.web)
-        let ok=save_account(mut app,true,false)
-        account_status(mut app,if ok {"ログインを確認しました"} else {"ログイン済みです。再開設定を保存できません"},!ok)
+@derive(Copy, Eq)
+priv enum LoginCheck { Ready, Expired, RateLimited, Invalid }
+
+priv fn login_check(raw: str) -> LoginCheck {
+    match raw {
+        "\"ready\"" => .Ready
+        "\"login\"" => .Expired
+        "\"limit\"" => .RateLimited
+        _ => .Invalid
+    }
+}
+
+priv fn finished_check(mut app: App, result: LoginCheck) needs { Win, Com, std.Unsafe } {
+    let message = match result {
+        .Ready => {
+            app.web.phase = .Active
+            hide_login(mut app.web)
+            let ok = save_account(mut app, .Restore)
+            account_status(mut app, if ok { "ログインを確認しました" } else { "ログイン済みです。再開設定を保存できません" }, !ok)
+            return
+        }
+        .RateLimited => {
+            app.past_guard.stopped = true
+            PAST_LIMIT
+        }
+        .Expired => {
+            let _ = save_account(mut app, .Forget)
+            WEB_NEED_LOGIN
+        }
+        .Invalid => WEB_VERIFY_ERROR
+    }
+    close_account(mut app, message, true)
+}
+
+priv fn advance_browser(mut app: App, step: BrowserStart, now: u64) needs { Win, Callbacks, Com, std.Unsafe } {
+    let logout = clearing_account(app.web)
+    let state = web_read(app.web.pending, 3)
+    if state == 2 || now >= app.web.deadline {
+        close_account(mut app, if logout { WEB_PURGE_ERROR } else { WEB_RUNTIME_ERROR }, true)
         return
     }
-    if result=="\"limit\"" {app.past_guard.stopped=true}
-    if result=="\"login\"" {let _=save_account(mut app,false,false)}
-    let message=if result=="\"limit\"" {PAST_LIMIT} else if result=="\"login\"" {WEB_NEED_LOGIN} else {WEB_VERIFY_ERROR}
-    close_account(mut app,message,true)
+    if state != 1 { return }
+    let obj = web_take(app.web.pending)
+    release(app.web.pending)
+    app.web.pending = 0
+    match step {
+        .Environment => {
+            app.web.env = obj
+            if !make_controller(mut app.web) {
+                close_account(mut app, if logout { WEB_PURGE_ERROR } else { WEB_OPEN_ERROR }, true)
+            }
+        }
+        .Controller => {
+            app.web.controller = obj
+            if !configure_web(mut app.web) {
+                close_account(mut app, if logout { WEB_PURGE_ERROR } else { WEB_RUNTIME_ERROR }, true)
+                return
+            }
+            if !logout {
+                let _ = web_theme(app.web, appearance(app.m.config), app.s.palette.contrast)
+                let destination: OfficialHost = if app.web.mode is .Interactive { .Account } else { .Home }
+                if !navigate_official(mut app.web, destination) { close_account(mut app, WEB_OPEN_ERROR, true) }
+            }
+            refresh_dialogs(mut app)
+        }
+        .Clearing => {
+            let ok = save_account(mut app, .Forget)
+            close_account(mut app, if ok { "ログアウトしました" } else { "サイトデータを削除しました。設定を保存できません" }, !ok)
+        }
+    }
 }
+
 priv fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.web.phase==0 {return}
+    if app.web.phase == WebPhase.Idle {return}
     let logout=clearing_account(app.web)
     if app.m.config.offline && !logout {
         cancel_past(mut app,true)
@@ -160,72 +233,57 @@ priv fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         close_account(mut app,"WebView2 が終了しました",true)
         return
     }
-    if app.web.phase<=WEB_CLEARING {
-        let state=web_read(app.web.pending,3)
-        if state==2 || now>=app.web.deadline {
-            close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true)
-            return
+    match app.web.phase {
+        .Preparing(step) => advance_browser(mut app, step, now)
+        .Checking => {
+            if evaluate_progress(mut app.web, now) is .Some(raw) {
+                finished_check(mut app, login_check(raw))
+            }
         }
-        if state!=1 {return}
-        let obj=web_take(app.web.pending)
-        release(app.web.pending)
-        app.web.pending=0
-        if app.web.phase==WEB_SET_UP {
-            app.web.env=obj
-            if !make_controller(mut app.web) {close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_OPEN_ERROR},true)}
-        } else if app.web.phase==WEB_MAKE_VIEW {
-            app.web.controller=obj
-            if !configure_web(mut app.web) {close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true);return}
-            if !logout {let _=web_theme(app.web,appearance(app.m.config),app.s.palette.contrast)}
-            if !logout && !navigate_official(mut app.web,app.web.mode==LOGIN) {close_account(mut app,WEB_OPEN_ERROR,true)}
-            refresh_dialogs(mut app)
-        } else {
-            let ok=save_account(mut app,false,false)
-            close_account(mut app,if ok {"ログアウトしました"} else {"サイトデータを削除しました。設定を保存できません"},!ok)
+        .History => {
+            let key = app.web.key.clone()
+            if evaluate_progress(mut app.web, now) is .Some(raw) {
+                let _ = accept_past_result(mut app.flow, app.m.video_id, key, raw)
+                abort_web_job(mut app.web)
+            }
         }
-        return
+        .Showing | .Loading => update_navigation(mut app, now)
+        .Idle | .Active => {}
     }
-    if app.web.phase==WEB_TESTING || app.web.phase==WEB_HISTORY {
-        let key=app.web.key.clone()
-        let raw=evaluate_progress(mut app.web,now)
-        if raw=="" {return}
-        if app.web.phase==WEB_TESTING {finished_check(mut app,raw)}
-        else {
-            let _=accept_past_result(mut app.flow,app.m.video_id,key,raw)
-            abort_web_job(mut app.web)
-        }
-        return
-    }
-    if app.web.phase==WEB_ACTIVE {return}
+}
+
+priv fn update_navigation(mut app: App, now: u64) needs { Win, Callbacks, Com, std.Unsafe } {
     if web_read(app.web.start,3)!=0 {
         let success=web_read(app.web.start,3)==1
         web_write(app.web.start,3,0)
         if !success {close_account(mut app,WEB_OPEN_ERROR,true);return}
-        app.web.host=0
+        app.web.host = .None
         app.web.nav_id=web_read(app.web.start,7)
         app.web.status="公式ページを読み込んでいます…"
-        if app.web.phase!=WEB_LOADING {app.web.deadline=now+30000}
-        app.web.phase=WEB_LOADING
+        if app.web.phase!=WebPhase.Loading {app.web.deadline=now+30000}
+        app.web.phase=WebPhase.Loading
         refresh_dialogs(mut app)
     }
-    if app.web.phase!=WEB_LOADING {return}
+    if app.web.phase!=WebPhase.Loading {return}
     if now>=app.web.deadline {close_account(mut app,WEB_OPEN_ERROR,true);return}
     let done=web_read(app.web.complete,3)
     if done==0 {return}
     web_write(app.web.complete,3,0)
     if web_read(app.web.complete,7)!=app.web.nav_id || app.web.nav_id==0 {return}
     if done==2 {close_account(mut app,WEB_OPEN_ERROR,true);return}
-    let host=web_source(app.web.view,4)
-    if host==0 || (app.web.hidden && host!=2) {close_account(mut app,WEB_VERIFY_ERROR,true);return}
-    app.web.host=host
-    app.web.phase=WEB_SHOWING
-    app.web.status=if host==1 {"表示中   account.nicovideo.jp"} else {"表示中   www.nicovideo.jp"}
+    let .Some(host) = web_source(app.web.view, 4) else {
+        close_account(mut app, WEB_VERIFY_ERROR, true)
+        return
+    }
+    if app.web.hidden && !(host is .Home) { close_account(mut app, WEB_VERIFY_ERROR, true); return }
+    app.web.host = .Some(host)
+    app.web.phase=WebPhase.Showing
+    app.web.status=if host is .Account {"表示中   account.nicovideo.jp"} else {"表示中   www.nicovideo.jp"}
     if app.web.hidden {checking_login(mut app)}
     refresh_dialogs(mut app)
 }
 priv fn service_account(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
-    if login_mode(app.request) {
-        let request=app.request
+    if login_mode(app.request) is .Some(request) {
         app.request=0
         login_window(mut app,request)
     }
@@ -240,9 +298,9 @@ priv fn draw_login(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     let web=app.web
     let status=rect(22.0,b.y+39.0,b.w-262.0,34.0)
     fit_label(mut d.s,status,web.status,13.0,d.s.palette.text,false)
-    if web.phase==WEB_SHOWING {
-        let action=if web.host==1 {WEB_HOME} else {LOGIN_CONFIRM}
-        primary(mut d.s,action,rect(b.w-234.0,b.y+36.0,211.0,36.0),if web.host==1 {"ログイン後に公式トップへ"} else {"確認して閉じる"})
+    if web.phase==WebPhase.Showing {
+        let action=if web.host is .Some(.Account) {WEB_HOME} else {LOGIN_CONFIRM}
+        primary(mut d.s,action,rect(b.w-234.0,b.y+36.0,211.0,36.0),if web.host is .Some(.Account) {"ログイン後に公式トップへ"} else {"確認して閉じる"})
     }
     resize_browser(web,d.s)
 }
@@ -266,12 +324,12 @@ test "playback identity reflects verification, expiry, offline and pending logou
     m.config.restore_login=true
     assert login_label(m.config,web,false)=="ログイン未確認"
     assert login_label(m.config,web,true)=="ログイン状態不明"
-    web.phase=WEB_LOADING
-    web.mode=LOGIN
+    web.phase=WebPhase.Loading
+    web.mode=AccountMode.Interactive
     assert login_label(m.config,web,false)=="ログイン操作中"
-    web.phase=WEB_TESTING
+    web.phase=WebPhase.Checking
     assert login_label(m.config,web,false)=="ログイン確認中"
-    for phase in [WEB_ACTIVE,WEB_HISTORY] {
+    for phase in [WebPhase.Active,WebPhase.History] {
         web.phase=phase
         assert playback_identity(m,web)=="sm9   ·   ログイン済み"
     }
@@ -281,7 +339,32 @@ test "playback identity reflects verification, expiry, offline and pending logou
     assert playback_identity(m,web)==""
     m.config.clear_login=true
     assert login_label(m.config,web,false)=="ログアウト未完了"
-    web.phase=WEB_CLEARING
-    web.mode=LOGOUT_YES
+    web.phase = .Preparing(.Clearing)
+    web.mode=AccountMode.Logout
     assert login_label(m.config,web,false)=="ログアウト中"
+}
+
+test "only an explicit ready reply verifies login and interrupted logout survives restart" {
+    assert login_mode(LOGIN) is .Some(.Interactive)
+    assert login_mode(CHECK_LOGIN) is .Some(.Check)
+    assert login_mode(RESTORE_LOGIN) is .Some(.Restore)
+    assert login_mode(LOGOUT_YES) is .Some(.Logout)
+    assert login_mode(OPEN) is .None
+    assert login_check("\"ready\"") is .Ready
+    assert login_check("\"login\"") is .Expired
+    assert login_check("\"limit\"") is .RateLimited
+    for bad in ["", "true", "null", "ready", "\"timeout\"", "\"network\"", "\"ready\"{}"] {
+        assert login_check(bad) is .Invalid
+    }
+    let c = Settings { goal: 500 }
+    for mode in [SessionPreference.Restore, SessionPreference.PendingClear, SessionPreference.Forget] {
+        set_session_preference(mut c, mode)
+        let stored = Document { raw: std.json.encode(c) }
+        let next = load_settings(mut stored)
+        assert settings_valid(next)
+        assert next.clear_login == (mode is .PendingClear)
+        assert next.restore_login == (mode is .Restore)
+        assert can_restore(next) == (mode is .Restore)
+        assert login_label(next, Browser {}, false) != "ログイン済み"
+    }
 }

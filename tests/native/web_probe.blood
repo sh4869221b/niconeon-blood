@@ -46,10 +46,10 @@ priv fn blank_result(view:u64,code:str) -> str needs {Win,Callbacks,Com,std.Unsa
 }
 priv fn blank_wrappers(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let key=script_key()
-    if key=="" || web.host!=0 || eval_on_page(mut web,"6*7") || web.delegate!=0 {return false}
+    if key=="" || !(web.host is .None) || eval_on_page(mut web,"6*7") || web.delegate!=0 {return false}
     if blank_result(web.view,"location.href==='about:blank'")!="true" {return false}
-    if blank_result(web.view,make_script(key,"",0))!="false" ||
-       blank_result(web.view,make_script(key,"sm9",1620012345))!="false" ||
+    if blank_result(web.view,make_script(key, .Verify))!="false" ||
+       blank_result(web.view,make_script(key, .History { video: "sm9", before: 1620012345 }))!="false" ||
        blank_result(web.view,poll_script(key))!=r#""invalid""# ||
        blank_result(web.view,abort_script(key))!="true" {return false}
     log("probe=webview2-origin-rejected")
@@ -85,7 +85,7 @@ priv fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,
         return false
     }
     log("probe=webview2-folder-verified")
-    if web.mode==LOGOUT_YES {
+    if web.mode==AccountMode.Logout {
         if !await_browser(web.pending,30000) {log("probe=clear-browsing-data-failed");return false}
         log("probe=webview2-clear-data-ok")
         return true
@@ -119,7 +119,7 @@ priv fn probe_web(profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if h==0 {return false}
     defer {let _=Win.destroy(h)}
     let _=Win.show(h,0)
-    for mode in [LOGIN,LOGOUT_YES] {
+    for mode in [AccountMode.Interactive, AccountMode.Logout] {
         let web=Browser {hwnd:h,mode,hidden:true}
         let ok=runtime_check(mut web,profile,entry)
         release_browser(mut web)

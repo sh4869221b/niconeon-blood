@@ -159,7 +159,7 @@ priv fn apply_goal(mut app:App,mut d:Dialog,n:u64) needs {Win,Com,std.Unsafe} {
     if n==0 && !clearing_account(app.web) {
         app.m.config.restore_login=false
         close_account(mut app,"セッションの自動再開はオフです",false)
-    } else if can_restore(app.m.config) && app.web.phase==0 {app.request=RESTORE_LOGIN}
+    } else if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request=RESTORE_LOGIN}
     set_input(mut d,"$n",false)
     say(mut d,if n==0 {"自動取得をオフにしました"} else {"取得目標を $n 件に変更しました"},false)
     mark_dirty(mut app)

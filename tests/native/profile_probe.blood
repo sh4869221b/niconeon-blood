@@ -120,7 +120,7 @@ priv fn profile_stage(q:Launch,stage:str) -> bool needs {Win,Callbacks,Com,std.U
     if h==0 {return false}
     defer {let _=Win.destroy(h)}
     let _=Win.show(h,0)
-    let web=Browser {hwnd:h,mode:LOGIN,hidden:true}
+    let web=Browser {hwnd:h,mode:AccountMode.Interactive,hidden:true}
     defer {release_browser(mut web)}
     if !inspect_profile(mut web,q.profile,dir,stage) {log("probe=profile-storage-mismatch");return false}
     true

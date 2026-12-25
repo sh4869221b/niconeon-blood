@@ -1,7 +1,7 @@
 namespace player
 
 priv fn waiting_for_past(web:Browser) -> bool {
-    web.phase==WEB_ACTIVE || (loading_account(web) && web.mode==RESTORE_LOGIN)
+    web.phase==WebPhase.Active || (loading_account(web) && web.mode==AccountMode.Restore)
 }
 priv fn plan_past(mut app:App) {
     let flow=app.flow
@@ -11,7 +11,7 @@ priv fn plan_past(mut app:App) {
     if app.past_guard.stopped {app.flow.past_summary=PAST_STOPPED;return}
     if !waiting_for_past(app.web) {app.flow.past_summary=PAST_LOGIN;return}
     app.flow.past=PastFetch {phase:PAST_PENDING,id:app.m.video_id.clone(),goal:app.m.config.goal}
-    app.flow.past_summary=if app.web.phase==WEB_ACTIVE {"過去分を確認中…"} else {"起動時のログイン確認を待っています…"}
+    app.flow.past_summary=if app.web.phase==WebPhase.Active {"過去分を確認中…"} else {"起動時のログイン確認を待っています…"}
 }
 /// The media switch and the WebView result can arrive in the same pump.
 /// A later lookup of the same video may also use the same page boundary.
@@ -29,8 +29,8 @@ priv fn discard_past(mut flow:CommentFlow) needs {Win} {
     flow.page_result=""
 }
 priv fn cancel_past(mut app:App,notify:bool) needs {Win,Com,std.Unsafe} {
-    let busy=app.flow.past.phase!=0 || app.web.phase==WEB_HISTORY
-    if app.web.phase==WEB_HISTORY {abort_web_job(mut app.web)}
+    let busy=app.flow.past.phase!=0 || app.web.phase==WebPhase.History
+    if app.web.phase==WebPhase.History {abort_web_job(mut app.web)}
     discard_past(mut app.flow)
     if busy && notify {
         app.flow.past_summary="過去コメントの自動取得を中止しました"
@@ -43,7 +43,7 @@ priv fn stop_past(mut app:App,message:str,block:bool) needs {Win,Com,std.Unsafe}
     app.flow.past_summary=message.clone()
     if block {
         app.past_guard.stopped=true
-        if message==PAST_LOGIN {let _=save_account(mut app,false,false)}
+        if message==PAST_LOGIN {let _=save_account(mut app, .Forget)}
         close_account(mut app,message,true)
     }
     refresh_dialogs(mut app)
@@ -128,7 +128,7 @@ priv fn start_past_page(mut flow:CommentFlow,key:str) {
 priv fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     let phase=app.flow.past.phase
     if phase==0 {
-        if app.web.phase==WEB_HISTORY {abort_web_job(mut app.web)}
+        if app.web.phase==WebPhase.History {abort_web_job(mut app.web)}
         app.flow.page_result=""
         return
     }
@@ -140,7 +140,7 @@ priv fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     let now=Win.ticks()
     if phase==PAST_PENDING {
         if !waiting_for_past(app.web) {stop_past(mut app,PAST_LOGIN,false);return}
-        if app.web.phase==WEB_ACTIVE {past_payload(mut app,PAST_BASE)}
+        if app.web.phase==WebPhase.Active {past_payload(mut app,PAST_BASE)}
         return
     }
     if app.flow.past.until!=0 && now>=app.flow.past.until && phase!=PAST_PUBLISH {
@@ -152,16 +152,16 @@ priv fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
         if raw!="" {
             if !raw.starts_with("{") {stop_past(mut app,page_error(raw),true);return}
             past_payload(mut app,PAST_PAGE)
-        } else if app.web.phase!=WEB_HISTORY {stop_past(mut app,PAST_NETWORK,true)}
+        } else if app.web.phase!=WebPhase.History {stop_past(mut app,PAST_NETWORK,true)}
         return
     }
     if phase==PAST_DELAY {
-        if app.web.phase!=WEB_ACTIVE {stop_past(mut app,PAST_LOGIN,false);return}
+        if app.web.phase!=WebPhase.Active {stop_past(mut app,PAST_LOGIN,false);return}
         let first=app.flow.past.page==0
         if !first && now<app.past_guard.next {return}
         let message=reserve_past(mut app.past_guard,app.flow.past.id,now,first)
         if message!="" {stop_past(mut app,message,false);return}
-        if !begin_web_request(mut app.web,app.flow.past.id,app.flow.past.before) {stop_past(mut app,PAST_NETWORK,true);return}
+        if !begin_web_request(mut app.web, .History { video: app.flow.past.id.clone(), before: app.flow.past.before }) {stop_past(mut app,PAST_NETWORK,true);return}
         start_past_page(mut app.flow,app.web.key)
         refresh_dialogs(mut app)
         return
@@ -169,10 +169,10 @@ priv fn service_past(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     take_past(mut app,now)
 }
 test "manual login, logout and hidden session checks cannot race an automatic fetch" {
-    assert !waiting_for_past(Browser {mode:LOGIN,phase:WEB_SHOWING})
-    assert waiting_for_past(Browser {mode:RESTORE_LOGIN,phase:WEB_TESTING})
-    assert !waiting_for_past(Browser {mode:LOGOUT_YES,phase:WEB_CLEARING})
-    assert waiting_for_past(Browser {mode:LOGIN,phase:WEB_ACTIVE})
+    assert !waiting_for_past(Browser {mode:AccountMode.Interactive,phase:WebPhase.Showing})
+    assert waiting_for_past(Browser {mode:AccountMode.Restore,phase:WebPhase.Checking})
+    assert !waiting_for_past(Browser {mode:AccountMode.Logout,phase: .Preparing(.Clearing)})
+    assert waiting_for_past(Browser {mode:AccountMode.Interactive,phase:WebPhase.Active})
 }
 
 test "web history rejects a late page, a different title and repeated delivery" {

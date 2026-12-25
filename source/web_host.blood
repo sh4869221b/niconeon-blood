@@ -16,13 +16,16 @@ priv const WEB_VERIFY_ERROR:str="ログインを確認できませんでした�
 priv const WEB_PURGE_ERROR:str="保存済みサイトデータを消去できません。もう一度ログアウトしてください"
 priv const WEB_NEED_LOGIN:str="未ログインです。公式サイトでログインを完了してください"
 
-priv fn official_host(url:str) -> u64 {
-    if url.len()>8192 {return 0}
-    for c in url.chars() {if c<=32 || c==92 || c==127 {return 0}}
+@derive(Copy, Eq)
+priv enum OfficialHost { Account, Home }
+
+priv fn official_host(url: str) -> Option<OfficialHost> {
+    if url.len()>8192 {return .None}
+    for c in url.chars() {if c<=32 || c==92 || c==127 {return .None}}
     if url==LOGIN_ACCOUNT || url.starts_with("$LOGIN_ACCOUNT/") ||
-       url.starts_with("$LOGIN_ACCOUNT?") || url.starts_with("$LOGIN_ACCOUNT#") {return 1}
-    if url=="https://www.nicovideo.jp" || url==LOGIN_HOME || url.starts_with("$LOGIN_HOME?") || url.starts_with("$LOGIN_HOME#") {return 2}
-    0
+       url.starts_with("$LOGIN_ACCOUNT?") || url.starts_with("$LOGIN_ACCOUNT#") {return .Some(.Account)}
+    if url=="https://www.nicovideo.jp" || url==LOGIN_HOME || url.starts_with("$LOGIN_HOME?") || url.starts_with("$LOGIN_HOME#") {return .Some(.Home)}
+    .None
 }
 priv fn external_web_config() -> bool needs {Win} {
     for name in ["WEBVIEW2_USER_DATA_FOLDER","WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
@@ -96,18 +99,18 @@ priv fn web_output(p:u64,index:u64) -> u64 needs {Com,std.Unsafe} {
     if p==0 || Com.out(slot(p,index),p,mut out)<0 {return 0}
     out[0]
 }
-priv fn web_source(p:u64,index:u64) -> u64 needs {Win,Com,std.Unsafe} {
+priv fn web_source(p:u64,index:u64) -> Option<OfficialHost> needs {Win,Com,std.Unsafe} {
     let text=web_output(p,index)
-    if text==0 {return 0}
+    if text==0 {return .None}
     defer {Win.free_wave(text)}
     official_host(from_wide(text))
 }
 test "WebView accepts the account flow and first party home page only" {
-    assert official_host("https://account.nicovideo.jp/login?next=%2F")==1
-    assert official_host("https://www.nicovideo.jp/")==2 && official_host("https://www.nicovideo.jp/?from=account")==2
+    assert official_host("https://account.nicovideo.jp/login?next=%2F") is .Some(.Account)
+    assert official_host("https://www.nicovideo.jp/") is .Some(.Home) && official_host("https://www.nicovideo.jp/?from=account") is .Some(.Home)
     for text in ["http://account.nicovideo.jp/","https://www.nicovideo.jp/watch/sm9",
         "https://account.nicovideo.jp.example.org/","https://www.nicovideo.jp:443/","https://www.nicovideo.jp@foreign.invalid/",
         "https://account.nicovideo.jp\\@example.invalid/","https://www.nicovideo.jp//other","file:///login","about:blank",""] {
-        assert official_host(text)==0
+        assert official_host(text) is .None
     }
 }

@@ -13,8 +13,17 @@ priv fn script_key() -> str needs {Win} {
     if Win.random(0,mut bytes,32,2)!=0 {return ""}
     std.enc.hex_32(bytes)
 }
-priv fn make_script(key:str,id:str,before:u64) -> str {
-    if !hash_string(key) || (id!="" && (!valid_id(id) || before==0 || before>9223372037)) {return ""}
+priv enum PageRequest { Verify, History { video: str, before: u64 } }
+
+priv fn make_script(key: str, action: PageRequest) -> str {
+    if !hash_string(key) { return "" }
+    let id = ""
+    let before = 0u64
+    if action is .History { video, before: cursor } {
+        if !valid_id(video) || cursor == 0 || cursor > 9223372037 { return "" }
+        id = video.clone()
+        before = cursor
+    }
     let request="niconeon_$key"
     let result="reply_$key"
     let guard="if (self !== top || location.origin !== 'https://www.nicovideo.jp' || location.pathname !== '/') return false;"
@@ -68,9 +77,11 @@ priv fn page_batch(result:str,video:str) -> Batch fails {std.json.Bad} {
 }
 test "private page code rejects untrusted interpolation or a missing cursor" {
     let key=std.text.repeat("d",64)
-    assert make_script("some key","sm9",70)==""
-    assert make_script(key,"sm9'(",70)=="" && make_script(key,"sm9",0)==""
-    let script=make_script(key,"sm9",7)
+    assert make_script("some key", .History { video: "sm9", before: 70 })==""
+    assert make_script(key, .History { video: "sm9'(", before: 70 })=="" && make_script(key, .History { video: "sm9", before: 0 })==""
+    assert make_script(key, .History { video: "", before: 7 }) == ""
+    assert make_script(key, .Verify).contains("('',0,")
+    let script=make_script(key, .History { video: "sm9", before: 7 })
     assert script.contains("('sm9',7,") && script.contains("credentials:\"omit\"")
     assert script.contains("credentials:\"include\"") && !script.contains("document.cookie")
     assert poll_script(key).contains(key) && abort_script(key).contains("abort()")

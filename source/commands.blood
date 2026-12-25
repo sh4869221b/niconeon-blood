@@ -150,7 +150,7 @@ priv fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std
             if app.m.login_status=="オフライン" {
                 app.m.login_status=login_label(app.m.config,app.web,app.m.login_unknown)
             }
-            if can_restore(app.m.config) && app.web.phase==0 {app.request=RESTORE_LOGIN}
+            if can_restore(app.m.config) && app.web.phase == WebPhase.Idle {app.request=RESTORE_LOGIN}
         }
         update_visible(mut app.images,[],app.m.config.offline)
         online_changed(mut app)

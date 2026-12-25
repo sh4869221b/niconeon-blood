@@ -205,11 +205,11 @@ priv fn probe_short_settings(mut app:App,i:u64) -> bool needs {Win,Callbacks,Com
 }
 priv fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let time=app.p.t.media
-    if !app.m.config.offline || !app.p.t.paused || app.web.phase!=0 {return false}
+    if !app.m.config.offline || !app.p.t.paused || app.web.phase != WebPhase.Idle {return false}
     if !size_player(mut app,1280,790) || !in_window(app.s,LOGIN_PREFS) || !in_window(app.s,COMMENT_LIST) ||
         right(area_for(app.s,COMMENT_LIST))>area_for(app.s,LOGIN_PREFS).x || !test_click(mut app,LOGIN_PREFS) {return false}
     let index=child_index(app,SETTINGS)
-    if index>=app.windows.len() || app.windows[index].tab!=3 || app.web.phase!=0 ||
+    if index>=app.windows.len() || app.windows[index].tab!=3 || app.web.phase != WebPhase.Idle ||
         in_window(app.windows[index].s,LOGIN) || !probe_short_settings(mut app,index) || !close_child(mut app,SETTINGS) {return false}
     if !click_option(mut app,MENU,RATE_EDIT) {return false}
     let rates=child_index(app,SETTINGS)
@@ -221,7 +221,7 @@ priv fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Un
         app.windows[rates].s.edit!=edit || Win.visible(edit)==0 || edit_value(app.windows[rates].s)!="1.27" ||
         app.m.config.speed!=old_rate {log("probe=reopen-rate-input-failed");return false}
     log("probe=reopen-rate-input-preserved-ok")
-    if !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase!=0 {return false}
+    if !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase != WebPhase.Idle {return false}
     if app.s.focus!=MENU || !test_key(mut app,app.s.hwnd,13) || app.m.popup.kind!=MENU {return false}
     let _=Win.send_msg(app.s.hwnd,6,0,0)
     if !advance_test(mut app,90) || app.m.popup.kind!=0 {return false}
