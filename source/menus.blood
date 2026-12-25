@@ -14,7 +14,7 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         item(mut menu,PANEL,"ライブラリ","Ctrl+B",m.lib.prefs.show,!m.full)
         item(mut menu,FULLSCREEN,"全画面","F11",m.full,true)
         item(mut menu,COMMENT_MENU,"コメントの取得・表示","›",false,true)
-        item(mut menu,COMMENT_LIST,"コメント一覧・NGユーザー","Ctrl+L",false,true)
+        item(mut menu,COMMENT_LIST,"コメント一覧・NG","Ctrl+L",false,true)
         item(mut menu,FILTERS,"本文フィルター","",false,true)
         if m.undo!="" { item(mut menu,UNDO_NG,"NG登録を取り消す","Ctrl+Z",false,true) }
         item(mut menu,OFFLINE,"オフラインモード","",c.offline,true)
@@ -27,8 +27,8 @@ fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
         item(mut menu,TOGGLE_COMMENTS,"弾幕を表示","C",c.comments,true)
         item(mut menu,DENSITY,"コメント密度を表示","",c.density,true)
         item(mut menu,FONT_EDIT,"文字サイズ","${c.font}",false,true)
-        item(mut menu,OPEN_COMMENTS,"コメントを開く","JSON",false,ready)
-        item(mut menu,CHANGE_ID,"動画IDを指定",m.video_id,false,ready)
+        item(mut menu,OPEN_COMMENTS,"コメントを開く","JSON",false,ready && !m.demo)
+        item(mut menu,CHANGE_ID,"動画IDを指定",m.video_id,false,ready && !m.demo)
         item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
         item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
         item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
@@ -110,7 +110,7 @@ fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
             line(p,x+13.0,cy(b),x+17.0,cy(b)+4.0,2.0,c)
             line(p,x+17.0,cy(b)+4.0,x+24.0,cy(b)-4.0,2.0,c)
         }
-        let room=if ch.suffix!="" {minf(w*0.33,84.0)} else {0.0f32}
+        let room=if ch.suffix!="" {minf(w*0.33,text_glyph(mut s,ch.suffix,12.0,false).w+10.0)} else {0.0f32}
         fit_label(mut s,rect(x+32.0,b.y,w-43.0-room,33.0),ch.title,13.0,c,false)
         if ch.suffix!="" { draw_text(mut s,rect(x+w-room-15.0,b.y,room,33.0),ch.suffix,12.0,if selected {c} else {t.muted},2,false) }
         hit(mut s,MENU_ID+i,b,"",false)

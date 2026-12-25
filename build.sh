@@ -32,4 +32,5 @@ printf '%s\n' ir/*.ll | xargs -P 4 -n 1 bash -c '
   -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lcomdlg32 -lgdi32 -lwinhttp \
   -ldwmapi -luxtheme -lshlwapi -lcrypt32 -loleaut32 -lwindowscodecs -limm32 -lcomctl32 \
   -lxaudio2_9 -lapi-ms-win-core-synch-l1-2-0
+cp "$root/testdata/sync.mp4" "$work/"
 sha256sum "$work/BloodNiconeon.exe"

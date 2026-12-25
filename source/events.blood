@@ -161,7 +161,7 @@ fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
             if id==15 {app.s.dirty=true}
             if id==APP_REDRAW {app.s.dirty=true;filter_changed(mut app);continue}
             if id==APP_THEME {apply_theme(mut app.s,current_theme(app.m.config.theme));continue}
-            if id==0x100 && Win.key(18)>=0 {
+            if (id==0x100 || (id==0x104 && key==121 && Win.key(16)<0)) && Win.key(18)>=0 {
                 key_main(mut app,key,Win.key(17)<0,Win.key(16)<0,(l & 0x40000000)!=0)
                 if app.m.done {return}
                 continue

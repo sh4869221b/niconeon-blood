@@ -189,6 +189,7 @@ struct Model {
     done:bool=false
     timeout:u64=0
     demo:bool=false
+    pending_demo:bool=false
     login_status:str="未ログイン"
     undo:str=""
     diagnostics:str=""

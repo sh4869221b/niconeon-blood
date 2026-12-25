@@ -1,0 +1,200 @@
+namespace player
+
+// Store times 1 second ahead of media. This represents a negative entrance
+// at t=0 without wrapping and keeps the original timestamp for histograms.
+const LEAD:u64=1000
+const MOVING_MS:u64=4000
+const STILL_MS:u64=3000
+const HISTORY_BUDGET:u64=192
+@derive(Copy)
+struct Entrance {row:u64,start:u64,end:u64,mode:u64}
+@derive(Copy)
+struct Extent {y:f32=0.0,w:f32=0.0,h:f32=0.0}
+@derive(Copy)
+struct Band {a:f32,b:f32}
+struct Track {
+    cues:Vec<Entrance>=[]
+    fixed:Vec<u64>=[]
+    cuts:Vec<u64>=[]
+}
+fn make_track(rows:[Comment]) -> Track {
+    let t=Track {}
+    let ends:Vec<u64>=[]
+    for i in 0..rows.len() {
+        let row=rows[i]
+        let start=row.ms+if row.mode==0 {0u64} else {LEAD}
+        let end=start+if row.mode==0 {MOVING_MS} else {STILL_MS}
+        t.cues.push(Entrance {row:i,start,end,mode:row.mode})
+        ends.push(end)
+    }
+    t.cues.sort_by_key(|c:Entrance| -> u64 {(c.start<<16)+c.row})
+    let after=rows.len()
+    t.fixed=Vec.filled<u64>(after,after)
+    let k=after
+    while k>0 {
+        k-=1
+        t.fixed[k]=after
+        if t.cues[k].mode!=0 {after=k}
+    }
+    // Partition by expiration count rather than wall time. Playback and
+    // seeking therefore rebuild identical survivors at identical boundaries.
+    let started=0u64
+    let ended=0u64
+    let base=0u64
+    while ended<ends.len() {
+        let at=ends[ended]
+        while ended<ends.len() && ends[ended]==at {ended+=1}
+        while started<t.cues.len() && t.cues[started].start<at {started+=1}
+        let live=started-ended
+        if ended<ends.len() && (live==0 || ended-base>=std.num.max(HISTORY_BUDGET,live)) {
+            t.cuts.push(at)
+            base=ended
+        }
+    }
+    t
+}
+fn restart_point(cuts:[u64],ms:u64) -> u64 {
+    let lo=0u64
+    let hi=cuts.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if cuts[mid]<=ms {lo=mid+1} else {hi=mid}
+    }
+    if lo==0 {0u64} else {cuts[lo-1]}
+}
+fn scan_from(cues:[Entrance],ms:u64) -> u64 {
+    if ms<MOVING_MS {return 0}
+    let lo=0u64
+    let hi=cues.len()
+    let cutoff=ms-MOVING_MS
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if cues[mid].start<=cutoff {lo=mid+1} else {hi=mid}
+    }
+    lo
+}
+fn x_at(c:Entrance,ms:u64,width:f32,view:f32) -> f32 {
+    if c.mode!=0 {return (view-width)*0.5}
+    let d=if ms<=c.start {0u64} else {ms-c.start}
+    view-(view+width)*d.to_f32()/MOVING_MS.to_f32()
+}
+/// Horizontal separation is affine throughout the shared lifetime. If the
+/// same side stays clear at both endpoints, the two bands may be reused.
+fn crossing(a:Entrance,wa:f32,b:Entrance,wb:f32,view:f32,pad:f32) -> bool {
+    let start=std.num.max(a.start,b.start)
+    let end=std.num.min(a.end,b.end)
+    if start>=end {return false}
+    let left=x_at(a,start,wa,view)-x_at(b,start,wb,view)
+    let right=x_at(a,end,wa,view)-x_at(b,end,wb,view)
+    !(maxf(left,right)<=-wa-pad || minf(left,right)>=wb+pad)
+}
+fn band_for(other:Extent,height:f32,from_bottom:bool,pad:f32) -> Band {
+    let y=if from_bottom {height-other.y-other.h} else {other.y}
+    Band {a:maxf(0.0,y-pad),b:minf(height,y+other.h+pad)}
+}
+fn first_gap(sorted:[Band],h:f32,height:f32) -> f32 {
+    let y=0.0f32
+    for b in sorted {
+        if y+h<=b.a {return y}
+        y=maxf(y,b.b)
+    }
+    if y+h<=height {y} else {-1.0f32}
+}
+fn cost_at(bands:[Band],y:f32,h:f32) -> f32 {
+    let total=0.0f32
+    for b in bands {total+=maxf(0.0,minf(b.b,y+h)-maxf(b.a,y))}
+    total
+}
+fn least_overlap(bands:[Band],h:f32,height:f32) -> f32 {
+    let best=0.0f32
+    let low=cost_at(bands,best,h)
+    for b in bands {
+        for candidate in [b.a-h,b.b,height-h] {
+            if candidate<0.0 || candidate+h>height {continue}
+            let value=cost_at(bands,candidate,h)
+            if value<low || (value==low && candidate<best) {best=candidate;low=value}
+        }
+    }
+    best
+}
+fn choose_y(mut padded:Vec<Band>,mut tight:Vec<Band>,h:f32,height:f32,from_bottom:bool) -> f32 {
+    if h>=height {return 0.0}
+    padded.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
+    let y=first_gap(padded,h,height)
+    if y<0.0 {
+        tight.sort_by_key(|v:Band| -> u32 {v.a.to_bits()})
+        y=first_gap(tight,h,height)
+    }
+    if y<0.0 {y=least_overlap(tight,h,height)}
+    if from_bottom {height-h-y} else {y}
+}
+
+// For crowded intervals accumulate outward-rounded coverage into 180 bands.
+// Only occupancy is rounded. All glyphs use their actual dimensions.
+@derive(Copy)
+struct Coverage {delta:[i32;181]=[0;181]}
+fn cover(mut c:Coverage,b:Band,height:f32) {
+    let a=boundf(b.a*180.0/height,0.0,180.0).to_u64()
+    let raw=boundf(b.b*180.0/height,0.0,180.0)
+    let stop=raw.to_u64()
+    if stop.to_f32()<raw {stop+=1}
+    if stop>a {c.delta[a]+=1;c.delta[stop]-=1}
+}
+fn coverage_y(c:Coverage,h:f32,height:f32,from_bottom:bool,require_gap:bool) -> f32 {
+    let distances:[f32;181]=[0.0;181]
+    let tally=0i32
+    let unit=height/180.0
+    for j in 0..180u64 {
+        tally+=c.delta[j]
+        distances[j+1]=distances[j]+tally.to_f32()
+    }
+    let span=boundf(h/unit,0.0,180.0)
+    let cells=span.to_u64()
+    let frac=span-cells.to_f32()
+    let limit=if frac>0.0 {179u64-cells} else {180u64-cells}
+    let best=0u64
+    let low=100000000.0f32
+    for j in 0..limit+1 {
+        let i=if from_bottom {limit-j} else {j}
+        let cost=distances[i+cells]-distances[i]
+        if frac>0.0 {cost+=frac*(distances[i+cells+1]-distances[i+cells])}
+        if cost<low {best=i;low=cost}
+        if cost==0.0 {break}
+    }
+    if require_gap && low>0.0 {return -1.0}
+    if from_bottom && best==limit {return maxf(0.0,height-h)}
+    best.to_f32()*unit
+}
+test "lead time, fixed lookahead, ties and deterministic seek windows" {
+    let rows:Vec<Comment>=[
+        Comment {ms:0,body:"上",mode:1},Comment {ms:0,body:"右から"},
+        Comment {ms:1000,body:"左へ"},Comment {ms:1000,body:"下",mode:2},
+        Comment {ms:20000,body:"次"}]
+    let t=make_track(rows)
+    assert t.cues[0].row==1 && t.cues[0].start==0 && t.cues[0].end==4000
+    assert t.cues[1].row==0 && t.cues[2].row==2 && t.cues[1].start==t.cues[2].start
+    assert t.fixed[0]==1 && t.fixed[1]==3 && t.fixed[3]==5
+    assert restart_point(t.cuts,4999)==0 && restart_point(t.cuts,5000)==5000
+    assert scan_from(t.cues,20000)==4
+    assert x_at(t.cues[0],1000,200.0,1000.0)==700.0
+}
+test "moving tails catch up and fixed labels crossing the middle are reserved" {
+    let a=Entrance {start:0,end:4000,row:0,mode:0}
+    let b=Entrance {start:1000,end:5000,row:1,mode:0}
+    assert crossing(a,100.0,b,900.0,1000.0,0.0)
+    assert !crossing(a,100.0,b,100.0,1000.0,0.0)
+    let fixed=Entrance {start:100,end:3100,row:3,mode:1}
+    assert crossing(a,100.0,fixed,180.0,1000.0,0.0)
+    assert !crossing(a,100.0,Entrance {start:3700,end:6700,row:4,mode:2},100.0,1000.0,0.0)
+}
+test "dense bands prefer free gaps, then the minimum total overlap, with edge ties" {
+    let tight:Vec<Band>=[Band {a:20.0,b:60.0},Band {a:0.0,b:18.0}]
+    let padded:Vec<Band>=[Band {a:0.0,b:22.0},Band {a:16.0,b:64.0}]
+    assert choose_y(mut padded,mut tight,20.0,80.0,false)==60.0
+    assert least_overlap(tight,30.0,80.0)==50.0
+    let c=Coverage {}
+    cover(mut c,Band {a:20.0,b:60.0},180.0)
+    assert coverage_y(c,25.0,180.0,false,true)==60.0
+    assert coverage_y(c,25.0,180.0,true,true)==155.0
+    assert coverage_y(c,160.0,180.0,false,true)<0.0
+}

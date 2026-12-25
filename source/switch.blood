@@ -101,6 +101,7 @@ fn release_session(mut p:Playback) needs { Win,Com,std.Unsafe } {
     clear_overlay(mut p.overlay)
     if p.pin!=0 { let _=Win.shut(p.pin) }
     p=Playback {}
+    p.stats.trace=env("BLOOD_TRACE")=="1"
 }
 fn release_picture(mut g:Graphics) needs { Com,std.Unsafe } {
     release_processor(mut g)
@@ -179,6 +180,7 @@ fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.
 }
 
 fn cancel_open(mut app:App) needs { Win } {
+    app.m.pending_demo=false
     app.restart_at=0
     app.m.generation+=1
     app.m.pending=""

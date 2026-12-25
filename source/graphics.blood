@@ -151,40 +151,6 @@ fn upload(g: Graphics, sample: u64) -> bool needs { Win, Com, std.Unsafe } {
     !failed(Com.blit(slot(g.vc,53),g.vc,g.processor,g.output,0,1,stream),"NV12-blit")
 }
 
-@derive(Copy)
-struct Label { layout: u64, rgba: [f32;4] }
-struct Overlay { labels: Vec<Label> = [], cues: Vec<Cue> = [], active: Vec<Active> = [] }
-
-fn clear_overlay(mut o: Overlay) needs { Com, std.Unsafe } {
-    for label in o.labels { release(label.layout) }
-    o = Overlay {}
-}
-fn add_label(g: Graphics, mut o: Overlay, c: Comment) needs { Win, Com, std.Unsafe } {
-    let text = wide(c.body)
-    let n = (text.len()-1).to_u32()
-    let p: [u64;1] = [0]
-    if failed(Com.layout(slot(g.dw,18),g.dw,text,n,g.font,4096.0,48.0,mut p),"layout") { return }
-    let layout = p[0]
-    let _ = Com.size(slot(layout,35),layout,c.size.to_f32(),pair(0,n))
-    let _ = Com.toggle(slot(layout,5),layout,1)
-    let m: [f32;9] = [0.0;9]
-    if failed(Com.metrics(slot(layout,60),layout,mut m),"metrics") { release(layout); return }
-    let width: f32 = if m[3] >= 4090.0 { 4096.0 } else { m[3]+6.0 }
-    let at = c.ms * 1000000u64
-    let start_lane = if c.mode == 1 { 16u64 } else if c.mode == 2 { 19u64 } else { 0u64 }
-    let end_lane = if c.mode == 1 { 19u64 } else if c.mode == 2 { 22u64 } else { 12u64 }
-    for lane in start_lane..end_lane {
-        if allocate(o.cues,at,width,lane) {
-            let rgb = c.rgb
-            let rgba: [f32;4] = [(rgb >> 16).to_f32()/255.0,((rgb >> 8) & 255).to_f32()/255.0,(rgb & 255).to_f32()/255.0,1.0]
-            o.cues.push(Cue { start: at, lane, width, label: o.labels.len() })
-            o.labels.push(Label { layout, rgba })
-            return
-        }
-    }
-    release(layout)
-}
-
 fn font_family(dw: u64) -> str needs { Com, std.Unsafe } {
     let result: [u64;1] = [0]
     if Com.fonts(slot(dw,3),dw,mut result,0) < 0 { return "Meiryo" }

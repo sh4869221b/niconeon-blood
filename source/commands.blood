@@ -136,6 +136,11 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         else {app.m.notice="";focus_player(mut app,0)}
         return
     }
+    if id==DEMO && !ready {
+        request_media(mut app,join_path(app_dir(),"sync.mp4"))
+        app.m.pending_demo=true
+        return
+    }
     if id==QUIT {app.m.done=true;return}
     if id==HISTORY_SHOW || id==HISTORY_REFRESH || id==HISTORY_ADD || id==CANCEL_FETCH {
         history_command(mut app,id)

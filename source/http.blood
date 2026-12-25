@@ -75,4 +75,3 @@ fn guest_batch(id:str,cancel:u64) -> Batch needs { Win } {
     if reply.len() == 0 { return bad }
     try { response_batch(reply,id,mut plan.targets)? } catch { std.json.Bad { .. } => { log("http=thread-json"); bad } }
 }
-

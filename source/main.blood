@@ -43,7 +43,7 @@ fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
-    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.cues.len()} visible_max=${p.stats.visible_max}")
+    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()}")
 }
 
 fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
@@ -136,7 +136,7 @@ fn rendered(mut p: Playback) needs { Win } {
         if us > 25000 { p.stats.slow += 1 }
         if us > p.stats.peak_us { p.stats.peak_us = us }
     }
-    p.stats.comment_ms = p.t.media/10000
+    p.stats.comment_ms=if p.overlay.track.cues.len()==0 {p.t.media/10000} else {p.overlay.sample}
     if p.t.media > p.v.pts {
         let lag = (p.t.media-p.v.pts)/10000
         if lag > p.stats.peak_lag { p.stats.peak_lag = lag }
@@ -237,7 +237,9 @@ fn opened(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     app.m.popup=Popup {}
     if app.m.config.close_start { app.m.lib.prefs.show=false }
     if app.m.config.auto_full && !app.m.full { full_mode(app.s.hwnd,mut app.m,mut app.s,true,true) }
-    begin_comments(mut app)
+    app.m.demo=app.m.pending_demo
+    app.m.pending_demo=false
+    if app.m.demo {show_demo(mut app)} else {begin_comments(mut app)}
     app.start_pending=true
     app.p.stats.trace=env("BLOOD_TRACE")=="1"
     app.last_picture=0
@@ -295,6 +297,9 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     if ready {
         let area=picture_rect(f.viewport,app.p.v,app.g)
         image(app.s.paint,app.g.picture,area)
+        let plane=overlay_window(f.viewport,area)
+        paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,app.p.t.media,
+            app.p.t.paused || app.p.t.ended || app.p.dirty,std.perf.now_ns())
     } else { draw_empty(mut app.s,app.m,f.viewport) }
     if !f.hidden {
         draw_header(mut app.s,app.m,f,ready)
@@ -402,6 +407,7 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
         }
         if app.s.hot!=0 && app.s.since+450<=now && app.last_frame<app.s.since+450 {app.s.dirty=true}
         let active=app.m.media!="" && !app.p.t.paused && !app.p.t.ended
+        if active && app.m.config.comments && app.m.rows.len()>0 && std.perf.now_ns()>=app.p.overlay.due {app.s.dirty=true}
         if active && (app.last_picture!=app.p.v.uploaded || now>=app.last_frame+40) {app.s.dirty=true}
         if !app.s.dirty && !app.p.dirty {Win.sleep(if active {1u32} else {10u32});continue}
         if !draw_main(mut app,now) {return 3u8}
