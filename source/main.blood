@@ -337,8 +337,8 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     if ready {
         let area=picture_rect(f.viewport,app.p.v,app.g)
         image(app.s.paint,app.g.picture,area)
-        let plane=overlay_window(f.viewport,area)
-        paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,app.p.t.media,
+        let plane=comment_window(f,area)
+        paint_comments(mut app.p.overlay,app.s.paint,app.m,plane,area.h,app.p.t.media,
             app.p.t.paused || app.p.t.ended || app.p.dirty,std.perf.now_ns())
     } else { draw_empty(mut app.s,app.m,f.viewport) }
     if !f.hidden {

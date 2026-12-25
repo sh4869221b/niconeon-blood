@@ -20,6 +20,7 @@ struct Overlay {
     font:u64=0
     width:f32=0.0
     height:f32=0.0
+    picture_height:f32=0.0
     // A new media time arrives with each presented picture. A capped
     // overlay can reuse the prior sampled positions until the next deadline.
     clock:u64=0
@@ -38,6 +39,15 @@ fn overlay_window(view:Rect,picture:Rect) -> Rect {
     let w=minf(view.w,maxf(picture.w,picture.h*16.0/9.0))
     rect(cx(picture)-w*0.5,picture.y,w,picture.h)
 }
+/// Keep the same placement while the fullscreen chrome fades away or
+/// reappears. Preserve the full video and the original font scaling. A
+/// letterbox that already clears the controls costs no additional space.
+fn comment_window(f:Frame,picture:Rect) -> Rect {
+    let plane=overlay_window(f.viewport,picture)
+    let top=maxf(plane.y,bottom(f.header))
+    let end=minf(bottom(plane),f.footer.y-42.0)
+    rect(plane.x,top,plane.w,maxf(0.0,end-top))
+}
 fn reset_plan(mut o:Overlay) needs {Com,std.Unsafe} {
     for i in o.live {
         release(o.plan[i].glyph.layout)
@@ -52,8 +62,8 @@ fn clear_overlay(mut o:Overlay) needs {Com,std.Unsafe} {
     reset_plan(mut o)
     o=Overlay {}
 }
-fn measure_label(p:Paint,r:Comment,w:f32,h:f32,font:u64) -> Glyph needs {Com,std.Unsafe} {
-    let size=maxf(6.0,font.to_f32()*r.size.to_f32()*h/(26.0*360.0))
+fn measure_label(p:Paint,r:Comment,w:f32,h:f32,picture_height:f32,font:u64) -> Glyph needs {Com,std.Unsafe} {
+    let size=maxf(6.0,font.to_f32()*r.size.to_f32()*picture_height/(26.0*360.0))
     let value=formatted(r.body,true)
     let g=glyph(p,value,size,true)
     if r.mode!=0 && (g.w>w-4.0 || g.h>h-4.0) && g.w>0.0 && g.h>0.0 {
@@ -124,7 +134,7 @@ fn placement_y(mut o:Overlay,i:u64,w:f32,h:f32) -> f32 {
 fn place_one(mut o:Overlay,p:Paint,rows:[Comment],i:u64) needs {Com,std.Unsafe} {
     if o.plan[i].ready {return}
     let c=o.track.cues[i]
-    let g=measure_label(p,rows[c.row],o.width,o.height,o.font)
+    let g=measure_label(p,rows[c.row],o.width,o.height,o.picture_height,o.font)
     let y=placement_y(mut o,i,g.w,g.h)
     let bounds=Extent {y,w:g.w,h:g.h}
     o.plan[i]=Placement {ready:true,glyph:g,rect:bounds}
@@ -201,19 +211,20 @@ fn advance_overlay(mut o:Overlay,media:u64,ns:u64,fps:u64,force:bool) {
     }
     o.age_us=(ns-o.sampled_at)/1000
 }
-fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,media:u64,force:bool,ns:u64) needs {Com,std.Unsafe} {
+fn paint_comments(mut o:Overlay,p:Paint,model:Model,area:Rect,picture_height:f32,media:u64,force:bool,ns:u64) needs {Com,std.Unsafe} {
     if !model.config.comments || model.rows.len()==0 || area.h<5.0 || area.w<5.0 {
         if o.track.cues.len()!=0 {clear_overlay(mut o)}
         return
     }
     let reset=o.revision!=model.overlay_revision || o.track.cues.len()!=model.rows.len()
-    let resized=o.width!=area.w || o.height!=area.h || o.font!=model.config.font
+    let resized=o.width!=area.w || o.height!=area.h || o.picture_height!=picture_height || o.font!=model.config.font
     if reset || resized {
         reset_plan(mut o)
         o.revision=model.overlay_revision
         o.font=model.config.font
         o.width=area.w
         o.height=area.h
+        o.picture_height=picture_height
         o.time=0
         o.cut=0
         if reset {
@@ -278,4 +289,19 @@ test "overlay follows actual presentations or a wall-clock cap at either playbac
             assert o.clock==1000 && o.sample==1000 && o.age_us==0
         }
     }
+}
+
+test "showing controls never conceals or shifts fixed comments" {
+    for shown in [true,false] {
+        let frame=layout(1920.0,1080.0,PanelPrefs {},true,!shown)
+        let plane=comment_window(frame,frame.viewport)
+        assert plane.y==54.0 && bottom(plane)==940.0 && plane.w==1920.0
+        let letterbox=comment_window(frame,rect(0.0,168.0,1920.0,744.0))
+        assert letterbox.y==168.0 && letterbox.h==744.0
+    }
+    let normal=layout(1024.0,700.0,PanelPrefs {},false,false)
+    let inner=comment_window(normal,normal.viewport)
+    assert inner.y==normal.viewport.y && bottom(inner)==normal.footer.y-42.0
+    let tiny=layout(414.0,336.0,PanelPrefs {},false,false)
+    assert comment_window(tiny,tiny.viewport).h>100.0
 }
