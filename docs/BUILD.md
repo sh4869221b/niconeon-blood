@@ -108,3 +108,21 @@ python3 tests/density_fixture.py dense dense.comments.json
 ## ARM64 の確認範囲
 
 `./build.sh --check-arm64` は ARM64 の IR、リンク、PE ヘッダーまでを確認します。Direct2D の点と WebView2 の矩形の引き渡しを分けています。[Microsoft の ARM64 ABI](https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions?view=msvc-170) と [x64 の呼び出し規約](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170) を参照してください。Windows on ARM の実機で COM、音声、GPU、WebView2 を試すまでは配布対象外です。
+
+## 音声デバイス直前の切り分け
+
+配布版と別の `NiconeonProbe.exe` にだけ、手元の話し声の試験ファイルを 1 回デコードし、本体の `next_take` と `render_pcm` を通して PCM を比較するモードがあります。入力は使用許可のあるローカルの `front-left.mp4` に限ります。48 kHz・2 チャンネル・16 bit で取得できる 10～24 秒の素材を用意してください。音程解析には本稿の繰り返し発声の条件も必要です。マイクや端末出力を録音する機能はありません。
+
+```powershell
+$probe = Join-Path $env:TEMP ('NiconeonProbe-' + [guid]::NewGuid().ToString('N'))
+$env:NICONEON_CHECK_SPEECH = '1'
+try {
+    .\NiconeonProbe.exe --profile-dir "$probe" .\front-left.mp4
+    if ($LASTEXITCODE -ne 0) { throw 'Speech fixture failed' }
+} finally {
+    Remove-Item Env:NICONEON_CHECK_SPEECH -ErrorAction Ignore
+}
+Get-ChildItem -LiteralPath "$probe\NiconeonBlood" -Filter 'speech-*.wav'
+```
+
+新規フォルダーに出力される `speech-100.wav` を基準として、`speech-50.wav` から `speech-200.wav` を `tests/measure_pitch.py` で比較します。素材と生成された WAV はリポジトリに含めません。実出力を検査する場合は別途ループバックの結果を使用します。

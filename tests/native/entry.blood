@@ -38,6 +38,10 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
         log("probe=profile-not-new-or-unwritable")
         return 8u8
     }
+    if q.media!="" && env("NICONEON_CHECK_SPEECH")=="1" {
+        if !probe_pcm(q) {log("probe=pcm-check-failed");return 11u8}
+        return 0u8
+    }
     if q.media=="" && env("NICONEON_CHECK_PUBLIC")=="1" {
         if !public_comment_trial(q.profile) {log("probe=public-unavailable");return 9u8}
         return 0u8
