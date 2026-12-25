@@ -1,6 +1,6 @@
 namespace player
 
-/// Windows x64 only. COM objects are held by the owning player session.
+/// Windows 64-bit. x64 is tested, ARM64 is a cross-build check only. COM objects are held by the owning player session.
 /// GUID fields are the two little-endian words of the 16-byte Windows GUID.
 @repr(C) @derive(Copy)
 struct Guid { a: u64, b: u64 }
@@ -214,6 +214,8 @@ extern service Com {
     @indirect fn clear(arg0: u64, arg1: u64, @ptr arg2: [f32])
     @indirect fn push_clip(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u32)
     @indirect fn bitmap(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [f32], arg4: f32, arg5: u32, arg6: u64)
+    @indirect fn arm_line(fp:u64,rt:u64,x:f32,y:f32,u:f32,v:f32,ink:u64,width:f32,style:u64)
+    @indirect fn arm_text(fp:u64,rt:u64,x:f32,y:f32,layout:u64,ink:u64,flags:u32)
     @indirect fn segment(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: f32, arg6: u64)
     @indirect fn edge(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u64, arg4: f32, arg5: u64)
     @indirect fn fill(arg0: u64, arg1: u64, @ptr arg2: [f32], arg3: u64)

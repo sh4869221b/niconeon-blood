@@ -79,9 +79,18 @@ fn ring(p:Paint,x:f32,y:f32,r:f32,thick:f32,color:u32) needs { Com,std.Unsafe } 
     set_ink(p,color,1.0)
     Com.edge(slot(p.rt,20),p.rt,[x,y,r,r],p.ink,thick,0)
 }
+/// DrawTextLayout takes an eight-byte point by value on x64 and an
+/// aggregate of float pairs in S0/S1 on ARM64.
+fn paint_layout(fp:u64,rt:u64,x:f32,y:f32,layout:u64,ink:u64,flags:u32) needs {Com} {
+    if TARGET_ARM64 {Com.arm_text(fp,rt,x,y,layout,ink,flags)}
+    else {Com.draw(fp,rt,point(x,y),layout,ink,flags)}
+}
 fn line(p:Paint,x:f32,y:f32,u:f32,v:f32,thick:f32,color:u32) needs { Com,std.Unsafe } {
     set_ink(p,color,1.0)
-    Com.segment(slot(p.rt,15),p.rt,point(x,y),point(u,v),p.ink,thick,0)
+    // D2D1_POINT_2F is an HFA of two floats on ARM64. All coordinates
+    // plus stroke width fit in the FP argument registers of DrawLine.
+    if TARGET_ARM64 {Com.arm_line(slot(p.rt,15),p.rt,x,y,u,v,p.ink,thick,0)}
+    else {Com.segment(slot(p.rt,15),p.rt,point(x,y),point(u,v),p.ink,thick,0)}
 }
 fn clip(p:Paint,r:Rect) needs { Com,std.Unsafe } {
     Com.push_clip(slot(p.rt,45),p.rt,[r.x,r.y,right(r),bottom(r)],1)
@@ -123,7 +132,7 @@ fn draw_text(mut s:Screen,r:Rect,text:str,size:f32,color:u32,align:u64,bold:bool
     set_ink(s.paint,color,1.0)
     let cut=g.w>r.w || g.h>r.h+3.0
     if cut { clip(s.paint,r) }
-    Com.draw(slot(s.paint.rt,28),s.paint.rt,point(x,y),g.layout,s.paint.ink,0)
+    paint_layout(slot(s.paint.rt,28),s.paint.rt,x,y,g.layout,s.paint.ink,0)
     if cut { unclip(s.paint) }
 }
 fn label(mut s:Screen,r:Rect,text:str,size:f32,color:u32) needs { Com,std.Unsafe } {

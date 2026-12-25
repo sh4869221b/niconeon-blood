@@ -174,13 +174,13 @@ fn paint_label(p:Paint,layout:u64,at:Rect,rgb:u32,dense:bool) needs {Com,std.Uns
     let draw=slot(p.rt,28)
     set_ink(p,edge,0.95)
     if !dense {
-        Com.draw(draw,p.rt,point(x-stroke,y),layout,p.ink,1)
-        Com.draw(draw,p.rt,point(x+stroke,y),layout,p.ink,1)
-        Com.draw(draw,p.rt,point(x,y-stroke),layout,p.ink,1)
+        paint_layout(draw,p.rt,x-stroke,y,layout,p.ink,1)
+        paint_layout(draw,p.rt,x+stroke,y,layout,p.ink,1)
+        paint_layout(draw,p.rt,x,y-stroke,layout,p.ink,1)
     }
-    Com.draw(draw,p.rt,point(x+stroke*0.5,y+stroke),layout,p.ink,1)
+    paint_layout(draw,p.rt,x+stroke*0.5,y+stroke,layout,p.ink,1)
     set_ink(p,rgb,1.0)
-    Com.draw(draw,p.rt,point(x,y),layout,p.ink,1)
+    paint_layout(draw,p.rt,x,y,layout,p.ink,1)
 }
 fn overlay_period(fps:u64) -> u64 {
     if fps==0 {0u64} else if fps==30 {33333333u64} else if fps==120 {8333333u64} else {16666667u64}

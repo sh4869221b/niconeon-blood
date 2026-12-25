@@ -66,7 +66,8 @@ fn trusted_component(path:str) -> bool needs {Win,std.Unsafe} {
 fn client_procedure(dir:str) -> u64 needs {Win,std.Unsafe} {
     if dir=="" {return 0}
     let exe=join_path(dir,"msedgewebview2.exe")
-    let dll=join_path(dir,r"EBWebView\x64\EmbeddedBrowserWebView.dll")
+    let path=if TARGET_ARM64 {r"EBWebView\arm64\EmbeddedBrowserWebView.dll"} else {r"EBWebView\x64\EmbeddedBrowserWebView.dll"}
+    let dll=join_path(dir,path)
     if !normal_dir(parent_dir(dll),false) || !trusted_component(exe) || !trusted_component(dll) {return 0}
     // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32.
     // Keep the client mapped while callbacks can still be pending on exit.

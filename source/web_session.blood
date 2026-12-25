@@ -165,7 +165,11 @@ fn resize_browser(web:Browser,s:Screen) needs {Com,std.Unsafe} {
     let w=(s.width*s.scale).to_i32()
     let h=((s.height-59.0)*s.scale).to_i32()
     let rect:[i32;4]=[0,(145.0*s.scale).to_i32(),w,h]
-    let _=Com.wv_box(slot(web.controller,6),web.controller,rect)
+    // put_Bounds takes RECT by value. x64 passes its address. ARM64
+    // splits the four signed LONGs into two little-endian words.
+    if TARGET_ARM64 {
+        let _=Com.wv_pair(slot(web.controller,6),web.controller,pair(0,rect[1].to_u32()),pair(w.to_u32(),h.to_u32()))
+    } else {let _=Com.wv_box(slot(web.controller,6),web.controller,rect)}
     let _=Com.wv_int(slot(web.controller,4),web.controller,1)
 }
 fn eval_on_page(mut web:Browser,script:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
