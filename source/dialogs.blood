@@ -50,7 +50,6 @@ struct Dialog {
     more:bool=false
     notice:u64=0
     close:bool=false
-    restore:bool=false
     detail:str=""
     first_batch:bool=true
     media:str=""
@@ -130,24 +129,24 @@ fn list_bounds(work:Rect,owner:Rect,library:f32,scale:f32,desired:Rect) -> Rect 
     let y=boundf(cy(owner)-desired.h*0.5,work.y,bottom(work)-desired.h)
     rect(boundf(x,work.x,right(work)-width),y,width,desired.h)
 }
-fn show_dialog(mut app:App,id:u64,restore:bool) needs {Win,Com,std.Unsafe} {
+fn show_dialog(mut app:App,id:u64) needs {Win,Com,std.Unsafe} {
     let kind=if id==FONT_EDIT || id==RATE_EDIT || id==LOGIN_PREFS {SETTINGS} else {id}
     let page=if id==FONT_EDIT {2u64} else if id==RATE_EDIT {1u64} else if id==LOGIN_PREFS {3u64} else {0u64}
     if kind==CHANGE_ID && (app.m.media=="" || app.m.demo) {return}
     for d in mut app.windows {
         if d.kind!=kind {continue}
+        if Win.foreground()==app.s.hwnd {d.prior_focus=app.s.focus}
         let _=Win.show(d.s.hwnd,if Win.minimized(d.s.hwnd)!=0 {9u32} else {5u32})
         let _=Win.raise_window(d.s.hwnd)
         if id!=kind {
             if d.tab!=page {change_tab(mut d,page,app.m)}
             if id==FONT_EDIT || id==RATE_EDIT {d.s.focus=EDIT_FIELD}
         }
-        d.restore=d.restore || restore
         d.s.dirty=true
         return
     }
     let title=wide("${dialog_title(kind)}  ·  Niconeon")
-    let d=Dialog {kind,restore,prior_focus:app.s.focus,media:app.m.media.clone()}
+    let d=Dialog {kind,prior_focus:app.s.focus,media:app.m.media.clone()}
     let f=if kind==LOGIN_VIEW {960.0f32} else if kind==COMMENT_LIST {774.0f32} else if kind==CHANGE_ID {470.0f32} else {612.0f32}
     let h=if kind==LOGIN_VIEW {740.0f32} else if kind==CHANGE_ID {338.0f32} else if kind==ABOUT {564.0f32} else {654.0f32}
     let scale=Win.dpi_for(app.s.hwnd).to_f32()/96.0*app.s.palette.text_percent.to_f32()/100.0
@@ -265,12 +264,21 @@ fn draw_dialog(mut d:Dialog,app:App) -> bool needs {Win,Com,std.Unsafe} {
     tooltip(mut d.s,Win.ticks())
     finish_screen(mut d.s,d.g)
 }
+fn returning_focus(s:Screen,m:Model,prior:u64) -> u64 {
+    if m.modal!=0 {return CANCEL}
+    if prior==0 {return 0}
+    if library_control(prior) && !panel_open(m,s.width) {return if m.full {0u64} else {PANEL}}
+    for target in s.hits {
+        if target.id==prior && target.tab && target.area.h>0.0 {return prior}
+    }
+    if library_control(prior) {return LIBRARY}
+    0
+}
 fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     if app.request!=0 {
         let id=app.request
         app.request=0
-        if dialog_request(id) {show_dialog(mut app,id,app.reopen_menu)}
-        app.reopen_menu=false
+        if dialog_request(id) {show_dialog(mut app,id)}
     }
     let now=Win.ticks()
     let i=0u64
@@ -301,8 +309,8 @@ fn service_dialogs(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
             let _=app.windows.try_remove(i)
             if active {
                 let _=Win.raise_window(app.s.hwnd)
-                focus_player(mut app,d.prior_focus)
-                if d.restore && app.m.modal==0 && app.m.popup.kind==0 {run_command(mut app,MENU)}
+                let prior=returning_focus(app.s,app.m,d.prior_focus)
+                focus_player(mut app,prior)
             }
             app.s.dirty=true
         } else {app.windows[i]=move d;i+=1}
@@ -323,4 +331,19 @@ test "place the comment list on the freer side of the same work area at either D
         assert full.x>=work.x && right(full)<cx(work) && full.y>=work.y && bottom(full)<=bottom(work)
         assert full.w>=456.0*scale && full.w<wish.w
     }
+}
+
+test "closing a tool window only returns focus to a control the player still shows" {
+    let m=Model {}
+    let s=Screen {width:1100.0}
+    m.lib.prefs.show=true
+    hit(mut s,SEARCH,rect(1.0,1.0,80.0,24.0),"",true)
+    assert returning_focus(s,m,SEARCH)==SEARCH && returning_focus(s,m,FOLDER_ENTER)==LIBRARY
+    assert returning_focus(s,m,LOGIN_PREFS)==0
+    m.lib.prefs.show=false
+    assert returning_focus(s,m,SEARCH)==PANEL
+    m.full=true
+    assert returning_focus(s,m,SEARCH)==0
+    m.modal=PERMANENT
+    assert returning_focus(s,m,ACCEPT)==CANCEL && returning_focus(s,m,0)==CANCEL
 }

@@ -5,6 +5,7 @@ const IDLE:str="Niconeon  ·  Blood"
 const APP_CLOSE:u32=0x8001
 const APP_REDRAW:u32=0x8002
 const APP_THEME:u32=0x8003
+const APP_INACTIVE:u32=0x8004
 fn log(s: str) needs { Win } {
     let text = std.bytes.of_str("$s\r\n")
     let n: [u32;1] = [0]
@@ -67,6 +68,9 @@ pub fn window_proc(h: u64, msg: u32, w: u64, l: u64) -> u64 {
             return 0
         }
         if msg==0x1a || msg==0x31a || msg==0x15 || msg==0x320 { let _=Win.post(h,APP_THEME,0,0) }
+        // Separate top-level deactivation and cancellation from WM_KILLFOCUS:
+        // moving the caret to our own EDIT must keep the player interactive.
+        if (msg==6 && (w & 0xffff)==0) || msg==0x1f {let _=Win.post(h,APP_INACTIVE,0,0)}
         if msg==5 || msg==6 || msg==7 || msg==8 || msg==0x232 || msg==0x0111 || msg==0x0f {
             let _=Win.post(h,APP_REDRAW,0,0)
         }

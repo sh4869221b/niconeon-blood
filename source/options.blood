@@ -185,7 +185,7 @@ fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
         app.m.overlay_revision+=1
         say(mut d,if app.m.config.avoid_overlap {"空きがない弾幕を映像上で省きます"} else {"映像上にすべての弾幕を表示します"},false)
     } else if id==OFFLINE || id==DENSITY || id==TOGGLE_COMMENTS {
-        run_command(mut app,id)
+        toggle_comments_setting(mut app,id)
     } else if id==HIDE_START && !app.m.config.auto_full {app.m.config.close_start=!app.m.config.close_start}
     else if id==SHOW_END && !app.m.config.auto_full {app.m.config.open_end=!app.m.config.open_end}
     else if id==AUTO_FULL && !app.m.config.close_start && !app.m.config.open_end {app.m.config.auto_full=!app.m.config.auto_full}

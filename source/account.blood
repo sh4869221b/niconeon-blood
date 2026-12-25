@@ -127,7 +127,7 @@ fn login_window(mut app:App,mode:u64) needs {Win,Callbacks,Com,std.Unsafe} {
             break
         }
     }
-    if app.web.hwnd==0 {show_dialog(mut app,LOGIN_VIEW,false)}
+    if app.web.hwnd==0 {show_dialog(mut app,LOGIN_VIEW)}
     if app.web.hwnd==0 || !browser_begin(mut app.web,app.web_entry,app.m.profile) {
         close_account(mut app,if logout {WEB_PURGE_ERROR} else {WEB_RUNTIME_ERROR},true)
         return
@@ -227,7 +227,6 @@ fn service_account(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     if login_mode(app.request) {
         let request=app.request
         app.request=0
-        app.reopen_menu=false
         login_window(mut app,request)
     }
     update_login(mut app,Win.ticks())

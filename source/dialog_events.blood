@@ -18,7 +18,7 @@ fn dialog_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.U
         if !valid_id(target) {say(mut d,"動画IDの形式を確認してください",true);return}
         if d.media!=app.m.media || app.m.media=="" || app.m.demo {say(mut d,"動画が変わりました。指定画面を開き直してください",true);return}
         load_by_id(mut app,target)
-        d.restore=false
+        d.prior_focus=0
         d.close=true
     }
 }
@@ -168,6 +168,12 @@ fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Call
         if !edit && h!=app.windows[i].s.hwnd {continue}
         if app.windows[i].close {return true}
         if !edit && msg==APP_CLOSE {app.windows[i].close=true;return true}
+        if !edit && msg==APP_INACTIVE {
+            current_text(mut app.windows[i])
+            clear_pointer(mut app.windows[i].s)
+            app.windows[i].s.hot=0
+            return true
+        }
         if !edit && msg==APP_REDRAW {
             current_text(mut app.windows[i])
             app.windows[i].s.dirty=true
@@ -177,6 +183,8 @@ fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Call
         let input=msg==0x100 && Win.key(18)>=0
         if input && edit && ime_owns_key(h,key) {return false}
         if !input && (!is_mouse(msg) || (edit && msg!=0x20a)) {return false}
+        // Input may already be queued ahead of the posted deactivation.
+        if (input || msg==0x201 || msg==0x203) && app.m.popup.kind!=0 {dismiss_transient_input(mut app)}
         let d=std.mem.replace(mut app.windows[i],Dialog {})
         let consumed=true
         if input {consumed=dialog_key(mut app,mut d,key,(l&0x40000000)!=0,edit)}

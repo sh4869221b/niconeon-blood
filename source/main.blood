@@ -196,7 +196,6 @@ struct App {
     close_after_clear:bool=false
     rules:Moderation=Moderation {}
     windows:Vec<Dialog>=[]
-    reopen_menu:bool=false
     next_theme:u64=0
     next_clock:u64=0
     last_frame:u64=0
@@ -355,6 +354,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
         if app.s.width>=NARROW_WINDOW && app.m.drawer {
             app.m.drawer=false
             if library && !app.m.lib.prefs.show {focus_player(mut app,PANEL)}
+            else if app.s.focus==CLOSE_DIALOG {focus_player(mut app,LIBRARY)}
         }
     }
     let f=window_layout(app.s,app.m)

@@ -13,7 +13,7 @@ fn close_child(mut app:App,kind:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe
     let h=child_hwnd(app,kind)
     if h==0 || Win.post(h,16,0,0)==0 {return false}
     if !advance_test(mut app,125) || Win.is_window(h)!=0 {return false}
-    if app.m.popup.kind!=0 && !test_key(mut app,app.s.hwnd,27) {return false}
+    if app.m.popup.kind!=0 {log("probe=popup-reopened-on-close");return false}
     true
 }
 fn child_click(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
@@ -207,6 +207,13 @@ fn probe_identity_link(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe}
     let rates=child_index(app,SETTINGS)
     if rates>=app.windows.len() || app.windows[rates].tab!=1 || app.windows[rates].s.focus!=EDIT_FIELD ||
         !close_child(mut app,SETTINGS) || app.p.t.media!=time || !app.p.t.paused || app.web.phase!=0 {return false}
+    if app.s.focus!=MENU || !test_key(mut app,app.s.hwnd,13) || app.m.popup.kind!=MENU {return false}
+    let _=Win.send_msg(app.s.hwnd,6,0,0)
+    if !advance_test(mut app,90) || app.m.popup.kind!=0 {return false}
+    if !test_click(mut app,MENU) || app.m.popup.kind!=MENU {return false}
+    let _=Win.send_msg(app.s.hwnd,0x1f,0,0)
+    if !advance_test(mut app,85) || app.m.popup.kind!=0 || app.p.t.media!=time || !app.p.t.paused {return false}
+    log("probe=deactivate-dismiss-and-restore-trigger-ok")
     log("probe=identity-and-settings-links-ok")
     true
 }

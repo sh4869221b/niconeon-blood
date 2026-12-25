@@ -40,7 +40,11 @@ fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !review_probe(mut app,"a.txt",RECYCLE) || !test_showpoint(mut app,"delete-review") {return false}
     if !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}
     if !review_probe(mut app,"b.txt",PERMANENT) || !test_showpoint(mut app,"permanent-review") {return false}
-    if !test_key(mut app,h,27) || app.m.modal!=0 || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
+    if !test_key(mut app,h,9) || app.s.focus!=ACCEPT {return false}
+    let _=Win.send_msg(h,6,0,0)
+    if !advance_test(mut app,70) || app.m.modal!=PERMANENT || app.s.focus!=CANCEL ||
+        !test_key(mut app,h,13) || app.m.modal!=0 || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
+    log("probe=deactivate-rearms-cancel-ok")
     log("probe=file-only-default-cancel-ok")
     if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file",true) {return false}
     if !test_click(mut app,ACCEPT) || !removal_idle(mut app) || app.m.removal.failed!=1 || app.m.lib.count!=0 {return false}

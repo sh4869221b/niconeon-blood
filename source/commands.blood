@@ -112,6 +112,7 @@ fn menu_at(mut app:App,id:u64,x:f32,y:f32) {
 fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if index>=app.m.popup.items.len() || app.m.popup.items[index].disabled {return}
     let command=app.m.popup.items[index].id
+    let trigger=if app.m.popup.kind==RATE {RATE} else {MENU}
     let x=app.m.popup.x
     let y=app.m.popup.y
     app.m.popup=Popup {}
@@ -119,7 +120,25 @@ fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     app.s.dirty=true
     if command==COMMENT_MENU || command==MENU {menu_at(mut app,command,x,y);return}
     run_command(mut app,command)
-    app.reopen_menu=dialog_request(app.request)
+    if dialog_request(app.request) {focus_player(mut app,trigger)}
+}
+// Both the settings window and player menu can change these preferences.
+// A modal confirmation in the owner must never consume a settings click.
+fn toggle_comments_setting(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
+    else if id==OFFLINE {
+        app.m.config.offline=!app.m.config.offline
+        if app.m.config.offline {cancel_past(mut app,true)}
+        else {
+            if app.m.login_status=="オフライン" {
+                app.m.login_status=login_label(app.m.config,app.web,app.m.login_unknown)
+            }
+            if can_restore(app.m.config) && app.web.phase==0 {app.request=RESTORE_LOGIN}
+        }
+        update_visible(mut app.images,[],app.m.config.offline)
+        online_changed(mut app)
+    }
+    else if id==DENSITY {app.m.config.density=!app.m.config.density}
 }
 fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let ready=app.m.media!=""
@@ -234,20 +253,7 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         let v=if id==NORMAL {100u64} else if id==DOUBLE {200u64} else {id-RATE_ID}
         let _=set_rate(mut app,v)
         return
-    } else if id==TOGGLE_COMMENTS {app.m.config.comments=!app.m.config.comments;app.m.overlay_revision+=1;refresh_badge(mut app)}
-    else if id==OFFLINE {
-        app.m.config.offline=!app.m.config.offline
-        if app.m.config.offline {cancel_past(mut app,true)}
-        else {
-            if app.m.login_status=="オフライン" {
-                app.m.login_status=login_label(app.m.config,app.web,app.m.login_unknown)
-            }
-            if can_restore(app.m.config) && app.web.phase==0 {app.request=RESTORE_LOGIN}
-        }
-        update_visible(mut app.images,[],app.m.config.offline)
-        online_changed(mut app)
-    }
-    else if id==DENSITY {app.m.config.density=!app.m.config.density}
+    } else if id==TOGGLE_COMMENTS || id==OFFLINE || id==DENSITY {toggle_comments_setting(mut app,id)}
     else if id==901 {app.m.notice="";return}
     else {app.request=id;return}
     mark_dirty(mut app)
