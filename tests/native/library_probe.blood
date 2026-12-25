@@ -137,6 +137,10 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
         return false
     }
     log("probe=batched-folder-ids-${app.m.lib.fast}")
+    if !test_click(mut app,ROW_ID+1) || app.m.lib.cursor!=1 || area_for(app.s,FOLDER_ENTER).w!=0.0 ||
+       !test_click(mut app,FOLDER_ROW_ID) || !settled(mut app) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") ||
+       !test_click(mut app,PARENT) || !settled(mut app) || app.m.lib.prefs.folder!=dir {log("probe=folder-button-failed");return false}
+    log("probe=unselected-folder-arrow-ok")
     if !test_click(mut app,ROW_ID) || !test_key(mut app,h,9) || app.s.focus!=FOLDER_ENTER {log("probe=folder-tab");return false}
     if !test_key(mut app,h,13) || !settled(mut app) || app.m.lib.prefs.folder!=join_path(dir,"子フォルダー") {return false}
     if !test_click(mut app,PARENT) || !settled(mut app) || app.m.lib.prefs.folder!=dir {return false}

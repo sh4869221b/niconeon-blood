@@ -192,6 +192,8 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     }
     if id==FOLDER_ENTER || id==PLAY_ROW {
         let pos=if id==FOLDER_ENTER {app.m.lib.cursor} else {selected_pos(app.m.lib)}
+        if id==FOLDER_ENTER && (pos>=app.m.lib.visible.len() || !at(app.m.lib,pos).dir ||
+            !at(app.m.lib,pos).selected || app.s.rows_drawn!=app.m.lib.revision) {return}
         play_entry(mut app,pos)
         return
     }

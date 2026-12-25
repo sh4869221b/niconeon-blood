@@ -89,7 +89,7 @@ fn key_guide() -> Vec<str> {
      "ライブラリ","Ctrl + O|ファイルを開く","Ctrl + B|ライブラリの開閉","Ctrl + F|ライブラリの検索",
      "↑   ↓   PgUp   PgDn|行移動・ページ移動","Home   End|先頭・末尾へ移動","Shift + 移動|範囲を選択",
      "Ctrl + 移動|選択を保ってカーソルを移動","Ctrl + Space|現在の行の選択を切り替え",
-     "Ctrl + A|全選択","Enter|再生・フォルダーに移動","Backspace   F5|親へ移動・再読み込み",
+     "Space|カーソル行を表示","Ctrl + A|全選択","Enter|再生・フォルダーに移動","Backspace   F5|親へ移動・再読み込み",
      "Delete|ごみ箱に移動する前に確認","Shift + Delete|完全に削除する前に確認",
      "各コントロール","F1|ショートカットキー","Ctrl + ,|設定","Shift + F10|右クリックメニュー",
      "Tab   Shift + Tab|次・前の操作に移動","Space   Enter|フォーカス中のボタンを実行",

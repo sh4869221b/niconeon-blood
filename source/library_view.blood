@@ -86,11 +86,27 @@ fn draw_columns(mut s:Screen,prefs:PanelPrefs,r:Rect) needs { Com,std.Unsafe } {
         }
     }
 }
+// Preserve a legible name and time even with a large thumbnail at
+// minimum panel width. The row tooltip always has seconds and exact bytes.
+fn entry_details(mut s:Screen,r:Rect,time:str,bytes:u64,folder:bool,color:u32) needs {Com,std.Unsafe} {
+    let size=if folder {""} else {size_label(bytes)}
+    let reserved=if folder {0.0f32} else {text_glyph(mut s,size,10.5,false).w+8.0}
+    if !folder {draw_text(mut s,r,size,10.5,color,2,false)}
+    let room=r.w-reserved
+    if room<8.0 {return}
+    let stamp=time.clone()
+    if time.len()==20 && time.is_char_boundary(17) {
+        stamp=time[0..17].clone()
+        if text_glyph(mut s,stamp,10.5,false).w>room {stamp=time[2..17].clone()}
+        if text_glyph(mut s,stamp,10.5,false).w>room {stamp=time[2..10].clone()}
+    }
+    fit_label(mut s,rect(r.x,r.y,room,r.h),stamp,10.5,color,false)
+}
 fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Identity) needs { Win,Com,std.Unsafe } {
     let t=s.palette
     let row=at(lib,pos)
     let active=s.active && s.focus==LIBRARY
-    let hot=s.hot==ROW_ID+pos || s.hot==THUMB_ID+pos
+    let hot=s.hot==ROW_ID+pos || s.hot==THUMB_ID+pos || s.hot==FOLDER_ROW_ID+pos
     let foreground=row_ink(t,row.selected,active,hot)
     let outer=rect(r.x+5.0,r.y+1.0,r.w-11.0,r.h-2.0)
     if row.selected { pill(s.paint,outer,5.0,if active {t.select} else {t.inactive}) }
@@ -99,7 +115,8 @@ fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Iden
     let marker=if t.contrast {foreground} else {t.accent}
     if pos==lib.cursor && active {pill(s.paint,rect(5.0,r.y+6.0,3.0,r.h-12.0),1.5,if t.contrast {foreground} else {t.focus})}
     if same_id(row.id,playing) {circle(s.paint,r.w-12.0,cy(r),3.0,marker)}
-    let hint=if row.dir {row.name.clone()} else {"${row.name}   ·   ${size_label(row.bytes)}   ·   ${date_modified(row.modified)}"}
+    let modified=date_modified(row.modified)
+    let hint=if row.dir {"${row.name}   ·   $modified"} else {"${row.name}   ·   $modified   ·   ${row.bytes} バイト"}
     hit(mut s,ROW_ID+pos,r,hint,false)
     let prefs=lib.prefs
     let x=14.0f32
@@ -111,22 +128,34 @@ fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Iden
         x=right(thumb)+8.0
     }
     let fs=13.0+prefs.size.to_f32()*2.5
+    let height=fs+7.0
+    let y=cy(r)-(height+16.0)*0.5
     if row.dir {
         if !prefs.thumbs { icon(s.paint,rect(11.0,r.y,24.0,r.h),FOLDER,false,if active && row.selected {foreground} else {marker}); x=43.0 }
-        fit_label(mut s,rect(x,r.y,r.w-x-36.0,r.h),row.name,fs,foreground,false)
-        chevron(s.paint,r.w-18.0,cy(r),4.0,0.0,foreground)
-        if pos==lib.cursor { hit(mut s,FOLDER_ENTER,rect(r.w-36.0,r.y,29.0,r.h),"フォルダーへ移動",true) }
+        fit_label(mut s,rect(x,y,r.w-x-47.0,height),row.name,fs,foreground,false)
+        let arrow=rect(r.w-44.0,cy(r)-15.0,30.0,30.0)
+        // Every arrow is clickable. Only the current selected folder
+        // participates in the keyboard tab order.
+        if pos==lib.cursor && row.selected {
+            hit(mut s,FOLDER_ENTER,arrow,"選択したフォルダーへ移動",true)
+            focus_ring(s,FOLDER_ENTER,arrow)
+        }
+        hit(mut s,FOLDER_ROW_ID+pos,arrow,"${row.name} へ移動",false)
+        if s.hot==FOLDER_ROW_ID+pos {outline(s.paint,arrow,4.0,1.0,foreground)}
+        chevron(s.paint,cx(arrow),cy(arrow),4.0,0.0,foreground)
     } else if row.title.len()==5 && prefs.columns!=0 {
         let cells=column_cells(prefs,r)
         for i in 0..5u64 {
             if cells[i].w<=0.0 { continue }
-            let area=rect(cells[i].x,r.y,cells[i].w-6.0,r.h)
+            let area=rect(cells[i].x,y,cells[i].w-6.0,height)
             let color=if row.selected || i==3 || t.contrast {foreground} else {t.muted}
             fit_label(mut s,area,row.title[i],if i==3 {fs} else {12.0f32},color,i==3)
         }
     } else {
-        fit_label(mut s,rect(x,r.y,r.w-x-18.0,r.h),row.name,fs,foreground,false)
+        fit_label(mut s,rect(x,y,r.w-x-18.0,height),row.name,fs,foreground,false)
     }
+    let info=rect(x,y+height,r.w-x-if row.dir {47.0f32} else {18.0f32},16.0)
+    entry_details(mut s,info,modified,row.bytes,row.dir,if row.selected || t.contrast {foreground} else {t.muted})
 }
 fn sort_text(kind:u64) -> str {
     match kind {1=>"更新日時",2=>"サイズ",_=>"ファイル名"}
@@ -154,6 +183,7 @@ fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.U
     let p=s.paint
     let t=s.palette
     let lib=m.lib
+    s.rows_drawn=lib.revision
     box(p,r,t.bar)
     hit(mut s,907,r,"",false)
     clip(p,r)

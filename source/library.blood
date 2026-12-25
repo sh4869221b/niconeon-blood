@@ -297,10 +297,17 @@ fn files_only(lib: Library) -> bool {
     count==lib.count
 }
 fn size_label(bytes: u64) -> str {
-    if bytes>=1073741824 { return "${bytes/1073741824}.${bytes*10/1073741824%10} GB" }
-    if bytes>=1048576 { return "${bytes/1048576} MB" }
-    if bytes>=1024 { return "${bytes/1024} KB" }
-    "$bytes B"
+    if bytes<1024 {return "$bytes B"}
+    let units=["KB","MB","GB","TB","PB","EB"]
+    let unit=1024u64
+    let index=0u64
+    while index+1<units.len() && bytes/unit>=1024 {unit*=1024;index+=1}
+    // Round to one decimal place without overflowing a full file size.
+    let scaled=(bytes%unit)*10
+    let tenths=bytes/unit*10+scaled/unit
+    let rest=scaled%unit
+    if rest>unit/2 || (rest==unit/2 && tenths%2==1) {tenths+=1}
+    "${tenths/10}.${tenths%10} ${units[index]}"
 }
 fn date_label(time: [u16]) -> str {
     "${time[0]}/${two(time[1].to_u64())}/${two(time[3].to_u64())}  ${two(time[4].to_u64())}:${two(time[5].to_u64())}"
@@ -309,7 +316,15 @@ fn date_modified(t: u64) -> str needs { Win } {
     let data: [u16;8] = [0;8]
     let local: [u64;1] = [0]
     if Win.local_filetime([t],mut local)==0 || Win.filetime(local,mut data)==0 { return "" }
-    date_label(data)
+    "${date_label(data)}:${two(data[6].to_u64())}"
+}
+
+test "list file sizes use binary units and one decimal without multiplication overflow" {
+    assert size_label(0)=="0 B" && size_label(1023)=="1023 B"
+    assert size_label(1024)=="1.0 KB" && size_label(1536)=="1.5 KB"
+    assert size_label(1280)=="1.2 KB" && size_label(1792)=="1.8 KB"
+    assert size_label(1048576)=="1.0 MB" && size_label(1099511627776)=="1.0 TB"
+    assert size_label(18446744073709551615u64)=="16.0 EB"
 }
 
 test "selection follows entries across sort, shift shrinks, ctrl moves, filtering narrows" {

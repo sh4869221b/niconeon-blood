@@ -160,7 +160,15 @@ fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsa
     let theme=app.s.palette
     let path=app.m.lib.prefs.folder.clone()
     app.m.lib.prefs.folder=r"C:\映像\同期テスト"
+    // Only the synthetic display model gets a fixed FILETIME. Preserve
+    // the actual directory metadata and keep the snapshots reproducible.
+    let times:Vec<u64>=[]
+    for row in mut app.m.lib.rows {
+        times.push(row.modified)
+        row.modified=133999596000000000u64
+    }
     let ok=probe_pixels(mut app,100,Theme {}) && probe_pixels(mut app,150,light_palette())
+    for i in 0..times.len() {app.m.lib.rows[i].modified=times[i]}
     app.m.lib.prefs.folder=move path
     app.m.config.comments=true
     app.m.config.density=true

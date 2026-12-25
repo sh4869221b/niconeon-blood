@@ -12,6 +12,7 @@ const FINISH:u64=448
 const SPLIT_MORE:u64=449
 const SPLIT_LESS:u64=450
 const TOGGLE_ROW:u64=451
+const REVEAL_ROW:u64=452
 
 fn library_control(id:u64) -> bool {
     id==LIBRARY || id==FOLDER_ENTER || id==SPLIT || id==SEARCH ||
@@ -51,6 +52,7 @@ fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
         if key==46 && !ctrl {return if shift {PERMANENT} else {RECYCLE}}
         if !ctrl && !shift {
             if key==13 || (key==32 && focus==FOLDER_ENTER) {return if focus==FOLDER_ENTER {FOLDER_ENTER} else {PLAY_ROW}}
+            if key==32 {return REVEAL_ROW}
             if key==116 {return REFRESH}
             if key==8 {return PARENT}
         }
@@ -128,6 +130,11 @@ fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Cal
         let lib=app.m.lib
         let pos=page_move(lib.cursor,lib.top,lib.page,lib.visible.len(),key)
         select_at(mut app,pos,shift,ctrl,ctrl && !shift)
+        return
+    }
+    if cmd==REVEAL_ROW {
+        reveal(mut app.m.lib)
+        app.s.dirty=true
         return
     }
     if cmd==TOGGLE_ROW {
@@ -257,7 +264,8 @@ test "input context owns overlapping shortcuts and destructive keys" {
     assert shortcut(LIBRARY,46,false,false,true)==0
     assert shortcut(VOLUME,37,false,false,false)==VOLUME_LESS
     assert shortcut(SEEK,37,false,false,false)==BACK
-    for k in [32u64,37u64,39u64,77u64,67u64] {assert shortcut(LIBRARY,k,false,false,false)==0}
+    assert shortcut(LIBRARY,32,false,false,false)==REVEAL_ROW
+    for k in [37u64,39u64,77u64,67u64] {assert shortcut(LIBRARY,k,false,false,false)==0}
     for k in 0..256u64 {assert shortcut(SEARCH,k,false,false,false)==0}
 }
 
