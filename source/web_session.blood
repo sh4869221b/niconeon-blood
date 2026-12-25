@@ -193,12 +193,12 @@ priv fn configure_web(mut web:Browser) -> bool needs {Win,Callbacks,Com,std.Unsa
 }
 /// Keep the official window's preferred scheme in its isolated profile.
 /// Automatic and contrast modes defer to the operating system.
-priv fn web_theme(web:Browser,mode:u64,contrast:bool) -> bool needs {Com,std.Unsafe} {
+priv fn web_theme(web:Browser,mode:ThemeMode,contrast:bool) -> bool needs {Com,std.Unsafe} {
     if web.view==0 || web.mode==LOGOUT_YES {return false}
     let profile=web_output(web.view,105)
     if profile==0 {return false}
     defer {release(profile)}
-    let desired=if contrast || mode>2 {0u32} else {mode.to_u32()}
+    let desired=if contrast {0u32} else {theme_code(mode)}
     let value:[u32;1]=[0]
     if Com.wv_value(slot(profile,8),profile,mut value)>=0 && value[0]==desired {return true}
     Com.wv_int(slot(profile,9),profile,desired)>=0 &&

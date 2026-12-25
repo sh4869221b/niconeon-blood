@@ -94,7 +94,7 @@ priv fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe}
     if !app.m.config.comments || !app.m.config.density || app.p.overlay.active.len()!=1 || app.m.heat.max!=1 {log("probe=paused-overlay-refresh");return false}
     if !probe_readability(mut app) {log("probe=readable-toggle-failed");return false}
     if !test_showpoint(mut app,"settings-comments") {return false}
-    let before=app.windows[i].s.palette
+    let before=app.windows[i].s.palette.clone()
     let toggle=area_for(app.windows[i].s,DENSITY)
     app.windows[i].s.palette=contrast_theme(0,0xffffff,0x00ffff,0)
     app.windows[i].s.dirty=true

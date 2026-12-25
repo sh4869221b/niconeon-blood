@@ -182,7 +182,7 @@ priv fn show_dialog(mut app:App,id:u64) needs {Win,Com,std.Unsafe} {
     d.s.hwnd=hw
     let _=Win.user_set(hw,24,kind)
     let _=Win.place(hw,0,x,y,width,height,0x14)
-    apply_theme(mut d.s,current_theme(app.m.config.theme))
+    apply_theme(mut d.s,current_theme(appearance(app.m.config)))
     if !dialog_graphics(hw,mut d.g) || !refresh_size(mut d.s,mut d.g) {
         release_graphics(mut d.g)
         end_screen(mut d.s)
@@ -208,9 +208,9 @@ priv fn destroy_dialog(mut d:Dialog) needs {Win,Com,std.Unsafe} {
     end_screen(mut d.s)
 }
 priv fn update_palettes(mut app:App) needs {Win,Com,std.Unsafe} {
-    let theme=current_theme(app.m.config.theme)
+    let theme=current_theme(appearance(app.m.config))
     apply_theme(mut app.s,theme)
-    let _=web_theme(app.web,app.m.config.theme,theme.contrast)
+    let _=web_theme(app.web,appearance(app.m.config),theme.contrast)
     for d in mut app.windows {if d.s.hwnd!=0 {apply_theme(mut d.s,theme)}}
 }
 priv fn refresh_dialogs(mut app:App) {

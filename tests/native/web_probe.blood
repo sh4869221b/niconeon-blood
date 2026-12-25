@@ -90,7 +90,7 @@ priv fn runtime_check(mut web:Browser,profile:str,entry:u64) -> bool needs {Win,
         log("probe=webview2-clear-data-ok")
         return true
     }
-    if !web_theme(web,2,false) || !web_theme(web,1,false) || !web_theme(web,2,true) || !web_theme(web,0,false) {
+    if !web_theme(web,.Dark,false) || !web_theme(web,.Light,false) || !web_theme(web,.Dark,true) || !web_theme(web,.System,false) {
         log("probe=webview2-scheme-failed");return false
     }
     log("probe=webview2-scheme-ok")

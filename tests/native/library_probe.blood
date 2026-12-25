@@ -193,7 +193,7 @@ priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,s
        app.s.focus!=LIBRARY || app.m.lib.count!=1 {log("probe=japanese-search");return false}
     if !test_click(mut app,CLEAR_SEARCH) || app.m.lib.visible.len()!=46 {return false}
     if !test_click(mut app,ROW_ID+pos) {return false}
-    let old_palette=app.s.palette
+    let old_palette=app.s.palette.clone()
     app.s.palette=contrast_theme(0,0xffffff,0x00ffff,0)
     app.s.dirty=true
     let bar=area_for(app.s,SEEK)

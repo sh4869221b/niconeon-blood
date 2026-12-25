@@ -93,9 +93,10 @@ priv fn probe_header_count(mut s:Screen) -> bool needs {Com,std.Unsafe} {
     }
     true
 }
-priv fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
+priv fn probe_pixels(mut app:App,factor:u64,move theme:Theme) -> bool needs {Win,Com,FrameRead,std.Unsafe} {
     let scale=factor.to_f32()/100.0
-    app.s.palette=theme
+    let bar_ink=theme.bar
+    app.s.palette=move theme
     app.s.scale=scale
     app.s.width=app.g.px.to_f32()/scale
     app.s.height=app.g.py.to_f32()/scale
@@ -121,8 +122,8 @@ priv fn probe_pixels(mut app:App,factor:u64,theme:Theme) -> bool needs {Win,Com,
     let bar=frame.header
     let x=((bar.x+4.0)*scale).to_u64()
     let i=(x+(4.0*scale).to_u64()*app.g.px.to_u64())*4
-    if shown[i]!=(theme.bar&255).to_u8() || shown[i+1]!=((theme.bar>>8)&255).to_u8() ||
-       shown[i+2]!=(theme.bar>>16).to_u8() {log("probe=palette-pixel-mismatch");return false}
+    if shown[i]!=(bar_ink&255).to_u8() || shown[i+1]!=((bar_ink>>8)&255).to_u8() ||
+       shown[i+2]!=(bar_ink>>16).to_u8() {log("probe=palette-pixel-mismatch");return false}
     app.m.config.comments=false
     let hidden=snapshot(mut app)
     if hidden.len()==0 || app.p.overlay.active.len()!=0 {return false}
@@ -157,7 +158,7 @@ priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std
     if a.w!=480 || a.h!=270 || a.pixel_x!=a.pixel_y ||
        app.g.raster.w!=a.w || app.g.raster.h!=a.h || !probe_full_hd(app.g) {return false}
     let scale=app.s.scale
-    let theme=app.s.palette
+    let theme=app.s.palette.clone()
     let path=app.m.lib.prefs.folder.clone()
     app.m.lib.prefs.folder=r"C:\映像\同期テスト"
     // Only the synthetic display model gets a fixed FILETIME. Preserve

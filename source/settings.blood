@@ -49,7 +49,7 @@ priv struct PanelPrefs {
     last_time: u64 = 0
 }
 priv fn settings_valid(s: Settings) -> bool {
-    if s.version!=1 || s.theme>2 || s.volume>100 || !s.rates.contains(s.speed) ||
+    if s.version!=1 || (try theme_mode(s.theme)) is .Err(_) || s.volume>100 || !s.rates.contains(s.speed) ||
         s.font<12 || s.font>72 || (s.fps!=0 && s.fps!=30 && s.fps!=60 && s.fps!=120) ||
         s.goal>1200 || (s.auto_full && (s.close_start || s.open_end)) ||
         (s.clear_login && s.restore_login) { return false }

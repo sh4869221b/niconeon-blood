@@ -169,7 +169,7 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
         app.m.config.theme=id-THEME_ID
         update_palettes(mut app)
         apply_theme(mut d.s,app.s.palette)
-        say(mut d,"外観   ${theme_name(app.m.config.theme)}",false)
+        say(mut d,"外観   ${theme_label(appearance(app.m.config))}",false)
     } else if id>=FPS_ID && id<FPS_ID+4 {
         let rates:[u64;4]=[0,30,60,120]
         app.m.config.fps=rates[id-FPS_ID]

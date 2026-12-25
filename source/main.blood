@@ -196,7 +196,6 @@ priv struct App {
     close_after_clear:bool=false
     rules:Moderation=Moderation {}
     windows:Vec<Dialog>=[]
-    next_theme:u64=0
     next_clock:u64=0
     last_frame:u64=0
     last_picture:u64=0
@@ -449,7 +448,7 @@ priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe
     app.m.timeout=std.text.parse_u64(env("BLOOD_POC_SECONDS")) ?? 0u64
     app.s.hwnd=make_window()
     if app.s.hwnd==0 {return false}
-    apply_theme(mut app.s,current_theme(app.m.config.theme))
+    apply_theme(mut app.s,current_theme(appearance(app.m.config)))
     if !graphics(app.s.hwnd,mut app.g) {return false}
     if app.m.lib.prefs.show { read_saved_library(mut app.m.lib,absolute(q.media)) }
     if q.media!="" {

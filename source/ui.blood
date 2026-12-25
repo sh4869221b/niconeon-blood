@@ -142,7 +142,7 @@ priv fn apply_theme(mut s:Screen,theme:Theme) needs { Win } {
     // SetWindowTheme synchronously broadcasts WM_THEMECHANGED. Reapplying
     // an unchanged native theme would continuously repost APP_THEME.
     let native=s.edit_brush==0 || s.palette.dark!=theme.dark || s.palette.contrast!=theme.contrast
-    s.palette=theme
+    s.palette=theme.clone()
     let h=s.hwnd
     window_icons(mut s,Win.dpi_for(h))
     if native {set_window_theme(h,theme)}

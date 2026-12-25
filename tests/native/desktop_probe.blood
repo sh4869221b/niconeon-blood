@@ -240,9 +240,9 @@ priv fn probe_text_scale(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsaf
     let h=app.s.hwnd
     let base=app.s.scale
     let time=app.p.t.media
-    let old=app.s.palette
+    let previous_accent=app.s.palette.accent
     if !app.p.t.paused {return false}
-    let t=old
+    let t=app.s.palette.clone()
     t.text_percent=150
     desktop_accent(mut t,0x0078d4)
     app.s.palette=t
@@ -253,7 +253,7 @@ priv fn probe_text_scale(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsaf
     // Post the same notification the desktop emits. Leave its actual
     // color and accessibility preferences untouched.
     let _=Win.send_msg(h,0x320,0,0)
-    if !advance_test(mut app,100) || app.s.scale!=base || app.s.palette.accent!=old.accent ||
+    if !advance_test(mut app,100) || app.s.scale!=base || app.s.palette.accent!=previous_accent ||
         app.p.t.media!=time || !app.p.t.paused || !test_controls(app.s) {return false}
     log("probe=text-scale-mouse-and-accent-ok")
     true
