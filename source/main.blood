@@ -185,6 +185,7 @@ struct App {
     m:Model=Model {}
     p:Playback=Playback {}
     directory:DirectoryJob=DirectoryJob {}
+    picker:Picker=Picker {}
     images:Images=Images {}
     opening:Opening=Opening {}
     flow:CommentFlow=CommentFlow {}
@@ -394,6 +395,7 @@ fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     true
 }
 fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
+    finish_picker(mut app.picker,app.s.hwnd)
     cancel_open(mut app)
     if app.directory.task.thread!=0 {let _=collect(app.directory.task,true)}
     if app.m.removal.job.thread!=0 {let _=collect(app.m.removal.job,false)}
@@ -479,6 +481,7 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
 /// timeline and D2D presentation path with synthetic WM_DROPFILES.
 fn player_step(mut app:App,began:u64) -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
     pump(mut app)
+    service_picker(mut app)
     // A confirmation click and WM_CLOSE can arrive in the same pump.
     // Honor the committed cleanup request before destroying its window.
     if app.m.done && (app.request==LOGOUT_YES || clearing_account(app.web)) {

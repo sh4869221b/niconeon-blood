@@ -146,27 +146,8 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         load_by_id(mut app,previous)
         return
     }
-    if id==OPEN_COMMENTS {
-        if !ready || app.m.demo {return}
-        let resume=!app.p.t.paused && !app.p.t.ended
-        if resume {pause(mut app.p,true)}
-        let file=choose_media(app.s.hwnd,true)
-        if resume {pause(mut app.p,false)}
-        if file!="" {
-            stop_lookup(mut app.flow)
-            app.flow.auto=false
-            start_lookup(mut app,MANUAL_FILE,file)
-        }
-        return
-    }
-    if id==OPEN || id==FOLDER {
-        let resume=ready && !app.p.t.paused && !app.p.t.ended
-        if resume {pause(mut app.p,true)}
-        if id==OPEN {
-            let path=choose(app.s.hwnd)
-            if path!="" {request_media(mut app,path,ROUTE_PICK)}
-        } else {let folder=pick_folder(app.s.hwnd);navigate(mut app,folder)}
-        if resume {pause(mut app.p,false)}
+    if id==OPEN || id==FOLDER || id==OPEN_COMMENTS {
+        begin_picker(mut app,id)
         return
     }
     if id==MENU || id==SORT || id==RATE || id==COLUMNS || id==COMMENT_MENU {

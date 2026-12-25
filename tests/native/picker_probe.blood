@@ -1,0 +1,74 @@
+namespace player
+
+/// Use the same Shell dialog and the real owner handle as the packaged
+/// player. Only target this process's visible modal window.
+fn wait_picker(mut app:App) -> u64 needs {Win,Callbacks,Com,std.Unsafe} {
+    let start=Win.ticks()
+    while Win.ticks()-start<15000 && app.picker.job.thread!=0 {
+        if !advance_test(mut app,25) {return 0}
+        let h=picker_window(app.picker.job,app.s.hwnd)
+        if h!=0 {return h}
+    }
+    0
+}
+fn close_picker_test(mut app:App,closing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let now=Win.ticks()
+    while Win.ticks()-now<10000 {
+        let result=player_step(mut app,now)
+        if result!=0 {return closing && result==1 && app.m.done && app.picker.job.thread==0}
+        if app.picker.job.thread==0 && !closing {return !app.m.done}
+    }
+    false
+}
+fn probe_pickers(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let owner=app.s.hwnd
+    if !app.p.t.paused {return false}
+    for kind in [OPEN,OPEN_COMMENTS,FOLDER] {
+        if kind==OPEN {
+            user_seek(mut app,0)
+            pause(mut app.p,false)
+            key_main(mut app,79,true,false,false)
+        } else {run_command(mut app,kind)}
+        let job=app.picker.job
+        if job.thread==0 || app.picker.mode!=kind {log("probe=picker-missing-$kind");return false}
+        run_command(mut app,OPEN)
+        if job.thread!=app.picker.job.thread || kind!=app.picker.mode {return false}
+        let h=wait_picker(mut app)
+        if h==0 || Win.window_tid(h,0)!=Win.job_tid(job.thread) || Win.get_window(h,4)!=owner {
+            log("probe=picker-hwnd-$kind");return false
+        }
+        let at=app.p.t.media
+        if !advance_test(mut app,250) || app.m.media!=first || app.m.rows.len()!=2 || picker_window(app.picker.job,owner)==0 {return false}
+        if kind==OPEN {
+            if app.p.t.paused || app.p.t.ended || app.p.t.media<=at {log("probe=picker-blocked-clock");return false}
+        } else if !app.p.t.paused || app.p.t.media!=at {return false}
+        if Win.post(h,16,0,0)==0 || !close_picker_test(mut app,false) {
+            log("probe=picker-dismiss-$kind");return false
+        }
+        if app.m.media!=first || app.m.rows.len()!=2 || app.m.pending!="" || app.m.problem {log("probe=picker-cancel-$kind");return false}
+        if kind==OPEN {
+            if app.p.t.paused || app.p.t.ended {return false}
+            pause(mut app.p,true)
+            user_seek(mut app,0)
+        }
+        log("probe=picker-ok-$kind")
+    }
+    run_command(mut app,OPEN_COMMENTS)
+    if wait_picker(mut app)==0 {return false}
+    // A newer selection wins, including when the same title returns
+    // before the worker finishes dismissing the old dialog.
+    let id=app.m.video_id.clone()
+    app.m.video_id="sm99"
+    service_picker(mut app)
+    if app.picker.job.thread==0 || !cancelled(app.picker.job.cancel) {return false}
+    app.m.video_id=id
+    if !close_picker_test(mut app,false) || app.m.problem || app.m.media!=first || app.m.rows.len()!=2 {return false}
+    log("probe=shell-cancel-and-playback-ok")
+    true
+}
+fn probe_close_in_picker(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    run_command(mut app,OPEN)
+    if wait_picker(mut app)==0 || Win.post(app.s.hwnd,APP_CLOSE,0,0)==0 || !close_picker_test(mut app,true) {return false}
+    log("probe=exit-during-shell-ok")
+    true
+}

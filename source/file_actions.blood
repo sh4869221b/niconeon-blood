@@ -13,19 +13,6 @@ fn shell_path(item: u64) -> str needs { Win,Com,std.Unsafe } {
     from_wide(addr[0])
 }
 
-fn pick_folder(hwnd: u64) -> str needs { Win,Com,std.Unsafe } {
-    let p: [u64;1]=[0]
-    if Win.co_create(CLSID_FILE_OPEN,0,1,IID_FILE_OPEN,mut p)!=0 || p[0]==0 { return "" }
-    let dlg=p[0]
-    defer { release(dlg) }
-    // FOS_PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST | NOCHANGEDIR
-    if Com.toggle(slot(dlg,9),dlg,0x868)!=0 || Com.dialog(slot(dlg,3),dlg,hwnd)!=0 { return "" }
-    if Com.out(slot(dlg,20),dlg,mut p)!=0 || p[0]==0 { return "" }
-    let item=p[0]
-    defer { release(item) }
-    shell_path(item)
-}
-
 fn ntfs_drive(path: str) -> bool needs { Win } {
     if !local_absolute(path) { return false }
     let root=wide(path[0..3])

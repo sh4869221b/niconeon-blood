@@ -29,6 +29,11 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn thread_ui(arg0: u32, @ptr mut arg1: [u64]) -> i32 = "GetGUIThreadInfo"
+    fn active_popup(arg0: u64) -> u64 = "GetLastActivePopup"
+    fn get_window(arg0: u64, arg1: u32) -> u64 = "GetWindow"
+    fn window_tid(arg0: u64, arg1: u64) -> u32 = "GetWindowThreadProcessId"
+    fn job_tid(arg0: u64) -> u32 = "GetThreadId"
     fn ime_composition(arg0: u64, arg1: u32, arg2: u64, arg3: u32) -> i32 = "ImmGetCompositionStringW"
     fn ime_release(arg0: u64, arg1: u64) -> i32 = "ImmReleaseContext"
     fn ime_context(arg0: u64) -> u64 = "ImmGetContext"
@@ -166,7 +171,6 @@ extern service Win {
     fn drag(arg0: u64, arg1: u32) = "DragAcceptFiles"
     fn drop(arg0: u64, arg1: u32, @ptr mut arg2: [u16], arg3: u32) -> u32 = "DragQueryFileW"
     fn finish(arg0: u64) = "DragFinish"
-    fn choose(@ptr mut arg0: [u64]) -> i32 = "GetOpenFileNameW"
     fn attrs_file(@ptr arg0: [u16]) -> u32 = "GetFileAttributesW"
     fn fullpath(@ptr arg0: [u16], arg1: u32, @ptr mut arg2: [u16], arg3: u64) -> u32 = "GetFullPathNameW"
     fn env(@ptr arg0: [u16], @ptr mut arg1: [u16], arg2: u32) -> u32 = "GetEnvironmentVariableW"
@@ -193,6 +197,7 @@ extern service Win {
     fn shut(arg0: u64) -> i32 = "CloseHandle"
 }
 extern service Com {
+    @indirect fn picker_types(arg0: u64, arg1: u64, arg2: u32, @ptr arg3: [u64]) -> i32
     @indirect fn bitmap_dpi(arg0: u64, arg1: u64, @ptr mut arg2: [f32], @ptr mut arg3: [f32])
     @indirect fn draw_part(arg0: u64, arg1: u64, arg2: u64, @ptr arg3: [f32], arg4: f32, arg5: u32, @ptr arg6: [f32])
     @indirect fn text_mode(arg0: u64, arg1: u64, arg2: u32)
@@ -286,6 +291,7 @@ extern service Com {
     @indirect fn present(fp: u64, p: u64, arg0: u32, arg1: u32) -> i32
 }
 extern service Callbacks {
+    @c_symbol("bn_picker") fn picker_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_directory") fn directory_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_remove") fn removal_fn() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bn_past") fn past_fn() -> std.ffi.CFn<fn(u64) -> u32>

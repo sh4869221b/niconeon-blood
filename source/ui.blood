@@ -106,32 +106,6 @@ fn env(name: str) -> str needs { Win } {
     if n == 0 || n >= data.len() { return "" }
     std.utf16.utf16_to_utf8_lossy(data[0..n])
 }
-fn choose(hwnd: u64) -> str needs { Win } { choose_media(hwnd,false) }
-fn choose_media(hwnd: u64,comments:bool) -> str needs { Win } {
-    log("input=picker")
-    // OPENFILENAMEW is 152 bytes on x64. OFN_NOCHANGEDIR avoids global cwd changes.
-    let file = Win.alloc(64,65536)
-    if file == 0 { return "" }
-    defer { let _ = Win.free(file) }
-    let filter = if comments {wide("Comments\0*.comments.json;*.json\0All files\0*.*\0")} else {wide("Video\0*.mp4;*.mkv;*.mov;*.wmv;*.avi;*.m4v;*.webm\0All files\0*.*\0")}
-    let mask = Win.alloc(64,filter.len()*2)
-    if mask == 0 { return "" }
-    defer { let _ = Win.free(mask) }
-    Win.copy_wide(mask,filter,filter.len()*2)
-    let ofn: [u64;19] = [0;19]
-    ofn[0] = 152
-    ofn[1] = hwnd
-    ofn[3] = mask
-    ofn[6] = file
-    ofn[7] = 32768
-    ofn[12] = 0x1808
-    if Win.choose(mut ofn) == 0 { return "" }
-    let n = Win.length(file).to_u64()
-    let buf = Vec.filled<u16>(n,0)
-    Win.load_wide(mut buf,file,n*2)
-    std.utf16.utf16_to_utf8_lossy(buf)
-}
-
 const QUIT: u64 = 1
 const OPEN: u64 = 2
 const PAUSE: u64 = 3

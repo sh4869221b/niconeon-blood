@@ -165,6 +165,7 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !test_icons(app.s) {log("probe=player-icons-failed");return false}
     log("probe=main-icons-ok")
     if !test_switches(mut app,first,second,broken) {log("probe=player-switches");return false}
+    if !probe_pickers(mut app,first) {log("probe=shell-failed");return false}
     if !test_small(mut app) {log("probe=player-controls");return false}
     if !probe_presentation(mut app,first) {log("probe=history-presentation-failed");return false}
     if !probe_visibility(mut app,first,broken) {log("probe=visibility-failed");return false}
@@ -173,5 +174,6 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !probe_settings(mut app) {log("probe=settings-failed");return false}
     if !probe_lists(mut app) {log("probe=lists-failed");return false}
     if !probe_diagnostics(mut app) {log("probe=diagnostics-failed");return false}
+    if !probe_close_in_picker(mut app) {log("probe=exit-shell-failed");return false}
     true
 }

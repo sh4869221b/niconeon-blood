@@ -57,7 +57,7 @@ printf '%s\n' ir/*.ll | xargs -P 4 -n 1 bash -c '
 # directory. The packaged program identifies its sources by commit.
 "$ZIG" cc -target "$WIN_ABI" -O2 -s obj/*.o player-resources.o -Wl,--subsystem,windows -o "$artifact" \
   -ld3d11 -ldxgi -ld2d1 -ldwrite -lmfplat -lmf -lmfreadwrite -lole32 -luser32 -lkernel32 \
-  -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lcomdlg32 -lgdi32 -lwinhttp \
+  -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lgdi32 -lwinhttp \
   -ldwmapi -luxtheme -lshlwapi -lcrypt32 -loleaut32 -lntdll -lwintrust -lwindowscodecs -limm32 -lcomctl32 \
   -lxaudio2_9 -lapi-ms-win-core-synch-l1-2-0
 if [[ "$kind" == --check-arm64 ]]; then

@@ -3,6 +3,12 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "bn_picker",
+        "GetGUIThreadInfo",
+        "GetLastActivePopup",
+        "GetWindow",
+        "GetWindowThreadProcessId",
+        "GetThreadId",
         "ImmGetCompositionStringW",
         "ImmReleaseContext",
         "ImmGetContext",
@@ -143,7 +149,6 @@ Package {
         "DragAcceptFiles",
         "DragQueryFileW",
         "DragFinish",
-        "GetOpenFileNameW",
         "GetFileAttributesW",
         "GetFullPathNameW",
         "GetEnvironmentVariableW",
