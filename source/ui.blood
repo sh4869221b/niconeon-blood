@@ -250,6 +250,7 @@ fn edit_value(s:Screen) -> str needs { Win } {
 fn edit_box(mut s:Screen,id:u64,r:Rect,initial:str,placeholder:str) needs { Win,Com,std.Unsafe } {
     let t=s.palette
     pill(s.paint,r,6.0,t.raised)
+    if t.contrast {outline(s.paint,r,5.0,1.0,t.text)}
     hit(mut s,id,r,placeholder,true)
     focus_ring(s,id,r)
     if s.focus!=id {

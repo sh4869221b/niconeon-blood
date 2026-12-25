@@ -94,6 +94,17 @@ fn probe_settings(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !app.m.config.comments || !app.m.config.density || app.p.overlay.active.len()!=1 || app.m.heat.max!=1 {log("probe=paused-overlay-refresh");return false}
     if !probe_readability(mut app) {log("probe=readable-toggle-failed");return false}
     if !test_showpoint(mut app,"settings-comments") {return false}
+    let before=app.windows[i].s.palette
+    let toggle=area_for(app.windows[i].s,DENSITY)
+    app.windows[i].s.palette=contrast_theme(0,0xffffff,0x00ffff,0)
+    app.windows[i].s.dirty=true
+    if Win.post(h,0x200,0,local_point(app.windows[i].s,cx(toggle),cy(toggle)))==0 ||
+        !advance_test(mut app,50) || !app.windows[i].s.palette.contrast || app.windows[i].s.hot!=DENSITY ||
+        !test_showpoint(mut app,"settings-contrast") {return false}
+    let _=Win.send_msg(h,0x15,0,0)
+    if !advance_test(mut app,100) || app.windows[i].s.palette.text!=before.text ||
+        app.windows[i].s.palette.contrast!=before.contrast || app.s.palette.dark!=before.dark {return false}
+    log("probe=settings-system-color-reset-ok")
     if !child_click(mut app,SETTINGS,TAB_ID+3) || !child_type(mut app,SETTINGS,"750",true) || app.m.config.goal!=750 {return false}
     if area_for(app.windows[i].s,LOGIN).w!=0.0 || app.flow.past.phase!=0 || app.web.pending!=0 {return false}
     if !child_click(mut app,SETTINGS,GOAL_ID) || app.m.config.goal!=0 {return false}

@@ -25,6 +25,8 @@ FILES = (
     "docs/screenshots/columns.png",
     "docs/screenshots/comments.png",
     "docs/screenshots/contrast.png",
+    "docs/screenshots/contrast-inactive.png",
+    "docs/screenshots/contrast-settings.png",
     "docs/screenshots/drawer.png",
     "docs/screenshots/failed.png",
     "docs/screenshots/filters.png",

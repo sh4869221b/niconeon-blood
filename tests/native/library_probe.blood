@@ -148,8 +148,18 @@ fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,std.Un
     if Win.post(h,0x200,0,local_point(app.s,bar.x+bar.w*0.28,cy(bar)))==0 || !advance_test(mut app,100) ||
         app.s.hot!=SEEK || area_for(app.s,901).w!=0.0 || !app.s.palette.contrast || !test_controls(app.s) ||
         !test_showpoint(mut app,"main-contrast") {return false}
-    app.s.palette=old_palette
+    app.s.palette=contrast_theme(0xffffff,0,0x0040bf,0xffffff)
+    focus_player(mut app,SEEK)
     app.s.dirty=true
+    if !advance_test(mut app,85) || !app.s.palette.contrast || !app.s.palette.opaque ||
+        !app.s.palette.still || app.m.lib.count!=1 || !test_showpoint(mut app,"main-contrast-inactive") {return false}
+    // Simulate an OS notification without changing the runner's settings.
+    let _=Win.send_msg(h,0x31a,0,0)
+    if !advance_test(mut app,100) || app.s.palette.text!=old_palette.text ||
+       app.s.palette.contrast!=old_palette.contrast || app.s.palette.dark!=old_palette.dark {return false}
+    focus_player(mut app,LIBRARY)
+    app.s.dirty=true
+    log("probe=theme-notification-and-inactive-ok")
     if !drag_to(mut app,SCROLL,0.0,25.0) || app.m.lib.top<5 {return false}
     app.m.config.resume=true
     let first=at(app.m.lib,app.m.lib.top).name.clone()

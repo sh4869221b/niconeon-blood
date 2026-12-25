@@ -46,8 +46,9 @@ fn hover_image(s:Screen,lib:Library,images:Images) needs { Com,std.Unsafe } {
         let h=minf(250.0,s.height-70.0)
         let r=fit_aspect(rect(0.0,0.0,w,h),pic.width.to_f32(),pic.height.to_f32())
         let area=rect(minf(s.width-r.w-16.0,s.x+32.0),boundf(s.y-r.h/2.0,16.0,s.height-r.h-16.0),r.w,r.h)
-        shade(s.paint,inset(area,-9.0),9.0,0x000000,0.52)
+        if !s.palette.opaque {shade(s.paint,inset(area,-9.0),9.0,0x000000,0.52)}
         pill(s.paint,inset(area,-5.0),6.0,s.palette.raised)
+        if s.palette.opaque {outline(s.paint,inset(area,-5.0),6.0,1.5,s.palette.line)}
         image(s.paint,pic.bitmap,area)
     }
 }
@@ -95,8 +96,9 @@ fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Iden
     if row.selected { pill(s.paint,outer,5.0,if active {t.select} else {t.inactive}) }
     else if hot { pill(s.paint,outer,5.0,t.hover) }
     if row.selected && !active && t.contrast {outline(s.paint,outer,5.0,1.4,t.text)}
-    if pos==lib.cursor && active { pill(s.paint,rect(5.0,r.y+6.0,3.0,r.h-12.0),1.5,t.focus) }
-    if same_id(row.id,playing) { circle(s.paint,r.w-12.0,cy(r),3.0,t.accent) }
+    let marker=if t.contrast {foreground} else {t.accent}
+    if pos==lib.cursor && active {pill(s.paint,rect(5.0,r.y+6.0,3.0,r.h-12.0),1.5,if t.contrast {foreground} else {t.focus})}
+    if same_id(row.id,playing) {circle(s.paint,r.w-12.0,cy(r),3.0,marker)}
     let hint=if row.dir {row.name.clone()} else {"${row.name}   ·   ${size_label(row.bytes)}   ·   ${date_modified(row.modified)}"}
     hit(mut s,ROW_ID+pos,r,hint,false)
     let prefs=lib.prefs
@@ -110,7 +112,7 @@ fn draw_entry(mut s:Screen,lib:Library,pos:u64,r:Rect,images:Images,playing:Iden
     }
     let fs=13.0+prefs.size.to_f32()*2.5
     if row.dir {
-        if !prefs.thumbs { icon(s.paint,rect(11.0,r.y,24.0,r.h),FOLDER,false,if active && row.selected {foreground} else {t.accent}); x=43.0 }
+        if !prefs.thumbs { icon(s.paint,rect(11.0,r.y,24.0,r.h),FOLDER,false,if active && row.selected {foreground} else {marker}); x=43.0 }
         fit_label(mut s,rect(x,r.y,r.w-x-36.0,r.h),row.name,fs,foreground,false)
         chevron(s.paint,r.w-18.0,cy(r),4.0,0.0,foreground)
         if pos==lib.cursor { hit(mut s,FOLDER_ENTER,rect(r.w-36.0,r.y,29.0,r.h),"フォルダーへ移動",true) }
@@ -132,7 +134,7 @@ fn sort_text(kind:u64) -> str {
 fn draw_shade(mut s:Screen) needs {Com,std.Unsafe} {
     s.hits.clear()
     let stage=rect(0.0,0.0,s.width,s.height)
-    shade(s.paint,stage,0.0,0x020407,0.65)
+    if s.palette.opaque {box(s.paint,stage,s.palette.bg)} else {shade(s.paint,stage,0.0,0x020407,0.65)}
     hit(mut s,DRAWER_CLOSE,stage,"",false)
 }
 fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe} {

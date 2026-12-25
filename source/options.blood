@@ -24,13 +24,16 @@ fn switch_row(mut s:Screen,id:u64,y:f32,text:str,on:bool,allow:bool) needs {Com,
         if s.hot==id {pill(s.paint,r,6.0,t.hover)}
         focus_ring(s,id,r)
     }
-    let color=if t.contrast && s.hot==id {t.on_select} else if allow {t.text} else {t.muted}
+    let inverted=allow && t.contrast && s.hot==id
+    let color=if inverted {t.on_select} else if allow {t.text} else {t.muted}
     fit_label(mut s,rect(r.x+5.0,y,r.w-86.0,r.h),text,13.0,color,false)
     let x=right(r)-54.0
     let cy=cy(r)
     let track=rect(x,cy-10.0,44.0,20.0)
-    if on && allow {pill(s.paint,track,10.0,t.accent)} else {outline(s.paint,track,10.0,1.5,t.muted)}
-    circle(s.paint,x+if on {34.0f32} else {10.0f32},cy,6.4,if on && allow {t.on_accent} else {t.muted})
+    let track_ink=if inverted {t.on_select} else if on && allow {t.accent} else {t.muted}
+    let dot=if on && allow {if inverted {t.select} else {t.on_accent}} else {track_ink}
+    if on && allow {pill(s.paint,track,10.0,track_ink)} else {outline(s.paint,track,10.0,1.5,track_ink)}
+    circle(s.paint,x+if on {34.0f32} else {10.0f32},cy,6.4,dot)
 }
 fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs {Win,Com,std.Unsafe} {
     let w=d.s.width-44.0

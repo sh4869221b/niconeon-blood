@@ -73,7 +73,7 @@ fn draw_empty(mut s:Screen,m:Model,r:Rect) needs { Com,std.Unsafe } {
         let b=rect(x-87.0,y+52.0,174.0,42.0)
         hit(mut s,OPEN,b,"動画を開く   Ctrl+O",false)
         pill(p,b,8.0,if t.contrast {t.accent} else {mint})
-        if s.hot==OPEN { shade(p,b,8.0,0xffffff,0.15) }
+        if s.hot==OPEN && !t.opaque { shade(p,b,8.0,0xffffff,0.15) }
         draw_text(mut s,b,"動画を開く    Ctrl+O",14.0,if t.contrast {t.on_accent} else {0x102f2au32},1,true)
     }
 }
