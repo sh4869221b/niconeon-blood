@@ -62,8 +62,18 @@ fn shortcut(focus:u64,key:u64,ctrl:bool,shift:bool,repeat:bool) -> u64 {
     }
     key_action(key,false,false,repeat)
 }
+fn player_tab(mut app:App,back:bool) needs {Win} {
+    let id=if app.m.full && app.m.hide {
+        if back {FULLSCREEN} else {OPEN}
+    } else {next_tab(app.s,back)}
+    app.m.hide=false
+    focus_player(mut app,id)
+    app.s.hot=0
+    if id!=SEARCH && id!=LIBRARY {app.s.key_hint=id}
+}
 fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Callbacks,Com,std.Unsafe} {
     app.m.last_move=Win.ticks()
+    if app.s.key_hint!=0 {app.s.key_hint=0;app.s.dirty=true}
     if app.m.modal!=0 {
         if key==27 {run_command(mut app,CANCEL)}
         else if (key==9 || key==37 || key==39) && app.m.removal.phase==REVIEW_FILES {focus_player(mut app,if app.s.focus==CANCEL {ACCEPT} else {CANCEL})}
@@ -83,7 +93,7 @@ fn key_main(mut app:App,key:u64,ctrl:bool,shift:bool,repeat:bool) needs {Win,Cal
     }
     let cmd=shortcut(app.s.focus,key,ctrl,shift,repeat)
     if cmd==0 {return}
-    if cmd==TAB_NEXT {focus_player(mut app,next_tab(app.s,shift));return}
+    if cmd==TAB_NEXT {player_tab(mut app,shift);return}
     if cmd==SHOW_MENU {
         let list=app.s.focus==LIBRARY || app.s.focus==FOLDER_ENTER
         let r=area_for(app.s,if list {ROW_ID+app.m.lib.cursor} else {MENU})
@@ -147,6 +157,15 @@ fn drop_media(mut app:App) needs {Win} {
 fn is_mouse(id:u32) -> bool {
     id==0x200 || id==0x201 || id==0x202 || id==0x203 || id==0x204 || id==0x205 || id==0x20a || id==0x2a3
 }
+/// Let the native EDIT handle Enter, Esc and Tab while an IME owns a
+/// composition. Only the required buffer length is queried, never its text.
+fn ime_owns_key(h:u64,key:u64) -> bool needs {Win} {
+    if h==0 || (key!=13 && key!=27 && key!=9 && key!=65) {return false}
+    let ctx=Win.ime_context(h)
+    if ctx==0 {return false}
+    defer {let _=Win.ime_release(h,ctx)}
+    Win.ime_composition(ctx,8,0,0)>0
+}
 fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
     let msg:[u64;6]=[0;6]
     for i in 0..128u64 {
@@ -170,9 +189,15 @@ fn pump(mut app:App) needs { Win,Callbacks,Com,std.Unsafe } {
             }
             if is_mouse(id) {mouse(mut app,id,key,l);continue}
         } else if h!=0 && h==app.s.edit && id==0x100 {
+            if ime_owns_key(h,key) {
+                let _=Win.translate(msg)
+                let _=Win.dispatch(msg)
+                continue
+            }
             if key==27 || key==13 || key==9 {
                 filter_changed(mut app)
-                focus_player(mut app,if key==9 {next_tab(app.s,Win.key(16)<0)} else {LIBRARY})
+                if key==9 {player_tab(mut app,Win.key(16)<0)}
+                else {focus_player(mut app,LIBRARY)}
                 app.m.lib.enter_when_ready=key==13 && app.m.lib.loading
                 if key==13 && app.m.lib.visible.len()>0 {select_at(mut app,0,false,false,false)}
                 continue

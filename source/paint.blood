@@ -35,6 +35,7 @@ struct Screen {
     labels:Map<str,Glyph>=Map.new()
     hits:Vec<Hit>=[]
     hot:u64=0
+    key_hint:u64=0
     focus:u64=0
     down:u64=0
     x:f32=0.0
@@ -230,11 +231,25 @@ fn primary(mut s:Screen,id:u64,r:Rect,text:str) needs { Com,std.Unsafe } {
     draw_text(mut s,r,text,14.0,t.on_accent,1,true)
     focus_ring(s,id,r)
 }
+fn tip_bounds(s:Screen,area:Rect,keyboard:bool,width:f32,height:f32) -> Rect {
+    let x=s.x+10.0
+    let y=if s.y+height+26.0<s.height {s.y+21.0} else {maxf(4.0,s.y-height-9.0)}
+    if keyboard {
+        x=cx(area)-width*0.5
+        y=if bottom(area)+height+11.0<s.height {bottom(area)+6.0} else {area.y-height-6.0}
+        let seek=area_for(s,SEEK)
+        if seek.h>0.0 && area.y>=seek.y {y=seek.y-height-5.0}
+    }
+    rect(boundf(x,6.0,s.width-width-6.0),boundf(y,4.0,s.height-height-4.0),width,height)
+}
 fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
-    if !s.active || s.down!=0 || s.hot==0 || now<s.since+450 { return }
+    let keyboard=s.key_hint!=0 && s.key_hint==s.focus
+    if !s.active || s.down!=0 || (!keyboard && (s.hot==0 || now<s.since+450)) {return}
+    let id=if keyboard {s.focus} else {s.hot}
     let text=""
+    let area=Rect {}
     for h in s.hits {
-        if h.id==s.hot { text=h.hint.clone(); break }
+        if h.id==id && (!keyboard || h.tab) {text=h.hint.clone();area=h.area;break}
     }
     if text=="" { return }
     let t=s.palette
@@ -256,8 +271,7 @@ fn tooltip(mut s:Screen,now:u64) needs { Com,std.Unsafe } {
         first=end
     }
     let height=lines.len().to_f32()*20.0+12.0
-    let y=if s.y+height+26.0<s.height {s.y+21.0} else {maxf(4.0,s.y-height-9.0)}
-    let r=rect(boundf(s.x+10.0,6.0,s.width-width-6.0),y,width,height)
+    let r=tip_bounds(s,area,keyboard,width,height)
     pill(s.paint,r,6.0,t.bar)
     outline(s.paint,r,6.0,1.0,t.line)
     for j in 0..lines.len() {
@@ -273,4 +287,17 @@ test "hit order, edge boundaries and cyclic tab navigation" {
     assert locate(s,10.0,5.0)==2 && locate(s,30.0,4.0)==0
     s.focus=1
     assert next_tab(s,false)==2 && next_tab(s,true)==2
+}
+
+test "focused transport hints stay on screen above the seek bar in both rows" {
+    for w in [330.0f32,414.0f32,608.0f32,610.0f32,1220.0f32] {
+        let s=Screen {width:w,height:336.0,x:w-1.0,y:335.0}
+        let frame=layout(w,s.height,PanelPrefs {show:false},false,false)
+        let track=rect(18.0,frame.footer.y+3.0,w-36.0,34.0)
+        hit(mut s,SEEK,track,"再生位置",true)
+        for x in [1.0f32,w-38.0] {
+            let b=tip_bounds(s,rect(x,292.0,36.0,34.0),true,192.0,32.0)
+            assert b.x>=6.0 && right(b)<=w-6.0 && b.y>=4.0 && bottom(b)<track.y
+        }
+    }
 }

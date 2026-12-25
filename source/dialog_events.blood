@@ -167,6 +167,7 @@ fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win,Call
         }
         if !edit && msg==APP_THEME {update_palettes(mut app);return true}
         let input=msg==0x100 && Win.key(18)>=0
+        if input && edit && ime_owns_key(h,key) {return false}
         if !input && (!is_mouse(msg) || (edit && msg!=0x20a)) {return false}
         let d=std.mem.replace(mut app.windows[i],Dialog {})
         let consumed=true

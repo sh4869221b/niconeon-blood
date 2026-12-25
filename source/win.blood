@@ -29,6 +29,9 @@ const PCM: Guid = Guid { a: 0x0010000000000001, b: 0x719b3800aa000080 }
 const EMPTY: Guid = Guid { a: 0, b: 0 }
 
 extern service Win {
+    fn ime_composition(arg0: u64, arg1: u32, arg2: u64, arg3: u32) -> i32 = "ImmGetCompositionStringW"
+    fn ime_release(arg0: u64, arg1: u64) -> i32 = "ImmReleaseContext"
+    fn ime_context(arg0: u64) -> u64 = "ImmGetContext"
     fn metric_for_dpi(arg0: i32, arg1: u32) -> i32 = "GetSystemMetricsForDpi"
     fn destroy_icon(arg0: u64) -> i32 = "DestroyIcon"
     fn load_icon(arg0: u64, arg1: u64, arg2: u32, arg3: i32, arg4: i32, arg5: u32) -> u64 = "LoadImageW"

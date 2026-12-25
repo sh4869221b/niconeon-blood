@@ -3,6 +3,9 @@ Package {
     entry: "player.main"
     ffi: Ffi { symbols: [
         "@indirect",
+        "ImmGetCompositionStringW",
+        "ImmReleaseContext",
+        "ImmGetContext",
         "GetSystemMetricsForDpi",
         "DestroyIcon",
         "LoadImageW",

@@ -49,7 +49,7 @@
 | 一覧と NG ユーザー | 本文フィルター |
 | ![コメント一覧から位置移動と NG](screenshots/list.png) | ![式の編集と削除](screenshots/filters.png) |
 
-マウスに加えて Tab、Shift+Tab、Enter、Space、方向キーを使えます。検索や数値・式の入力ではテキスト編集を優先します。ライブラリ、シーク、音量、幅境界、映像で方向キーの意味を分けています。ショートカットの詳細は F1 と [README](../README.md) にあります。
+マウスに加えて Tab、Shift+Tab、Enter、Space、方向キーを使えます。[Tab で移動したとき](screenshots/tab-hint.png)はフォーカス枠と操作名を同時に表示します。下部のヒントはシークバーの上に出します。検索や数値・式の入力ではテキスト編集を優先します。IME が変換中のときは、[未確定文字の長さ](https://learn.microsoft.com/en-us/windows/win32/api/imm/nf-imm-immgetcompositionstringw)を確認して Enter・Esc・Tab を入力欄に渡します。ライブラリ、シーク、音量、幅境界、映像で方向キーの意味を分けています。ショートカットの詳細は F1 と [README](../README.md) にあります。
 
 ## 配色と拡大表示
 

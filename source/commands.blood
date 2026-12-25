@@ -58,6 +58,7 @@ fn set_rate(mut app:App,value:u64) -> bool needs {Win,Com,std.Unsafe} {
 }
 fn focus_player(mut app:App,id:u64) needs {Win} {
     app.s.focus=id
+    app.s.key_hint=0
     if id!=LIBRARY {app.m.lib.enter_when_ready=false}
     if id!=SEARCH && Win.focus()!=app.s.hwnd {let _=Win.set_focus(app.s.hwnd)}
     app.s.dirty=true

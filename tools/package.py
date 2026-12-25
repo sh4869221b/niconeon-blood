@@ -38,6 +38,7 @@ FILES = (
     "docs/screenshots/player-light.png",
     "docs/screenshots/recycle.png",
     "docs/screenshots/settings.png",
+    "docs/screenshots/tab-hint.png",
     "docs/screenshots/thumbnail.png",
     "docs/screenshots/tooltip.png",
 )

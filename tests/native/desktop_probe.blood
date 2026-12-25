@@ -83,6 +83,12 @@ fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if !size_player(mut app,422,370) || !test_controls(app.s) {return false}
     if !test_showpoint(mut app,"narrow") {return false}
+    focus_player(mut app,VOLUME)
+    if !test_key(mut app,h,9) || app.s.focus!=FULLSCREEN || app.s.key_hint!=FULLSCREEN {return false}
+    if !test_showpoint(mut app,"tab-hint") {return false}
+    key_main(mut app,9,false,true,false)
+    if app.s.focus!=VOLUME || app.s.key_hint!=VOLUME {return false}
+    log("probe=keyboard-transport-hints-ok")
     if !test_click(mut app,PANEL) || !app.m.drawer || area_for(app.s,LIBRARY).w==0.0 {return false}
     if !test_showpoint(mut app,"drawer") {return false}
     if !test_key(mut app,h,27) || app.m.drawer || app.m.lib.prefs.width!=initial || !test_controls(app.s) {return false}
@@ -91,6 +97,9 @@ fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     focus_player(mut app,LIBRARY)
     if !test_key(mut app,h,122) || !app.m.full || area_for(app.s,LIBRARY).w!=0.0 {return false}
     if !test_controls(app.s) || !test_showpoint(mut app,"full") {return false}
+    app.m.hide=true
+    key_main(mut app,9,false,false,false)
+    if app.m.hide || app.s.key_hint!=OPEN || app.s.focus!=OPEN {return false}
     if !test_key(mut app,h,27) || app.m.full || app.m.lib.prefs.show!=prior || app.s.focus!=LIBRARY {return false}
     if !test_controls(app.s) {return false}
     log("probe=fullscreen-focus-ok")

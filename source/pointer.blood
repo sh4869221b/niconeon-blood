@@ -5,6 +5,7 @@ fn signed_word(n:u64) -> i32 {
     if v>=32768 {v-65536} else {v}
 }
 fn pointer_position(mut s:Screen,l:u64,screen:bool) needs {Win} {
+    if s.key_hint!=0 {s.key_hint=0;s.dirty=true}
     let point:[i32;2]=[signed_word(l),signed_word(l>>16)]
     if screen {let _=Win.to_client(s.hwnd,mut point)}
     s.x=point[0].to_f32()/s.scale
