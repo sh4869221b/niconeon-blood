@@ -93,6 +93,7 @@ fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,Com,st
     if !probe_select_source(mut app,FETCH) || !settled(mut app) || app.m.heat.max!=1 || app.flow.source!=CACHE ||
        !probe_select_source(mut app,HISTORY_SHOW) || !settled(mut app) || app.m.heat.max!=2 || !history_view(app.flow) {return false}
     log("probe=cache-history-menu-ok")
+    if !trial_past_ui(mut app,signing) {log("probe=past-workflow-failed");return false}
     if !probe_drop(app.s.hwnd,first,false) || !settled(mut app) || app.m.media!=first || app.flow.source!=SIDECAR ||
        app.m.video_id!="sm9" || app.m.rows.len()!=2 || !test_click(mut app,PAUSE) {return false}
     app.p.t.paused && app.m.config.offline && app.windows.len()==0

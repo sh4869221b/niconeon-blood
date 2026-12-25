@@ -81,7 +81,9 @@ fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
         hit(mut d.s,984,r,app.flow.past_summary,false)
     }
     let y=b.y+if app.flow.past_summary!="" {110.0f32} else {85.0f32}
-    if app.flow.past.phase!=0 {button(mut d.s,CANCEL_PAST,rect(20.0,y,164.0,30.0),"更新をキャンセル",true)}
+    if app.flow.past.phase==PAST_PUBLISH {
+        option_hint(mut d.s,y,"保存が終わると一覧と密度を更新します")
+    } else if app.flow.past.phase!=0 {button(mut d.s,CANCEL_PAST,rect(20.0,y,164.0,30.0),"更新をキャンセル",true)}
     else if app.flow.job.thread!=0 {
         button(mut d.s,CANCEL_FETCH,rect(20.0,y,115.0,30.0),"取得を中止",false)
     } else if valid_id(app.m.video_id) && app.m.media!="" && !app.m.demo {
@@ -144,7 +146,10 @@ fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
 }
 fn reading_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if d.change!=app.flow.revision+1 || d.media!=app.m.media {d.s.dirty=true;return}
-    if id==CANCEL_PAST {cancel_past(mut app,true);return}
+    if id==CANCEL_PAST {
+        if app.flow.past.phase!=PAST_PUBLISH {cancel_past(mut app,true)}
+        return
+    }
     if id==CURRENT_ROW {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000));return}
     if id==SELECTED_ROW && d.tab==0 && d.selected<app.m.rows.len() {
         let ms=app.m.rows[d.selected].ms

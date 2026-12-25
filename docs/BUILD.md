@@ -28,6 +28,7 @@ while IFS= read -r entry; do export "$entry"; done < "$GITHUB_ENV"
 set -euo pipefail
 git rev-parse HEAD
 git diff --exit-code HEAD
+python3 tools/package.py --check-docs
 node --test tests/official-page.test.mjs
 ./build.sh
 python3 tools/package.py rebuild-*/BloodNiconeon.exe
@@ -61,6 +62,7 @@ $probeSha = '検査専用EXEの64桁のSHA-256'
 - Windows の [IFileDialog](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ifiledialog) を専用の STA スレッドで開きます。動画・コメント・フォルダーで同時に 2 つ開かないこと、選択中の再生と一時停止、キャンセル後の復帰、表示中にアプリを終了できることを自動で検査します。
 - 音声出力が利用できれば、同梱の同期映像をミュートして XAudio2 の速度切り替えを検査します。古い音声キューを維持しながら新しいキューが作れない状況を模擬し、元の再生が続くことを確認します。出力が使えないホストではこの部分は警告付きでスキップし、設定画面の変更拒否を別途検査します。環境変数 `NICONEON_REQUIRE_VOICE=1` の指定時は利用不可でも失敗とします。
 - プローブで削除する対象は毎回新規作成する試験用ファイルです。普段のプロファイルには向けないでください。ごみ箱が使えなければ元のファイルが残ることを検査します。
+- 過去コメントは、実際の通信やブラウザーを使わず、検査用の架空の応答をページごとの受け取り口に渡します。検査用の時計で1 分未満の要求を拒否することを確認し、中止、複数ページの保存、次回の読み戻し、取得制限を検査します。
 - WebView2 は登録されたランタイムがある場合に `about:blank` で環境・イベント・配色・サイトデータ消去を検査します。続いて、専用の空フォルダーに置いた静的ページをテスト版専用のローカル仮想ホストで開きます。5 回の別プロセスで架空の値を保存し、再起動後の保持、別プロファイルでの分離、設定画面でのログアウト確定に続く即時終了、次回起動後の値の消去を確認します。[WebView2 が使用する保存先](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environment7)を環境作成後に照合し、プロファイルが専用フォルダーの下にあることも確認します。Cookie の読み出しや認証情報の受け渡しはありません。公式ページの応答は別途 Node で模擬します。
 
 [Actions ワークフロー](https://github.com/sh4869221b/niconeon-blood/blob/codex/blood-player/.github/workflows/windows.yml) は PR の head SHA を両方のジョブでチェックアウトし、Linux でのビルドと Windows 試験をつなぎます。中間成果物の保持は 1 日です。検査用 EXE、コンパイラー、SDK、WebView2 ランタイムは配布 ZIP の対象外です。

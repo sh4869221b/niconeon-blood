@@ -33,6 +33,7 @@ struct PastFetch {
     before:u64=0
     cached:u64=0
     staged:u64=0
+    request:str=""
     tag:str=""
     reason:str=""
     rows:Vec<Comment>=[]

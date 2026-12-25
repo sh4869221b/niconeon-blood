@@ -18,7 +18,7 @@ fn close_account(mut app:App,status:str,problem:bool) needs {Win,Com,std.Unsafe}
     for d in mut app.windows {
         if d.kind==LOGIN_VIEW && d.s.hwnd==app.web.hwnd {d.close=true}
     }
-    if app.web.phase==WEB_HISTORY {app.flow.page_result="\"network\""}
+    if app.web.phase==WEB_HISTORY {let _=accept_past_result(mut app.flow,app.m.video_id,app.web.key,"\"network\"")}
     let wrong=app.web.wrong_folder
     release_browser(mut app.web)
     account_status(mut app,if wrong {WEB_FOLDER_ERROR} else {status},problem || wrong)
@@ -163,12 +163,13 @@ fn update_login(mut app:App,now:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if app.web.phase==WEB_TESTING || app.web.phase==WEB_HISTORY {
+        let key=app.web.key.clone()
         let raw=evaluate_progress(mut app.web,now)
         if raw=="" {return}
         if app.web.phase==WEB_TESTING {finished_check(mut app,raw)}
         else {
+            let _=accept_past_result(mut app.flow,app.m.video_id,key,raw)
             abort_web_job(mut app.web)
-            app.flow.page_result=raw
         }
         return
     }
