@@ -10,7 +10,7 @@ fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std.Unsa
     focus_player(mut app,0)
     test_key(mut app,h,32) && app.p.t.paused
 }
-fn review_directory(mut app:App,pos:u64,count:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if !test_key(mut app,app.s.hwnd,46) || app.m.modal!=0 {return false}
     key_main(mut app,46,false,true,false)
     if app.m.modal!=0 || !right_click_row(mut app,pos) {return false}
@@ -18,7 +18,7 @@ fn review_directory(mut app:App,pos:u64,count:u64,playing:bool) -> bool needs {W
     if menu.items.len()!=3 || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
         menu.items[2].suffix!="" || !test_click(mut app,MENU_ID+2) {return false}
     let batch=app.m.removal
-    app.m.modal==RECYCLE && batch.folders==1 && batch.player==playing && app.s.focus==CANCEL &&
+    app.m.modal==RECYCLE && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
         batch.items.len()==count && batch.items[0].target.directory && in_window(app.s,ACCEPT)
 }
 fn allow_recycle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
@@ -35,7 +35,7 @@ fn probe_locked_parent(mut app:App,movie:str,dir:str) -> bool needs {Win,Callbac
     let hold=Win.create_file(wide(movie),0x80000000,1,0,3,0x00200000,0)
     if hold==BAD_HANDLE {return false}
     defer {let _=Win.shut(hold)}
-    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,true) || !allow_recycle(mut app) {return false}
+    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) || !allow_recycle(mut app) {return false}
     if app.m.media!="" || app.p.pin!=0 || app.m.removal.failed!=1 ||
         app.m.removal.items[0].detail!=RELEASE_ERROR || get_id(movie,false).index==0 ||
         selected_pos(app.m.lib)!=pos || !test_key(mut app,app.s.hwnd,27) {return false}
@@ -54,7 +54,7 @@ fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool needs {
         if index>=app.m.lib.visible.len() {return false}
         select_at(mut app,index,false,true,false)
     }
-    if !advance_test(mut app,80) || !review_directory(mut app,pos,3,false) ||
+    if !advance_test(mut app,80) || !review_directory(mut app,pos,3,1,false) ||
         !test_showpoint(mut app,"mixed-review") {return false}
     confirm_remove(mut app,ACCEPT)
     confirm_remove(mut app,CANCEL)
@@ -65,7 +65,7 @@ fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool needs {
     let hold=Win.create_file(wide(keep),0x80000000,1,0,3,0x00200000,0)
     if hold==BAD_HANDLE {return false}
     defer {let _=Win.shut(hold)}
-    if !review_directory(mut app,pos,3,false) || !allow_recycle(mut app) || app.m.media!=current ||
+    if !review_directory(mut app,pos,3,1,false) || !allow_recycle(mut app) || app.m.media!=current ||
         !app.p.t.paused || app.p.pin!=pin || get_id(keep,false).index==0 {return false}
     if app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
         if app.m.removal.failed!=3 || get_id(other,true).index==0 || get_id(loose,false).index==0 ||
@@ -108,7 +108,7 @@ fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callbacks,Com
     if !fixture_video(mut app,movie) || !probe_drop(h,root,false) || !settled(mut app) ||
         app.m.lib.visible.len()!=4 || playback_path(app)!=movie {log("probe=folder-setup-failed");return false}
     let pos=pos_of(app.m.lib,basename(own))
-    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,true) ||
+    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) ||
         !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
         app.m.modal!=0 || app.m.media!=movie || app.p.pin==0 || !app.p.t.paused {log("probe=folder-review-failed");return false}
     log("probe=folder-menu-only-and-cancel-ok")
@@ -120,7 +120,7 @@ fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callbacks,Com
     if !probe_locked_parent(mut app,movie,own) {log("probe=folder-release-failed");return false}
     if !fixture_video(mut app,movie) {return false}
     let again=pos_of(app.m.lib,basename(own))
-    if !test_click(mut app,ROW_ID+again) || !review_directory(mut app,again,1,true) ||
+    if !test_click(mut app,ROW_ID+again) || !review_directory(mut app,again,1,1,true) ||
         !allow_recycle(mut app) || app.m.removal.success!=1 || !no_file(own) || !no_file(movie) ||
         app.m.media!="" || app.p.pin!=0 || !test_key(mut app,h,27) || app.m.lib.count!=1 ||
         at(app.m.lib,app.m.lib.cursor).name!=basename(keep) {log("probe=folder-positive-failed");return false}
@@ -150,4 +150,53 @@ fn probe_playing_file_keys(mut app:App,bytes:[u8]) -> bool needs {Win,Callbacks,
         else {log("probe=playing-file-confirmed-recycle-ok")}
     }
     true
+}
+
+// Rename the confirmed directory by handle, put a new one in its place,
+// then exercise a contiguous two-folder selection on different fixtures.
+fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    let root=join_path(app.m.profile,"複数のフォルダー")
+    let first=join_path(root,"A")
+    let renamed=join_path(root,"A-old")
+    let b=join_path(root,"B")
+    let c=join_path(root,"C")
+    for path in [root.clone(),first.clone(),b.clone(),c.clone()] {
+        if Win.mkdir(wide(path),0)==0 {return false}
+    }
+    let movie=app.m.media.clone()
+    let pin=app.p.pin
+    let h=app.s.hwnd
+    if !atomic_write(join_path(first,"old.txt"),"original",false) ||
+        !atomic_write(join_path(b,"data.txt"),"only B",false) || !probe_drop(h,root,false) ||
+        !settled(mut app) || app.m.lib.visible.len()!=3 || !test_click(mut app,ROW_ID) ||
+        !review_directory(mut app,0,1,1,false) {return false}
+    let original=app.m.removal.items[0].target.id
+    let held=Win.create_file(wide(first),0x10080,3,0,3,REMOVE_FLAGS,0)
+    if held==BAD_HANDLE {return false}
+    let moved=commit_file(held,rename_info(renamed,false),CommitGuard {})
+    if Win.shut(held)==0 || !moved || Win.mkdir(wide(first),0)==0 ||
+        !atomic_write(join_path(first,"new.txt"),"replacement",false) {log("probe=fixture-rename-failed");return false}
+    let replacement=get_id(first,true)
+    if replacement.index==0 || same_id(replacement,original) || !allow_recycle(mut app) ||
+        app.m.removal.failed!=1 || app.m.removal.success!=0 || app.m.lib.count!=1 ||
+        at(app.m.lib,app.m.lib.cursor).name!="B" || !test_key(mut app,h,27) {return false}
+    log("probe=replaced-folder-rejected-neighbor-ok")
+    let pos=pos_of(app.m.lib,"B")
+    if !test_click(mut app,ROW_ID+pos) {return false}
+    key_main(mut app,40,false,true,false)
+    if !advance_test(mut app,85) || app.m.lib.count!=2 || !review_directory(mut app,pos,2,2,false) ||
+        app.m.removal.items[0].target.name!="B" || app.m.removal.items[1].target.name!="C" ||
+        !allow_recycle(mut app) {return false}
+    if app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
+        if app.m.removal.failed!=2 || get_id(b,true).index==0 || get_id(c,true).index==0 || app.m.lib.count!=2 {return false}
+        log("probe=two-folders-bin-unavailable-intact")
+    } else {
+        if app.m.removal.success!=2 || app.m.removal.failed!=0 || !no_file(b) || !no_file(c) ||
+            app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!="A-old" {return false}
+        log("probe=two-folders-recycled-ok")
+    }
+    if !test_key(mut app,h,27) || app.m.media!=movie || app.p.pin!=pin {return false}
+    same_id(get_id(renamed,true),original) && same_id(get_id(first,true),replacement) &&
+        open_doc(join_path(renamed,"old.txt"),32).raw=="original" &&
+        open_doc(join_path(first,"new.txt"),32).raw=="replacement"
 }

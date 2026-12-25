@@ -223,12 +223,15 @@ fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe}
     if !probe_presentation(mut app,first) {log("probe=history-presentation-failed");return false}
     if !probe_visibility(mut app,first,broken) {log("probe=visibility-failed");return false}
     if !probe_remove(mut app) {log("probe=file-actions-failed");return false}
+    if !probe_folder_removal(mut app,video.data) {log("probe=folder-removal-failed");return false}
+    if !probe_folder_replacement(mut app) {log("probe=folder-replacement-failed");return false}
+    if !probe_playing_file_keys(mut app,video.data) {log("probe=playing-file-keys-failed");return false}
+    // Leave the actual library movie paused at 5 s with a scrolled-off
+    // selection for the separate packaged app process to resume.
     if !probe_library(mut app,video.data) {log("probe=library-failed");return false}
     if !probe_settings(mut app) {log("probe=settings-failed");return false}
     if !probe_lists(mut app) {log("probe=lists-failed");return false}
     if !probe_diagnostics(mut app) {log("probe=diagnostics-failed");return false}
-    if !probe_folder_removal(mut app,video.data) {log("probe=folder-removal-failed");return false}
-    if !probe_playing_file_keys(mut app,video.data) {log("probe=playing-file-keys-failed");return false}
     if !probe_close_in_picker(mut app) {log("probe=exit-shell-failed");return false}
     true
 }
