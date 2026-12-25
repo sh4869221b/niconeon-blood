@@ -44,7 +44,8 @@ priv fn report(p: Playback, event: str) needs { Win } {
     let t = std.perf.now_ns()
     let elapsed = if p.stats.started > 0 { (t-p.stats.started)/1000000 } else { 0u64 }
     let audio = if p.a.rate > 0 { audio_time(p.a)/10000 } else { 0u64 }
-    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=${p.t.speed} paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()} tiles=${p.overlay.gallery.made} draws=${p.overlay.gallery.reused} tile_off=${p.overlay.gallery.disabled} avoid_overlap=${p.overlay.avoid} overlaps_skipped=${p.overlay.omitted_now}")
+    let percent: u64 = p.t.speed
+    log("event=$event elapsed_ms=$elapsed length_ms=${p.t.length/10000} speed=${speed_text(p.t.speed)} rate_pct=$percent paused=${p.t.paused} audio_ms=$audio audio_master=${p.t.by_audio} media_ms=${p.t.media/10000} video_ms=${p.v.pts/10000} comment_ms=${p.stats.comment_ms} sample_ms=${p.overlay.sample} sample_age_us=${p.overlay.age_us} comment_fps=${p.overlay.fps} base_ms=${p.a.base/10000} played=${p.a.played} input_used=${consumed(p.a)} pcm_in=${p.a.decoded} rendered_in=${p.a.rendered} submitted_out=${p.a.submitted} retained_bytes=${p.a.raw.len()} epoch=${p.a.epochs} dsp_us=${p.a.dsp_ns/1000} blocks=${p.a.blocks} queued=${p.a.count} underruns=${p.a.underruns} presents=${p.stats.presents} decoded=${p.v.decoded} uploaded=${p.v.uploaded} skipped=${p.v.skipped} over25ms=${p.stats.slow} p95_ms=${p95(p.stats)} peak_us=${p.stats.peak_us} peak_lag_ms=${p.stats.peak_lag} cues=${p.overlay.track.cues.len()} visible_max=${p.stats.visible_max} comment_frames=${p.overlay.stamps} visible=${p.overlay.active.len()} tiles=${p.overlay.gallery.made} draws=${p.overlay.gallery.reused} tile_off=${p.overlay.gallery.disabled} avoid_overlap=${p.overlay.avoid} overlaps_skipped=${p.overlay.omitted_now}")
 }
 
 priv fn lose_audio(mut p: Playback) needs { Win, Com, std.Unsafe } {
@@ -85,8 +86,7 @@ priv fn pause(mut p: Playback, paused: bool) needs { Win, Com, std.Unsafe } {
     report(p,"pause")
 }
 
-priv fn change_rate(mut p: Playback, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
-    if speed<50 || speed>200 {return false}
+priv fn change_rate(mut p: Playback, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
     if speed==p.t.speed {return true}
     if p.t.by_audio {
         let resume=p.a.running
@@ -439,10 +439,10 @@ priv fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe
         tell(mut app.m,"設定ファイルが壊れています。上書きせずに起動しました",true)
     }
     load_moderation(mut app)
-    let initial=rate_percent(env("BLOOD_POC_SPEED"))
-    if initial>0 {
-        if !app.m.config.rates.contains(initial) { let _=add_preset(mut app.m.config,initial) }
-        app.m.config.speed=initial
+    if rate_percent(env("BLOOD_POC_SPEED")) is .Some(initial) {
+        let percent: u64 = initial
+        if !app.m.config.rates.contains(percent) { let _ = add_preset(mut app.m.config, percent) }
+        app.m.config.speed = percent
     }
     let comments=env("BLOOD_POC_COMMENTS")
     if comments=="0" || comments=="1" {app.m.config.comments=comments=="1"}

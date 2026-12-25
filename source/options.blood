@@ -52,12 +52,11 @@ priv fn edit_line(mut d:Dialog,y:f32,placeholder:str,submit:str,reset:str) needs
 }
 priv fn fps_index(fps:u64) -> u64 {match fps {30=>1,60=>2,120=>3,_=>0}}
 priv fn goal_index(goal:u64) -> u64 {match goal {0=>0,100=>1,300=>2,500=>3,_=>4}}
-priv fn input_number(raw:str,lo:u64,hi:u64) -> u64 {
-    let s=raw.trim()
-    if !digits(s) {return hi+1}
-    let n=std.text.parse_u64(s) ?? hi+1
-    if n<lo || n>hi {return hi+1}
-    n
+priv fn input_number(raw: str, lo: u64, hi: u64) -> Option<u64> requires lo <= hi {
+    let s = raw.trim()
+    if !digits(s) { return .None }
+    let n = std.text.parse_u64(s) ?? return .None
+    if n < lo || n > hi { .None } else { .Some(n) }
 }
 priv fn options_height(d:Dialog) -> f32 {
     if d.tab==1 {return 0.0}
@@ -198,34 +197,32 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
         return
     } else if id==APPLY || id==RESET {
         if d.tab==0 {
-            let n=if id==RESET {50u64} else {input_number(d.text,0,100)}
-            if n>100 {say(mut d,"0 ～ 100 の整数を入力してください",true);return}
+            let input = if id == RESET { Option.Some(50u64) } else { input_number(d.text, 0, 100) }
+            let .Some(n) = input else {say(mut d,"0 ～ 100 の整数を入力してください",true);return}
             app.m.start_volume=n
             set_input(mut d,"$n",false)
             say(mut d,"次回起動時の音量を $n % にしました",false)
         } else if d.tab==1 {
-            let v=rate_percent(d.text)
             if id==RESET {
                 let normal=Settings {}
                 if normal.rates.contains(app.m.config.speed) {normal.speed=app.m.config.speed}
                 if !commit_rate(mut app,normal) {say(mut d,app.m.notice,true);return}
             } else {
-                if v==0 {say(mut d,"0.5 ～ 2 の倍率を小数第 2 位までで指定してください",true);return}
+                let .Some(v) = rate_percent(d.text) else {say(mut d,"0.5 ～ 2 の倍率を小数第 2 位までで指定してください",true);return}
                 if app.m.config.rates.contains(v) {say(mut d,"この速度はすでに登録されています",true);return}
                 if !set_rate(mut app,v) {say(mut d,app.m.notice,true);return}
             }
             change_tab(mut d,1,app.m)
             say(mut d,"再生速度を設定しました",false)
         } else if d.tab==2 {
-            let size=if id==RESET {26u64} else {input_number(d.text,12,72)}
-            if size>72 {say(mut d,"12 ～ 72 の整数を入力してください",true);return}
+            let input = if id == RESET { Option.Some(26u64) } else { input_number(d.text, 12, 72) }
+            let .Some(size) = input else {say(mut d,"12 ～ 72 の整数を入力してください",true);return}
             app.m.config.font=size
             app.m.overlay_revision+=1
             set_input(mut d,"$size",false)
             say(mut d,"文字サイズを $size にしました",false)
         } else {
-            let goal=input_number(d.text,0,1200)
-            if goal>1200 {say(mut d,"0 ～ 1200 の整数を入力してください",true);return}
+            let .Some(goal) = input_number(d.text, 0, 1200) else {say(mut d,"0 ～ 1200 の整数を入力してください",true);return}
             apply_goal(mut app,mut d,goal)
         }
     } else if d.tab==1 && d.selected<app.m.config.rates.len() && (id==RATE_PICK || id==REMOVE) {
@@ -241,8 +238,12 @@ priv fn option_action(mut app:App,mut d:Dialog,id:u64) needs {Win,Callbacks,Com,
     mark_dirty(mut app)
 }
 test "settings numeric fields, FPS and goal ranges" {
-    assert input_number(" 12 ",12,72)==12 && input_number("1.0",0,100)==101
-    assert input_number("０",0,1200)==1201 && input_number("-1",0,1200)==1201
-    assert input_number("1200",0,1200)==1200 && input_number("1201",0,1200)>1200
+    assert input_number(" 12 ", 12, 72) is .Some(12)
+    assert input_number("1.0", 0, 100) is .None
+    assert input_number("０", 0, 1200) is .None
+    assert input_number("-1", 0, 1200) is .None
+    assert input_number("1200", 0, 1200) is .Some(1200)
+    assert input_number("1201", 0, 1200) is .None
+    assert input_number("18446744073709551616", 0, std.u64.MAX) is .None
     assert goal_index(700)==4 && fps_index(120)==3
 }

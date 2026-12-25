@@ -53,7 +53,8 @@ priv fn probe_voice(path:str) -> bool needs {Win,Com,std.Unsafe} {
     for speed in [75u64,115u64,175u64,100u64,200u64] {
         let voice=p.a.voice
         let before=p.t.media
-        if !change_rate(mut p,speed) || p.t.speed!=speed || p.a.speed!=speed || !p.a.running ||
+        let .Some(rate) = SpeedPercent.check(speed) else { return false }
+        if !change_rate(mut p,rate) || p.t.speed!=speed || p.a.speed!=speed || !p.a.running ||
             p.a.voice==voice || p.a.base<before || !p.t.by_audio || !p.audio_ok || !p.a.muted ||
             !wait_for_voice(mut p) || p.t.media<=before || p.t.media!=audio_time(p.a) {return false}
     }

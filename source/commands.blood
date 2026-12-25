@@ -52,8 +52,8 @@ priv fn set_gain(mut app:App,value:u64,mute:bool) needs {Win,Com,std.Unsafe} {
     mark_dirty(mut app)
 }
 priv fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Unsafe} {
-    let speed=proposed.speed
-    if speed<50 || speed>200 || !proposed.rates.contains(speed) {return false}
+    let .Some(speed) = SpeedPercent.check(proposed.speed) else { return false }
+    if !proposed.rates.contains(speed) { return false }
     if app.m.media!="" && !change_rate(mut app.p,speed) {
         let reason=if app.p.audio_ok {"音声の速度を変更できません"} else {"音声出力を再開できません"}
         tell(mut app.m,"$reason。現在は ${speed_text(app.p.t.speed)}× です",true)
@@ -61,7 +61,7 @@ priv fn commit_rate(mut app:App,proposed:Settings) -> bool needs {Win,Com,std.Un
         return false
     }
     app.m.config.rates=proposed.rates.clone()
-    app.m.config.speed=speed
+    app.m.config.speed = proposed.speed
     mark_dirty(mut app)
     true
 }

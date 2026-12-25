@@ -44,7 +44,8 @@ priv fn fixture_input(file:str,stride:u64,mut source:FixturePCM) -> bool needs {
 priv fn render_fixture(source:FixturePCM,stride:u64,speed:u64,mut pcm:Vec<u8>) -> bool {
     // Feed every rate from one decode. Preserve packet boundaries and
     // timestamp correction, including a separate empty EOS read.
-    let a=Audio {rate:48000,align:stride,fmt:shape(48000,stride,2),speed}
+    let .Some(rate) = SpeedPercent.check(speed) else { return false }
+    let a=Audio {rate:48000,align:stride,fmt:shape(48000,stride,2),speed:rate}
     let packet=0u64
     while !source_done(a) {
         let take=next_take(a)

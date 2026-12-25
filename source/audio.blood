@@ -12,7 +12,7 @@ priv struct Audio {
     align: u64 = 0
     voice: u64 = 0
     fmt: PcmShape = PcmShape {}
-    speed: u64 = 100
+    speed: SpeedPercent = 100
     volume: u64 = 50
     muted: bool = false
     // Source PCM retained until audible consumption. first, decoded and
@@ -66,12 +66,12 @@ priv fn play_audio(mut a: Audio, on: bool) -> bool needs { Win, Com, std.Unsafe 
     true
 }
 
-priv fn new_voice(mut a: Audio, time: u64, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn new_voice(mut a: Audio, time: u64, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
     drop_voice(mut a)
     reset_source(mut a)
     open_voice(mut a,time,speed)
 }
-priv fn open_voice(mut a: Audio, time: u64, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn open_voice(mut a: Audio, time: u64, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
     // Always play at the decoded sample rate. Do not call SetFrequencyRatio.
     let p: [u64;1] = [0]
     if failed(Com.voice(slot(a.engine,5),a.engine,mut p,a.wave,0,1.0,0,0,0),"source-voice") { return false }
@@ -82,7 +82,7 @@ priv fn open_voice(mut a: Audio, time: u64, speed: u64) -> bool needs { Win, Com
     a.epochs += 1
     true
 }
-priv fn audio_init(mut a: Audio, path: str, speed: u64) -> bool needs { Win, Com, std.Unsafe } {
+priv fn audio_init(mut a: Audio, path: str, speed: SpeedPercent) -> bool needs { Win, Com, std.Unsafe } {
     if a.reader==0 { a.reader = reader_for(path,0,AUDIO) }
     if a.reader == 0 { log("audio=no-readable-track"); return false }
     let p: [u64;1] = [0]
@@ -173,7 +173,7 @@ priv fn prime_retained(mut trial:Audio) -> bool needs {Win,Com,std.Unsafe} {
     }
     trial.count>0
 }
-priv fn restart_rate(mut a: Audio, now: u64, speed: u64, paused: bool) -> bool needs { Win, Com, std.Unsafe } {
+priv fn restart_rate(mut a: Audio, now: u64, speed: SpeedPercent, paused: bool) -> bool needs { Win, Com, std.Unsafe } {
     if a.engine==0 || a.wave==0 || a.voice==0 || a.running {return false}
     let trial=rate_trial(a)
     if !open_voice(mut trial,now,speed) || !prime_retained(mut trial) ||

@@ -60,7 +60,7 @@ test "unplayed PCM is retained across speed changes and discarded on seek" {
     assert a.raw.len() == 12 && a.raw[0] == 8 && a.raw[11] == 19
     assert a.decoded == 6 && a.rendered == 0 && a.submitted == 0 && a.played == 0
     assert a.stretch.tail.len() == 0 && a.eof
-    a.speed = 100
+    a.speed = SpeedPercent(100)
     let n = next_take(a)
     render_pcm(mut a,n)
     assert a.submitted == 6
@@ -77,14 +77,14 @@ test "clock and accounting across sample rates without rounded block drift" {
         a.played = rate*3600
         a.rendered = a.played*2
         assert audio_time(a) == SECOND*7203
-        a.speed = 100
+        a.speed = SpeedPercent(100)
         assert audio_time(a) == SECOND*3603
     }
 }
 
 test "non-integer speed at 11025 Hz carries rounding across packet boundaries" {
     for speed in [50u64,51u64,75u64,100u64,115u64,125u64,150u64,175u64,199u64,200u64] {
-        let a = Audio { rate: 11025, align: 1, fmt: shape(11025,1,1), speed }
+        let a = Audio { rate: 11025, align: 1, fmt: shape(11025,1,1), speed: SpeedPercent.check(speed).get()? }
         a.decoded = 1181
         a.raw = Vec.filled<u8>(a.decoded,128)
         a.eof = true
@@ -127,7 +127,7 @@ test "a rate trial cannot inherit owned voice buffers or consume the old source"
 }
 test "all 151 rates preserve frame accounting through split packets and a final partial hop" {
     for speed in 50..201u64 {
-        let a=Audio {rate:11025,align:4,fmt:shape(11025,4,2),speed}
+        let a=Audio {rate:11025,align:4,fmt:shape(11025,4,2),speed:SpeedPercent.check(speed).get()?}
         let stop=22059u64
         while !source_done(a) {
             let n=next_take(a)

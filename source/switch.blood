@@ -141,7 +141,8 @@ priv fn publish_picture(mut dest:Graphics,src:Graphics) needs { Com,std.Unsafe }
 }
 
 priv fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com,std.Unsafe } {
-    if q.first==0 { drop_packet(q); return false }
+    if q.first == 0 { drop_packet(q); return false }
+    let .Some(speed) = SpeedPercent.check(app.m.config.speed) else { drop_packet(q); return false }
     defer { release(q.first) }
     let next=Playback {hw:app.s.hwnd,pin:q.pin}
     next.v.reader=q.reader
@@ -154,7 +155,7 @@ priv fn stage_session(mut app:App,q:OpenPacket,gpu:bool) -> bool needs { Win,Com
         return false
     }
     next.t.length=q.length
-    next.t.speed=app.m.config.speed
+    next.t.speed = speed
     next.v.ready=true
     next.v.eof=q.eof
     next.v.pts=q.pts
