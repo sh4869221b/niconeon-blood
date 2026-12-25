@@ -28,7 +28,7 @@ priv fn public_comment_trial(profile:str) -> bool needs {Win,Callbacks,std.Unsaf
 priv fn probe_pause_exit(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if basename(q.media)!="bars-1920x1080-bt709-tv.mp4" {return false}
     let settings=Settings {offline:true}
-    if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings),false) {return false}
+    if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings), .Create) {return false}
     let app=App {}
     if !setup(mut app,q) {return false}
     defer {cleanup(mut app)}
@@ -64,7 +64,7 @@ priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,Fra
         log("probe=profile-${stage}-ok")
         return 0u8
     }
-    if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated",false) || !probe_storage(q.profile) {
+    if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated", .Create) || !probe_storage(q.profile) {
         log("probe=profile-not-new-or-unwritable")
         return 8u8
     }

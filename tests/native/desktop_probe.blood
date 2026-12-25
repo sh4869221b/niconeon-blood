@@ -195,19 +195,18 @@ priv fn test_icons(s:Screen) -> bool needs {Win} {
     true
 }
 priv fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
-    let video=read_bytes(q.media,MAX_SIDECAR,false)
-    if !video.valid {return false}
+    let video = read_bytes(q.media, MAX_SIDECAR, .Local) ?? return false
     let dir=join_path(q.profile,"samples")
     if !normal_dir(dir,true) {return false}
     let first=join_path(dir,"20250912｜sm9｜架空制作部｜光の道｜後編 Part 1｜0-0-16.mp4")
     let second=join_path(dir,"切り替え先 [sm10].mp4")
     let broken=join_path(dir,"破損したファイル.mp4")
     let rows=r#"[{"vposMs":4500,"body":"シークと弾幕のテスト","commands":["ue","cyan"],"userId":"101"},{"vposMs":5500,"body":"こんにちは","userId":"102"}]"#
-    if !atomic_write(first,video.data,false) || !atomic_write(second,video.data,false) || !atomic_write(broken,"not video",false) ||
-       !atomic_write("${stem(first)}.comments.json",rows,false) || !atomic_write("${stem(second)}.comments.json","{",false) {return false}
+    if !atomic_write(first,video, .Create) || !atomic_write(second,video, .Create) || !atomic_write(broken,"not video", .Create) ||
+       !atomic_write("${stem(first)}.comments.json",rows, .Create) || !atomic_write("${stem(second)}.comments.json","{", .Create) {return false}
     let app=App {}
     let settings=Settings {offline:true}
-    if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings),false) {return false}
+    if !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(settings), .Create) {return false}
     let launch=Launch {explicit:true,profile:q.profile.clone(),media:first.clone()}
     if !setup(mut app,launch) {log("probe=player-setup");return false}
     defer {cleanup(mut app)}
@@ -224,12 +223,12 @@ priv fn probe_player(q:Launch) -> bool needs {Win,Callbacks,Com,FrameRead,std.Un
     if !probe_presentation(mut app,first) {log("probe=history-presentation-failed");return false}
     if !probe_visibility(mut app,first,broken) {log("probe=visibility-failed");return false}
     if !probe_remove(mut app) {log("probe=file-actions-failed");return false}
-    if !probe_folder_removal(mut app,video.data) {log("probe=folder-removal-failed");return false}
+    if !probe_folder_removal(mut app,video) {log("probe=folder-removal-failed");return false}
     if !probe_folder_replacement(mut app) {log("probe=folder-replacement-failed");return false}
-    if !probe_playing_file_keys(mut app,video.data) {log("probe=playing-file-keys-failed");return false}
+    if !probe_playing_file_keys(mut app,video) {log("probe=playing-file-keys-failed");return false}
     // Leave the actual library movie paused at 5 s with a scrolled-off
     // selection for the separate packaged app process to resume.
-    if !probe_library(mut app,video.data) {log("probe=library-failed");return false}
+    if !probe_library(mut app,video) {log("probe=library-failed");return false}
     if !probe_settings(mut app) {log("probe=settings-failed");return false}
     if !probe_lists(mut app) {log("probe=lists-failed");return false}
     if !probe_diagnostics(mut app) {log("probe=diagnostics-failed");return false}

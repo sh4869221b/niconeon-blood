@@ -128,48 +128,68 @@ priv fn get_id(path: str, directory: bool) -> Identity needs { Win } {
     identity(info)
 }
 
-priv struct ReadResult { exists: bool = false, valid: bool = false, data: Vec<u8> = [] }
-priv fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { Win } {
-    if !local_absolute(path) || !normal_dir(parent_dir(path),false) { return ReadResult { exists:true } }
-    let h = Win.create_file(wide(path),0x80000000,1,0,3,0x00200000,0)
+@derive(Copy)
+priv enum FileScope { Local, Profile }
+
+@derive(Copy)
+priv enum ReadFailure { Missing, UnsafePath, Access(u32), Size, Incomplete }
+
+/// Missing is the only outcome which permits initializing a new document.
+/// Profile documents must also have a single link. Read one extra byte to
+/// detect size changes between the metadata check and the read.
+priv fn read_bytes(path: str, limit: u64, scope: FileScope) -> Vec<u8>
+    needs { Win } fails { ReadFailure }
+{
+    if !local_absolute(path) || !normal_dir(parent_dir(path), false) { fail .UnsafePath }
+    let h = Win.create_file(wide(path), 0x80000000, 1, 0, 3, 0x00200000, 0)
     if h == BAD_HANDLE {
-        let error = Win.last_error()
-        return ReadResult { exists: error != 2 && error != 3 }
+        let code = Win.last_error()
+        if code == 2 || code == 3 { fail .Missing }
+        fail .Access(code)
     }
     defer { let _ = Win.shut(h) }
     let info: [u32;13] = [0;13]
-    if Win.file_info(h,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=0 || (private_file && info[10]!=1) {
-        return ReadResult { exists:true }
+    if Win.file_info(h, mut info) == 0 { fail .Access(Win.last_error()) }
+    if (info[0] & (DIRECTORY | REPARSE)) != 0 || (scope is .Profile && info[10] != 1) {
+        fail .UnsafePath
     }
-    let n = pair(info[9],info[8])
-    if n == 0 || n > limit || n >= 0xffffffff { return ReadResult { exists:true } }
-    let data = Vec.filled<u8>(n+1,0)
+    let n = pair(info[9], info[8])
+    if n == 0 || n > limit || n >= 0xffffffff { fail .Size }
+    let data = Vec.filled<u8>(n+1, 0)
     let read: [u32;1] = [0]
-    if Win.file_read(h,mut data,(n+1).to_u32(),mut read,0)==0 || read[0].to_u64()!=n {
-        return ReadResult { exists:true }
+    if Win.file_read(h, mut data, (n+1).to_u32(), mut read, 0) == 0 || read[0].to_u64() != n {
+        fail .Incomplete
     }
     data.truncate(n)
-    ReadResult { exists:true, valid:true, data:move data }
+    move data
 }
+
+@derive(Copy)
+priv enum WriteMode { Create, Replace }
+
+@derive(Copy)
+priv enum WriteFailure { Rejected, Temporary, Write, Flush, Cancelled, Rename }
+
 
 @derive(Copy)
 priv struct CommitGuard {stop:u64=0,gate:u64=0}
 /// Cancellation can wait only for the final atomic rename. Serialization,
 /// disk writes, flushing and comparison never hold this gate.
-priv fn commit_file(h:u64,info:[u8],guard:CommitGuard) -> bool needs {Win} {
-    if guard.gate!=0 {Win.srw_lock(guard.gate)}
-    defer {if guard.gate!=0 {Win.srw_unlock(guard.gate)}}
-    !cancelled(guard.stop) && Win.file_disposition(h,3,info,info.len().to_u32())!=0
+priv fn commit_file(h: u64, info: [u8], guard: CommitGuard) needs { Win } fails { WriteFailure } {
+    if guard.gate != 0 { Win.srw_lock(guard.gate) }
+    defer { if guard.gate != 0 { Win.srw_unlock(guard.gate) } }
+    if cancelled(guard.stop) { fail .Cancelled }
+    if Win.file_disposition(h, 3, info, info.len().to_u32()) == 0 { fail .Rename }
 }
 
 /// FILE_RENAME_INFO on both 64-bit Windows ABIs. Keep the same handle
 /// exclusively open from CREATE_NEW through flush and final publication.
 /// A failed rename disposes only our temporary file, even in a race.
-priv fn rename_info(path:str,replace:bool) -> Vec<u8> {
+priv fn rename_info(path: str, mode: WriteMode) -> Vec<u8> {
     let name=wide(path)
     let bytes=2*(name.len()-1)
     let info=Vec.filled<u8>(24+bytes,0)
-    if replace {info[0]=1}
+    if mode is .Replace { info[0] = 1 }
     for i in 0..4u64 {info[16+i]=((bytes>>(8*i))&255).to_u8()}
     for i in 0..name.len() {
         info[20+2*i]=(name[i]&255).to_u8()
@@ -177,21 +197,26 @@ priv fn rename_info(path:str,replace:bool) -> Vec<u8> {
     }
     info
 }
-priv fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
-    write_guarded(path,data,replace,CommitGuard {})
+priv fn atomic_write(path: str, data: [u8], mode: WriteMode) -> bool needs { Win } {
+    (try write_guarded(path, data, mode, CommitGuard {})) is .Ok(_)
 }
-priv fn write_guarded(path:str,data:[u8],replace:bool,guard:CommitGuard) -> bool needs {Win} {
-    if data.len()==0 || data.len()>67108864 || !local_absolute(path) || !normal_dir(parent_dir(path),false) { return false }
+
+priv fn write_guarded(path: str, data: [u8], mode: WriteMode, guard: CommitGuard)
+    needs { Win } fails { WriteFailure }
+{
+    if data.len() == 0 || data.len() > 67108864 || !local_absolute(path) ||
+        !normal_dir(parent_dir(path), false) { fail .Rejected }
     let tmp = "$path.${Win.proc_id()}.${Win.ticks()}.tmp"
-    let h = Win.create_file(wide(tmp),0x40010000,0,0,1,0x80,0)
-    if h == BAD_HANDLE { return false }
+    let h = Win.create_file(wide(tmp), 0x40010000, 0, 0, 1, 0x80, 0)
+    if h == BAD_HANDLE { fail .Temporary }
+    defer { let _ = Win.shut(h) }
+    // LIFO cleanup targets only this exclusively opened temporary handle.
+    errdefer { let _ = Win.file_disposition(h, 4, [1], 1) }
     let wrote: [u32;1] = [0]
-    let ready = Win.write(h,data,data.len().to_u32(),mut wrote,0)!=0 && wrote[0].to_u64()==data.len() && Win.flush(h)!=0
-    let info=rename_info(path,replace)
-    let ok=ready && commit_file(h,info,guard)
-    if !ok { let _ = Win.file_disposition(h,4,[1],1) }
-    let _ = Win.shut(h)
-    ok
+    if Win.write(h, data, data.len().to_u32(), mut wrote, 0) == 0 ||
+        wrote[0].to_u64() != data.len() { fail .Write }
+    if Win.flush(h) == 0 { fail .Flush }
+    commit_file(h, rename_info(path, mode), guard)?
 }
 
 priv struct Document {
@@ -201,10 +226,13 @@ priv struct Document {
     limit: u64 = 65536
 }
 priv fn open_doc(path: str, limit: u64) -> Document needs { Win } {
-    let r = read_bytes(path,limit,true)
-    let raw = std.bytes.to_str(r.data) ?? ""
-    let ok = !r.exists || (r.valid && raw!="")
-    Document { path:path.clone(), raw, writable:ok, limit }
+    let bytes = try { read_bytes(path, limit, .Profile)? } catch {
+        ReadFailure.Missing => return Document { path: path.clone(), writable: true, limit }
+        _ => return Document { path: path.clone(), limit }
+    }
+    let raw = std.bytes.to_str(bytes) ?? return Document { path: path.clone(), limit }
+    let writable = raw != ""
+    Document { path: path.clone(), raw, writable, limit }
 }
 
 /// Acquire a new, exclusively opened temporary sibling. A competing
@@ -225,7 +253,8 @@ priv fn save_guarded(mut doc:Document,value:str,guard:CommitGuard) -> bool needs
     defer {let _=Win.shut(lock)}
     let current = open_doc(doc.path,doc.limit)
     if !current.writable || current.raw!=doc.raw { return false }
-    if !write_guarded(doc.path,value,doc.raw!="",guard) { return false }
+    let mode: WriteMode = if doc.raw == "" { .Create } else { .Replace }
+    write_guarded(doc.path, value, mode, guard) ?? return false
     doc.raw = value.clone()
     true
 }
@@ -311,7 +340,7 @@ test "keep trial profiles and Windows paths local, unambiguous and separate" {
     assert parse_args(["--profile-dir"]).invalid
     for p in [r"C:\nul.mp4",r"D:\CON.TXT",r"E:\aux",r"C:\A\COM¹.log",r"C:\lpt1",r"C:\d|e"] {assert !local_absolute(p)}
     assert local_absolute(r"C:\NulLater\COM10｜動画｜1-00.mp4")
-    let ren=rename_info(r"C:\試A",true)
+    let ren=rename_info(r"C:\試A", .Replace)
     assert ren[0]==1 && ren[16]==10 && ren[20]==67 && ren[26]==0x66 && ren[27]==0x8a
     assert parse_args(["--profile-dir",r"D:\"]).invalid
     for p in [r"C:\a\..\b",r"\\server\video",r"\\?\C:\file",r"C:\a:ads","https://example.org",r"C:\a. ",r"bad"] {

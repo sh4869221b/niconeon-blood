@@ -114,10 +114,17 @@ priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,st
     let dir=join_path(q.profile,"thumbnails")
     let path=join_path(dir,"${q.id}.img")
     let exists=normal_dir(dir,false)
-    let saved=if exists {read_bytes(path,THUMB_LIMIT,true)} else {ReadResult {}}
-    if saved.valid {
-        let result=decode_image(saved.data)
-        if result.len()>0 {return result}
+    let saved: Result<Vec<u8>, ReadFailure> = if exists {
+        try read_bytes(path, THUMB_LIMIT, .Profile)
+    } else { .Err(.Missing) }
+    let update: Option<WriteMode> = match move saved {
+        .Ok(bytes) => {
+            let result = decode_image(bytes)
+            if result.len() > 0 { return result }
+            .Some(.Replace)
+        }
+        .Err(.Missing) => .Some(.Create)
+        .Err(_) => .None
     }
     if q.offline || cancelled(stop) {return []}
     let session = open_http(.Thumbnail, stop, start) ?? return []
@@ -134,8 +141,9 @@ priv fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,st
     let body = try { request_bytes(session, image)? } catch { error => { report_http(error); return [] } }
     if cancelled(stop) || Win.ticks() - start >= 10000 { return [] }
     let pixels=decode_image(body)
-    if pixels.len()>0 && !cancelled(stop) && normal_dir(dir,true) && (!saved.exists || saved.valid) {
-        let _=write_guarded(path,body,saved.exists,CommitGuard {stop,gate})
+    if pixels.len() > 0 && !cancelled(stop) && normal_dir(dir, true) && update is .Some(mode) {
+        // A thumbnail cache miss must not hide a successfully decoded image.
+        write_guarded(path, body, mode, CommitGuard { stop, gate }) ?? return move pixels
     }
     move pixels
 }

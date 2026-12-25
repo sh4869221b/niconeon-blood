@@ -43,11 +43,12 @@ priv fn lookup_caption(op: Lookup) -> str {
 
 priv fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {Win} {
     if !std.text.ascii_lower_str(q.file).ends_with(".json") {return CommentData {error:"ローカルの JSON ファイルを選んでください"}}
-    let data=read_bytes(q.file,MAX_SIDECAR,false)
-    if !data.exists {return CommentData {missing:true,error:"コメントファイルが見つかりません"}}
-    if !data.valid {return CommentData {error:"コメントファイルを読み取れません。上限は 16 MiB です"}}
+    let data = try { read_bytes(q.file, MAX_SIDECAR, .Local)? } catch {
+        ReadFailure.Missing => return CommentData { missing: true, error: "コメントファイルが見つかりません" }
+        _ => return CommentData { error: "コメントファイルを読み取れません。上限は 16 MiB です" }
+    }
     if cancelled(stop) {return CommentData {}}
-    let batch=parse_sidecar(data.data,q.video,q.file) ?? Batch {error:BAD_FILE}
+    let batch=parse_sidecar(data, q.video, q.file) ?? Batch {error:BAD_FILE}
     if cancelled(stop) {return CommentData {}}
     bind_batch(mut batch,s,true)
 }

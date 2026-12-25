@@ -20,9 +20,9 @@ priv fn show_notice(mut d:Dialog,id:u64) needs {Win} {
         else if id==LEGAL_PREV {NOTICE_COUNT} else {1u64}
     d.notice=i
     let file=notice_file(i)
-    let data=read_bytes(join_path(app_dir(),file),131072,false)
+    let data = read_bytes(join_path(app_dir(), file), 131072, .Local) ?? []
     d.more=false
-    d.detail=if data.valid {std.bytes.to_str(data.data) ?? ""} else {""}
+    d.detail = std.bytes.to_str(data) ?? ""
     if d.detail=="" {d.detail="同梱の $file を開けません。ZIP の内容を同じ場所に展開してください。"}
     d.s.scroll=0
     d.s.focus=if id==SHOW_LEGAL {LEGAL_NEXT} else {id}

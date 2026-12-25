@@ -2,10 +2,19 @@ namespace player
 
 priv fn probe_storage(dir:str) -> bool needs {Win} {
     let path=join_path(dir,"設定の競合.json")
+    if !((try read_bytes(path, 8192, .Profile)) is .Err(.Missing)) { return false }
     let a=open_doc(path,8192)
     let b=open_doc(path,8192)
     if !a.writable || a.raw!="" || !save_doc(mut a,"old") || save_doc(mut b,"concurrent") {return false}
-    if atomic_write(path,"duplicate",false) || open_doc(path,8192).raw!="old" {return false}
+    if atomic_write(path,"duplicate", .Create) || open_doc(path,8192).raw!="old" {return false}
+    if !((try read_bytes(path, 2, .Profile)) is .Err(.Size)) || open_doc(path, 2).writable { return false }
+    let malformed = join_path(dir, "設定の不正な文字列.json")
+    if !atomic_write(malformed, [0xffu8], .Create) { return false }
+    let invalid = open_doc(malformed, 8192)
+    if invalid.writable || save_doc(mut invalid, "rejected") { return false }
+    let kept = read_bytes(malformed, 8192, .Profile) ?? return false
+    if kept.len() != 1 || kept[0] != 0xff { return false }
+    log("probe=missing-size-and-invalid-document-safe")
     let lock=writer_lock(path)
     if lock==BAD_HANDLE {return false}
     let saved=save_doc(mut a,"locked")
@@ -17,7 +26,8 @@ priv fn probe_storage(dir:str) -> bool needs {Win} {
     if env("NICONEON_PROBE_SHARED")=="1" {
         let alias=join_path(dir,"shared.json")
         let suspect=open_doc(alias,8192)
-        if !read_bytes(alias,8192,false).valid || suspect.writable || save_doc(mut suspect,"rejected") {return false}
+        if !((try read_bytes(alias, 8192, .Profile)) is .Err(.UnsafePath)) ||
+           (try read_bytes(alias, 8192, .Local)) is .Err(_) || suspect.writable || save_doc(mut suspect,"rejected") {return false}
         log("probe=profile-hardlink-refused")
     }
     log("probe=exclusive-atomic-replace-ok")

@@ -70,7 +70,7 @@ priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     let signal=Win.create_event(0,1,1,0)
     if signal==0 {return false}
     defer {let _=Win.shut(signal)}
-    if write_guarded(saved.doc.path,"cancelled",true,CommitGuard {stop:signal}) ||
+    if !((try write_guarded(saved.doc.path, "cancelled", .Replace, CommitGuard { stop: signal })) is .Err(.Cancelled)) ||
        cache_read(profile,"sm1337",false,key).doc.raw!=saved.doc.raw {return false}
     log("probe=cache-offline-publication-stopped-ok")
     true

@@ -81,7 +81,7 @@ try {
         throw 'The secondary window checks did not finish.'
     }
     foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok','refused-seek-preserves-frame','late-first-frame-discarded',
-                          'staged-rollback-preserved-session',
+                          'staged-rollback-preserved-session','missing-size-and-invalid-document-safe',
                           'full-hd-pixel-stripes-and-portrait-ok','sdr-bars-all-28-ok',
                           'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
                           'main-loading','header-status-link-ok','header-count-100-ok','header-count-150-ok','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok',

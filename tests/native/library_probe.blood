@@ -135,13 +135,13 @@ priv fn probe_library(mut app:App,video:[u8]) -> bool needs {Win,Callbacks,Com,s
     if Win.mkdir(wide(dir),0)==0 || !normal_dir(thumb,true) || Win.mkdir(wide(join_path(dir,"子フォルダー")),0)==0 {return false}
     // A 2x1 RGB PNG fixture for the real WIC decoder and offline image queue.
     let image:[u8;72]=[137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,2,0,0,0,123,64,232,221,0,0,0,15,73,68,65,84,120,156,99,48,184,186,37,185,243,39,0,11,84,3,159,90,74,166,83,0,0,0,0,73,69,78,68,174,66,96,130]
-    if !atomic_write(join_path(thumb,"sm9.img"),image,false) {return false}
+    if !atomic_write(join_path(thumb,"sm9.img"),image, .Create) {return false}
     let name="20240524｜sm9｜試験制作部｜このとても長い動画名｜後編 第12話｜0-0-16.mp4"
     let movie=join_path(dir,name)
-    if !atomic_write(movie,video,false) || !atomic_write("${stem(movie)}.comments.json",
-        r#"[{"vposMs":4900,"body":"同期の確認","userId":"105","commands":["ue","yellow"]}]"#,false) {return false}
+    if !atomic_write(movie,video, .Create) || !atomic_write("${stem(movie)}.comments.json",
+        r#"[{"vposMs":4900,"body":"同期の確認","userId":"105","commands":["ue","yellow"]}]"#, .Create) {return false}
     for i in 100..143u64 {
-        if !atomic_write(join_path(dir,"資料-$i.txt"),"fixture",false) {return false}
+        if !atomic_write(join_path(dir,"資料-$i.txt"),"fixture", .Create) {return false}
     }
     let h=app.s.hwnd
     if !probe_queue(mut app,dir) || app.m.lib.visible.len()!=46 {

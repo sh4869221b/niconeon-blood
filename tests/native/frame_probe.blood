@@ -111,7 +111,7 @@ priv fn probe_pixels(mut app:App,factor:u64,move theme:Theme) -> bool needs {Win
     log("probe=header-count-$factor-ok")
     if env("NICONEON_SAVE_FRAMES")=="1" {
         let path=join_path(app.m.profile,"frame-$factor-${app.g.px}x${app.g.py}.bgra")
-        if !atomic_write(path,shown,false) {return false}
+        if !atomic_write(path,shown, .Create) {return false}
     }
     let caption=app.p.overlay.active[0].area
     let footer=area_for(app.s,SEEK)

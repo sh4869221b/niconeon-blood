@@ -107,8 +107,8 @@ priv fn profile_stage(q:Launch,stage:str) -> bool needs {Win,Callbacks,Com,std.U
     let marker=join_path(q.profile,".local-profile-fixture")
     if stage=="seed" || stage=="isolated" {
         if Win.attrs_file(wide(data))!=BAD_ATTR || Win.last_error()!=2 || Win.mkdir(wide(dir),0)==0 ||
-            !atomic_write(html,PROFILE_PAGE,false) || !atomic_write(marker,PROFILE_MARKER,false) ||
-            !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(Settings {restore_login:true}),false) {
+            !atomic_write(html,PROFILE_PAGE, .Create) || !atomic_write(marker,PROFILE_MARKER, .Create) ||
+            !atomic_write(join_path(q.profile,"settings.json"),std.json.encode(Settings {restore_login:true}), .Create) {
             log("probe=profile-not-new")
             return false
         }

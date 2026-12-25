@@ -6,20 +6,23 @@ priv struct Signing {
 }
 priv fn profile_key(profile:str) -> Vec<u8> needs {Win} {
     let path=join_path(profile,"poster.key")
-    let file=read_bytes(path,32,true)
-    if file.exists {
-        if !file.valid || file.data.len()!=32 {return []}
-        return file.data.clone()
+    let bytes = try { read_bytes(path, 32, .Profile)? } catch {
+        ReadFailure.Missing => return create_profile_key(profile, path)
+        _ => return []
     }
+    if bytes.len() != 32 { return [] }
+    move bytes
+}
+
+priv fn create_profile_key(profile: str, path: str) -> Vec<u8> needs { Win } {
     // A missing key must not silently disconnect existing NG entries.
     if Win.attrs_file(wide(join_path(profile,"posters.json")))!=BAD_ATTR || Win.last_error()!=2 {return []}
     let key=Vec.filled<u8>(32,0)
     if Win.random(0,mut key,32,2)!=0 {return []}
-    if atomic_write(path,key,false) {return key}
+    if atomic_write(path, key, .Create) {return key}
     // Two isolated workers may have opened the same new profile together.
-    let ready=read_bytes(path,32,true)
-    if ready.valid && ready.data.len()==32 {return ready.data.clone()}
-    []
+    let ready = read_bytes(path, 32, .Profile) ?? return []
+    if ready.len() == 32 { ready } else { [] }
 }
 priv fn signer(profile:str) -> Signing needs {Win} {
     let key=profile_key(profile)

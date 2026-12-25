@@ -43,7 +43,7 @@ priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe}
     if reread.doc.raw!=history.doc.raw {return false}
     log("probe=stale-write-refused")
     let broken=history.doc.raw.replace("二件目","不正な変更")
-    if broken==history.doc.raw || !atomic_write(history.doc.path,broken,true) {return false}
+    if broken==history.doc.raw || !atomic_write(history.doc.path,broken, .Replace) {return false}
     if cache_read(profile,"sm9",true,signing).data.error!=HISTORY_BAD {return false}
     if past_work(publish,0).error=="" || open_doc(history.doc.path,MAX_SIDECAR).raw!=broken {return false}
     true

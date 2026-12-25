@@ -63,7 +63,7 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let keep=join_path(root,"a.txt")
     let perm=join_path(root,"b.txt")
     let bin=join_path(root,"c.txt")
-    for file in [keep.clone(),perm.clone(),bin.clone()] {if !atomic_write(file,"synthetic",false) {return false}}
+    for file in [keep.clone(),perm.clone(),bin.clone()] {if !atomic_write(file,"synthetic", .Create) {return false}}
     let current=app.m.media.clone()
     let h=app.s.hwnd
     if !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
@@ -83,7 +83,7 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     log("probe=file-only-default-cancel-ok")
     let parent_before=app.m.lib.dir_id
     let neighbor_before=at(app.m.lib,2).id
-    if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file",true) {log("probe=replace-fixture-failed");return false}
+    if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file", .Replace) {log("probe=replace-fixture-failed");return false}
     if !test_click(mut app,ACCEPT) || !removal_idle(mut app) {log("probe=replace-did-not-finish");return false}
     if app.m.removal.failed!=1 || app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!="b.txt" {
         let parent_after=app.m.lib.dir_id

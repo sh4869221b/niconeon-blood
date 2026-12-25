@@ -89,7 +89,7 @@ priv fn pcm_fixture(q:Launch,source:FixturePCM,speed:u64) -> bool needs {Win} {
     wav.push_str("data")
     wav.push_u32_le(pcm.len().to_u32())
     wav.push_bytes(pcm)
-    if !atomic_write(join_path(q.profile,"speech-$speed.wav"),wav,false) {return false}
+    if !atomic_write(join_path(q.profile,"speech-$speed.wav"),wav, .Create) {return false}
     log("probe=pcm-$speed-${source.data.len()/4}-${pcm.len()/2}")
     true
 }
