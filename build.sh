@@ -2,7 +2,7 @@
 # Linux x64 host, Windows x64 target. ARM64 cross-check is separate.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-: "${BLOOD:?Absolute path to official blood 0.0.22}"
+: "${BLOOD:?Absolute path to the official Blood compiler}"
 : "${ZIG:?Absolute path to zig 0.14.1}"
 export ZIG
 kind="${1:-app}"
@@ -14,7 +14,13 @@ artifact=BloodNiconeon.exe
 triple=x86_64-pc-windows-msvc
 export WIN_ABI=x86_64-windows-gnu
 [[ "$BLOOD" == /* && "$ZIG" == /* ]]
-[[ "$("$BLOOD" --version)" == "blood 0.0.22 "* ]]
+# Check the supplied binary against the package pin before creating a build.
+export BLOOD_TOOLCHAIN_AUTO=0
+blood_version="$(sed -n 's/^ *toolchain: "\([0-9.]*\)"$/\1/p' "$root/source/package.blood")"
+if [[ ! "$blood_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$("$BLOOD" --version)" != "blood $blood_version "* ]]; then
+  printf 'Expected Blood %s from source/package.blood. Check BLOOD.\n' "$blood_version" >&2
+  exit 1
+fi
 [[ "$("$ZIG" version)" == "0.14.1" ]]
 work="$(mktemp -d "$root/rebuild-XXXXXX")"
 mkdir -p "$work/app" "$work/obj"
@@ -53,7 +59,7 @@ cd "$work/app"
 if [[ "$kind" == app ]]; then
   "$BLOOD" lint
   "$BLOOD" test --engine vm
-  # 0.0.22 excludes ordinary examples with --seeds. Keep both runs.
+  # --seeds excludes ordinary examples. Keep both runs.
   "$BLOOD" test --engine vm --seeds 32
 fi
 "$BLOOD" build --release --emit ir --target "$triple" -o "$work/ir"
