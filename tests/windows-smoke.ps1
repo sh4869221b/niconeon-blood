@@ -26,7 +26,13 @@ if ((Get-Content -Raw (Join-Path $dest 'COMMIT.txt')).Trim() -ne (git rev-parse 
 
 $binary = Join-Path $dest 'BloodNiconeon.exe'
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
+$source = Get-Content -LiteralPath (Join-Path $root 'source/version.blood') -Raw
+if ($source -cnotmatch '(?m)^priv const PROJECT_VERSION:str="([^"]+)"\r?$') {
+    throw 'Missing application version.'
+}
+$expectedVersion = $Matches[1]
 if ($version.ProductName -cne 'Niconeon Blood' -or $version.OriginalFilename -cne 'BloodNiconeon.exe' -or
+    $version.FileVersion -cne $expectedVersion -or $version.IsPreRelease -ne $expectedVersion.Contains('-') -or
     $version.ProductVersion -cne ($version.FileVersion + '+' + (git rev-parse HEAD))) {
     throw 'The Windows version resource does not identify this build.'
 }

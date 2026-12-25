@@ -13,7 +13,7 @@
 
 アプリ本体は Blood です。Windows API と COM は `source/win.blood`、`source/package.blood` を介して呼び出します。WebView2 上のページ内処理の出典は [NOTICES.md](../NOTICES.md) にあります。Zig は LLVM IR のコンパイル、Windows リソースの作成、同梱の Windows 向けインポートライブラリを使うリンク工程に使います。独自の C・C++・Go ヘルパー、pkg/ui、外部の再生プロセスは使いません。
 
-`tools/win-resources.sh` は同じ版の Zig の `rc` で、元の 7 サイズのアプリアイコン、試用版の版番号、コミット、[アプリケーション マニフェスト](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests)をコンパイルします。DPI 変更時は [LoadImageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-loadimagew) と [WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon) を使い、ウィンドウごとに大小を更新します。OS が長いパスを許可している場合の宣言も含みます。外部コーデックやシェルを含む全経路での長いパスの扱いは未確認です。
+`tools/win-resources.sh` は同じ版の Zig の `rc` で、元の 7 サイズのアプリアイコン、アプリの版番号、コミット、[アプリケーション マニフェスト](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests)をコンパイルします。DPI 変更時は [LoadImageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-loadimagew) と [WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon) を使い、ウィンドウごとに大小を更新します。OS が長いパスを許可している場合の宣言も含みます。外部コーデックやシェルを含む全経路での長いパスの扱いは未確認です。
 
 ## Linux で同じコミットから作る
 
@@ -86,7 +86,25 @@ $probeSha = '検査専用EXEの64桁のSHA-256'
 - 過去コメントは、実際の通信やブラウザーを使わず、検査用の架空の応答をページごとの受け取り口に渡します。検査用の時計で1 分未満の要求を拒否することを確認し、中止、複数ページの保存、次回の読み戻し、取得制限を検査します。
 - WebView2 は登録されたランタイムがある場合に `about:blank` で環境・イベント・配色・サイトデータ消去を検査します。公式サイト以外でログイン確認・取得・応答読み出しを拒否すること、架空の日本語と絵文字の応答が WebView2 から Blood まで正しく渡ることも確認します。続いて、専用の空フォルダーに置いた静的ページをテスト版専用のローカル仮想ホストで開きます。5 回の別プロセスで架空の値を保存し、再起動後の保持、別プロファイルでの分離、設定画面でのログアウト確定に続く即時終了、次回起動後の値の消去を確認します。[WebView2 が使用する保存先](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environment7)を環境作成後に照合し、プロファイルが専用フォルダーの下にあることも確認します。Cookie の読み出しや認証情報の受け渡しはありません。公式ページの応答は別途 Node で模擬します。
 
-[Actions ワークフロー](https://github.com/sh4869221b/niconeon-blood/blob/codex/blood-player/.github/workflows/windows.yml) は PR の head SHA を両方のジョブでチェックアウトし、Linux でのビルドと Windows 試験をつなぎます。中間成果物の保持は 1 日です。検査用 EXE、コンパイラー、SDK、WebView2 ランタイムは配布 ZIP の対象外です。
+## GitHub Actions からのリリース
+
+[ワークフロー](https://github.com/sh4869221b/niconeon-blood/blob/main/.github/workflows/windows.yml) は PR の head、main、バージョンタグで同じコミットを Linux でビルドし、Windows で ZIP を展開して検証します。ビルドと検証の権限は読み取り専用です。中間のテスト用アーカイブは 1 日間保持します。
+
+1. `source/version.blood` の `PROJECT_VERSION` を `X.Y.Z` にし、`docs/releases/vX.Y.Z.md` に配布要件・変更点・未確認事項を書きます。PR をレビューし、マージ後に main の `build` と `native` が成功した SHA を控えます。
+2. 検証した SHA から作る**軽量タグの push が公開操作**です。以下の変数には対象のタグと実際の 40 桁の SHA を指定します。既存タグは移動しません。
+
+```bash
+set -euo pipefail
+: "${tag:?vX.Y.Z}" "${sha:?verified main commit}"
+git fetch origin main --tags
+test "$(git rev-parse origin/main)" = "$sha"
+test "v$(git show "$sha:source/version.blood" | sed -n 's/^priv const PROJECT_VERSION:str="\([^"]*\)"$/\1/p')" = "$tag"
+git tag "$tag" "$sha"
+git push origin "refs/tags/$tag"
+```
+
+3. タグでもビルドと Windows 試験を実行します。公開ジョブだけが書き込み権限を持ちます。新規タグ、版番号、main、ZIP 内のコミット、ZIP の SHA-256 を照合し、Windows が検証した `Niconeon-Blood-win-x64.zip` と外部の `SHA256SUMS.txt` を GitHub Releases に掲載します。検査用 EXE、コンパイラー、SDK、WebView2 ランタイム、ARM64 バイナリは配布しません。
+4. 公開ページからこの 2 ファイルを新しいディレクトリに取得して `sha256sum -c SHA256SUMS.txt` を実行します。同じ SHA から再ビルドした ZIP と比較し、展開した `COMMIT.txt` と各ファイルのハッシュも照合します。ZIP 内の `SHA256SUMS.txt` は展開後のファイルを検証する別の一覧です。
 
 ## 公開コメントを 1 回だけ試す場合
 
