@@ -10,7 +10,7 @@
 | [niconico-mygo-shared v0.3.4 の main](https://github.com/sh4869221b/niconico-mygo-shared/tree/f65ac295d2f79bfcbcd0cda8c0ffdfa9a0cb33a5) | README、bounded / comment / commenttext / danmaku / density / playback / thumbnail、MyGo の Windows 実装・UI 設定、Go の Test 関数 166 件、更新・検証設定、[Issue 19 件](ISSUES.md) |
 | BloodNiconeon rc2 | Blood 0.0.22 の起点をコミット `42f3bda` に保存。音声処理・時刻と元のテストを継承。元 ZIP の識別は [出典](../NOTICES.md) を参照 |
 
-参照版のテストは動作の読み取りに使用しました。以下の結果は Blood 版に対するものです。`VM` は計算・状態・変換のテスト、`Windows` は CI の x64 版実行、`Wine` は Linux 上での x64 実行、`模擬` は合成入力による検査です。各行の右端には未確認部分も記載しています。NUCBOX は [前の候補 7837bf3 の再生確認](VERIFICATION.md) までです。今回の ZIP に対する実機の結果は [確認票](NUCBOX.md) に分けて記録します。
+参照版のテストは動作の読み取りに使用しました。以下の結果は Blood 版に対するものです。`VM` は計算・状態・変換のテスト、`Windows` は CI の x64 版実行、`Wine` は Linux 上での x64 実行、`模擬` は合成入力による検査です。各行の右端には未確認部分も記載しています。NUCBOX で確認した範囲は [版ごとの検証記録](VERIFICATION.md) にまとめています。新しいビルドでの再確認には [確認票](NUCBOX.md) を使います。
 
 ## 視聴と操作
 
@@ -56,6 +56,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 項目 | 対応・制約 |
 | --- | --- |
 | テーマ・拡大表示 | `mygo/internal/windows/system.go` と `mygo/ui/preferences.go` の設定項目を調査。`theme`、`paint`、`ui`、`dialogs`、`web_session` でシステム・ライト・ダーク、選択と非アクティブ、ヒント、スクロールバー、フォーカス、入力、DWM、アクセント色、文字サイズ、コントラスト、動き・透明効果を扱う。[画面](UI.md) は Wine の 96 / 144 DPI と Windows CI の 100% / 150% 描画。Windows 実機での配色変更と DPI 移動は未確認 |
+| 読み上げ・操作支援 | 8f4487d の実機確認では Windows UI Automation でウィンドウ名を取得できましたが、独自描画の各操作部を個別に取得できませんでした。画面読み上げなどの支援機能には制約があります。 |
 | アプリアイコンと版 | `app_icon.go` の 7 サイズの画像を保持。EXE のアイコン・製品バージョン、各ウィンドウの大小アイコンを検査 |
 | 設定・診断とライセンス | `settings*.go`、`profile_windows.go`、`diagnostics.go`、`app_about_window.go` を参照。`storage`、`settings`、`info`、`license_view`。試用先の分離、破損時の保護、診断表示とコピー、ライセンス閲覧。Go 版のプロファイル、NG やログインを自動移行しない |
 | 描画に関する既存の実装 | 共有版の先読みや配置再利用を調査。Blood 版では可視範囲のレイアウト保持、固定コメントの先読み、再構築開始点と混雑時の計算を制限。共有版のバックグラウンド区間計算や全ベンチマークの同等性は未検証 |
