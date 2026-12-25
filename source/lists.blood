@@ -217,8 +217,11 @@ priv fn rule_action(mut app:App,mut d:Dialog,id:u64) needs {Win} {
     let remove=id>=RULE_DEL_ID && id<RULE_DEL_ID+app.rules.patterns.len()
     if id!=APPLY && !remove {return}
     let number=if remove {id-RULE_DEL_ID+1} else {d.editing}
-    let problem=change_rule(mut app,number,d.text,remove)
-    if problem!="" {say(mut d,problem,true);return}
+    let change = try change_rule(mut app, number, d.text, remove)
+    if change is .Err(issue) {
+        say(mut d, filter_message(issue), true)
+        return
+    }
     let n=app.rules.patterns.len()
     d.selected=if number==0 {n-1} else {number-1}
     d.count=n

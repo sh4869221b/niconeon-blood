@@ -51,9 +51,11 @@ priv fn apply_filters(mut app:App) {
     app.rules.hidden_text=0
     for r in app.m.all {
         if !app.m.demo {
-            let hidden=exclusion(app.rules,r)
-            if hidden==1 {app.rules.hidden_text+=1;continue}
-            if hidden==2 {app.rules.hidden_posters+=1;continue}
+            match exclusion(app.rules, r) {
+                .HiddenText => { app.rules.hidden_text += 1; continue }
+                .HiddenPoster => { app.rules.hidden_posters += 1; continue }
+                .Shown => {}
+            }
         }
         if r.invisible || formatted(r.body, .Overlay)=="" {continue}
         app.m.rows.push(r.clone())

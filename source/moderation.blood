@@ -26,39 +26,37 @@ priv struct Moderation {
     invalid_posters:bool=false
     invalid_rules:bool=false
 }
-priv fn pattern_problem(text:str) -> str {
-    if blank_text(text) {return "正規表現を入力してください"}
-    let count=0u64
+priv fn validate_pattern(text: str) fails { FilterIssue } {
+    if blank_text(text) { fail .Blank }
+    let count = 0u64
     for c in text.chars() {
-        if c<32 || (c>=127 && c<=159) {return "制御文字を含まない 1 行の式にしてください"}
-        count+=1
-        if count>128 {return "正規表現は 128 文字までです"}
+        if c < 32 || (c >= 127 && c <= 159) { fail .Control }
+        count += 1
+        if count > 128 { fail .TooLong }
     }
-    ""
 }
-priv fn compile_one(mut dest:Vec<regex.Matcher>,text:str) -> str fails {regex.Refused} {
-    let valid=pattern_problem(text)
-    if valid!="" {return valid}
-    let pat=filter_pattern(text)
-    if pat.error!="" {return pat.error}
-    let ast=regex.parse_runtime(pat.text)?
-    if ast.info().has_lookaround {return "先読み・後読みは使えません"}
-    let re=regex.Matcher.from_parsed(ast,regex.CompileOptions {budget:.Runtime})?
-    dest.push(move re)
-    ""
-}
-priv fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
-    try {compile_one(mut dest,text)?} catch {
-        regex.Refused {from,why,..}=> {
-            if why.contains("class") || why.contains("bracket") {return "角括弧 [ ] と文字の範囲を確認してください"}
-            if why.contains("group") || why.contains("paren") {return "括弧 ( ) の組を確認してください"}
-            if why.contains("escape") {return "エスケープ記号を確認してください"}
-            if why.contains("repeat") {return "繰り返し記号と回数を確認してください"}
-            if filter_pattern(text).text!=text {return BAD_PATTERN}
-            "式の ${from+1} バイト目付近を確認してください"
+
+priv fn compile_rule(text: str) -> regex.Matcher fails { FilterIssue } {
+    validate_pattern(text)?
+    let translated = filter_pattern(text)?
+    try {
+        let ast = regex.parse_runtime(translated)?
+        if ast.info().has_lookaround { fail .Lookaround }
+        regex.Matcher.from_parsed(ast, regex.CompileOptions { budget: .Runtime })?
+    } catch {
+        regex.Refused { from, why, .. } => {
+            if why.contains("class") || why.contains("bracket") { fail .Brackets }
+            if why.contains("group") || why.contains("paren") { fail .Group }
+            if why.contains("escape") { fail .Escape }
+            if why.contains("repeat") { fail .Repeat }
+            // Byte offsets in an expanded shorthand are not editor offsets.
+            if translated != text { fail .Translated }
+            fail .Offset(from)
         }
+        _ => ?
     }
 }
+
 priv fn valid_posters(values:[str]) -> bool {
     if values.len()>MAX_BLOCKED {return false}
     let seen:Set<str> = Set.new()
@@ -81,12 +79,13 @@ priv fn read_posters(mut m:Moderation,profile:str) -> bool needs {Win} {
     if !m.posters.writable {return false}
     if m.posters.raw=="" {return true}
     if !(bounded_array(m.posters.raw,"entries",MAX_BLOCKED) ?? false) {return false}
-    let doc:PosterDoc=std.json.decode(m.posters.raw) ?? PosterDoc {version:0,entries:[],tag:""}
+    let doc: PosterDoc = std.json.decode(m.posters.raw) ?? return false
     if doc.version!=1 || !valid_posters(doc.entries) {return false}
     let key=signer(profile)
     defer {close_signer(mut key)}
     if !authenticated(key,"posters/v1",std.json.encode(doc.entries),doc.tag) {return false}
-    m.entries=doc.entries.clone()
+    let PosterDoc { entries, .. } = move doc
+    m.entries = move entries
     reindex(mut m)
     true
 }
@@ -95,15 +94,18 @@ priv fn read_rules(mut m:Moderation,profile:str) -> bool needs {Win} {
     if !m.rules.writable {return false}
     if m.rules.raw=="" {return true}
     if !(bounded_array(m.rules.raw,"patterns",MAX_FILTERS) ?? false) {return false}
-    let doc:RuleDoc=std.json.decode(m.rules.raw) ?? RuleDoc {version:0,patterns:[]}
+    let doc: RuleDoc = std.json.decode(m.rules.raw) ?? return false
     if doc.version!=1 {return false}
     let rules:Vec<regex.Matcher>=[]
     let seen:Set<str> = Set.new()
     for text in doc.patterns {
-        if !seen.insert_str_view(text) || parse_rule(mut rules,text)!="" {return false}
+        if !seen.insert_str_view(text) { return false }
+        let rule = compile_rule(text) ?? return false
+        rules.push(move rule)
     }
     m.compiled=move rules
-    m.patterns=doc.patterns.clone()
+    let RuleDoc { patterns, .. } = move doc
+    m.patterns = move patterns
     true
 }
 priv fn load_moderation(mut app:App) needs {Win} {
@@ -118,11 +120,15 @@ priv fn load_moderation(mut app:App) needs {Win} {
         tell(mut app.m,BAD_FILTERS,true)
     }
 }
-priv fn exclusion(m:Moderation,r:Comment) -> u64 {
-    for re in m.compiled {if regex.is_match(re,r.body) {return 1}}
-    if r.poster!="" && (m.invalid_posters || m.blocked.contains(r.poster)) {return 2}
-    0
+@derive(Copy)
+priv enum Visibility { Shown, HiddenText, HiddenPoster }
+
+priv fn exclusion(m: Moderation, r: Comment) -> Visibility {
+    for re in m.compiled { if regex.is_match(re, r.body) { return .HiddenText } }
+    if r.poster != "" && (m.invalid_posters || m.blocked.contains(r.poster)) { return .HiddenPoster }
+    .Shown
 }
+
 priv fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
     if !token_valid(token) {return "投稿者を識別できないコメントです"}
     if app.rules.invalid_posters {return BAD_POSTERS}
@@ -136,7 +142,8 @@ priv fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
     if !hash_string(tag) {return SAVE_POSTERS}
     let doc=PosterDoc {version:1,entries:move values,tag}
     if !save_doc(mut app.rules.posters,std.json.encode(doc)) {return SAVE_POSTERS}
-    app.rules.entries=doc.entries.clone()
+    let PosterDoc { entries, .. } = move doc
+    app.rules.entries = move entries
     reindex(mut app.rules)
     if block {app.m.undo=token.clone()} else if app.m.undo==token {app.m.undo=""}
     apply_filters(mut app)
@@ -149,46 +156,98 @@ priv fn poster_action(mut app:App,token:str,block:bool) needs {Win} {
     else {tell(mut app.m,if block {"NGに登録しました   Ctrl+Z で取り消す"} else {"NGを解除しました"},false)}
     app.s.dirty=true
 }
-priv fn change_rule(mut app:App,number:u64,text:str,remove:bool) -> str needs {Win} {
-    if app.rules.invalid_rules {return BAD_FILTERS}
-    if number>app.rules.patterns.len() || (remove && number==0) {return "式を選択してください"}
-    if number==0 && app.rules.patterns.len()>=MAX_FILTERS {return "正規表現は 32 件までです"}
-    let values=app.rules.patterns.clone()
-    let changed:Vec<regex.Matcher>=[]
-    if remove {let _=values.try_remove(number-1)}
-    else {
-        if values.contains(text) {return "同じ式が登録されています"}
-        let problem=parse_rule(mut changed,text)
-        if problem!="" {return problem}
-        if number==0 {values.push(text.clone())} else {values[number-1]=text.clone()}
+/// A compiled matcher and the edit that owns it travel together. The UI
+/// numbers edits from one, with zero for an insertion. No matcher is
+/// published until save_doc has committed the original pattern text.
+priv enum RuleEdit {
+    Delete(u64)
+    Append(regex.Matcher)
+    Replace { index: u64, rule: regex.Matcher }
+}
+
+priv fn stage_rule(mut patterns: Vec<str>, number: u64, text: str, remove: bool) -> RuleEdit
+    fails { FilterIssue }
+{
+    if number > patterns.len() || (remove && number == 0) { fail .MissingRule }
+    if remove {
+        let _ = patterns.try_remove(number - 1)
+        return .Delete(number - 1)
     }
-    let doc=RuleDoc {version:1,patterns:move values}
-    if !save_doc(mut app.rules.rules,std.json.encode(doc)) {return SAVE_FILTERS}
-    if remove {let _=app.rules.compiled.try_remove(number-1)}
-    else if changed.try_remove(0) is .Some(re) {
-        if number==0 {app.rules.compiled.push(move re)}
-        else {app.rules.compiled[number-1]=move re}
+    if number == 0 && patterns.len() >= MAX_FILTERS { fail .TooMany }
+    if patterns.contains(text) { fail .Duplicate }
+    let rule = compile_rule(text)?
+    if number == 0 {
+        patterns.push(text.clone())
+        return .Append(move rule)
     }
-    app.rules.patterns=doc.patterns.clone()
+    patterns[number - 1] = text.clone()
+    .Replace { index: number - 1, rule: move rule }
+}
+
+priv fn commit_rule(mut rules: Moderation, move doc: RuleDoc, move edit: RuleEdit) {
+    match edit {
+        .Delete(index) => { let _ = rules.compiled.try_remove(index) }
+        .Append(rule) => rules.compiled.push(move rule)
+        .Replace { index, rule } => rules.compiled[index] = move rule
+    }
+    let RuleDoc { patterns, .. } = move doc
+    rules.patterns = move patterns
+}
+
+priv fn change_rule(mut app: App, number: u64, text: str, remove: bool) needs { Win } fails { FilterIssue } {
+    if app.rules.invalid_rules { fail .InvalidFile }
+    let doc = RuleDoc { version: 1, patterns: app.rules.patterns.clone() }
+    let edit = stage_rule(mut doc.patterns, number, text, remove)?
+    if !save_doc(mut app.rules.rules, std.json.encode(doc)) { fail .Save }
+    commit_rule(mut app.rules, move doc, move edit)
     apply_filters(mut app)
     refresh_badge(mut app)
-    ""
 }
+
 test "profile-specific NG token validation and Unicode pattern limits" {
     let token="u${std.text.repeat("a",64)}"
     assert valid_posters([token.clone()])
     assert !valid_posters([token.clone(),token.clone()]) && !valid_posters(["1234"])
-    assert pattern_problem("　")!="" && pattern_problem("a\nb")!=""
-    assert pattern_problem(std.text.repeat("字",128))=="" && pattern_problem(std.text.repeat("字",129))!=""
+    assert (try validate_pattern("　")) is .Err(.Blank)
+    assert (try validate_pattern("a\nb")) is .Err(.Control)
+    validate_pattern(std.text.repeat("字", 128))?
+    assert (try validate_pattern(std.text.repeat("字", 129))) is .Err(.TooLong)
     assert token_label(token)=="全動画  aaaaaaaa"
 }
 test "regular expressions run on original bodies before NG checks" {
     let m=Moderation {}
-    assert parse_rule(mut m.compiled,"^予告[0-9]+$")==""
-    assert parse_rule(mut m.compiled,"(?i)spoiler")==""
-    assert exclusion(m,Comment {body:"予告12",ms:4})==1
-    assert exclusion(m,Comment {body:"予告編",ms:4})==0
-    assert exclusion(m,Comment {body:"長い文章 SPOILER",ms:4})==1
-    assert parse_rule(mut m.compiled,"[")!="" && parse_rule(mut m.compiled,"(?!a)b")!=""
+    m.compiled.push(compile_rule("^予告[0-9]+$")?)
+    m.compiled.push(compile_rule("(?i)spoiler")?)
+    assert exclusion(m,Comment {body:"予告12",ms:4}) is .HiddenText
+    assert exclusion(m,Comment {body:"予告編",ms:4}) is .Shown
+    assert exclusion(m,Comment {body:"長い文章 SPOILER",ms:4}) is .HiddenText
+    assert (try compile_rule("[")) is .Err(_)
+    assert (try compile_rule("(?!a)b")) is .Err(_)
     assert m.compiled.len()==2
+}
+
+test "a staged rule keeps the old matcher until commit and rejects invalid edits atomically" {
+    let rules = Moderation {}
+    let initial = RuleDoc { version: 1, patterns: [] }
+    let original = r#"^\Q[最初]\E\d+$"#
+    let add = stage_rule(mut initial.patterns, 0, original, false)?
+    assert rules.compiled.len() == 0 && rules.patterns.len() == 0
+    commit_rule(mut rules, move initial, move add)
+    let line = Comment { ms: 0, body: "[最初]123", poster: "test" }
+    assert exclusion(rules, line) is .HiddenText
+    let next = RuleDoc { version: 1, patterns: rules.patterns.clone() }
+    assert (try stage_rule(mut next.patterns, 1, "a**", false)) is .Err(.Repeated)
+    assert (try stage_rule(mut next.patterns, 0, original, false)) is .Err(.Duplicate)
+    assert (try stage_rule(mut next.patterns, 0, "", true)) is .Err(.MissingRule)
+    assert next.patterns == rules.patterns
+    let replace = stage_rule(mut next.patterns, 1, "第２話", false)?
+    assert rules.patterns[0] == original && exclusion(rules, line) is .HiddenText
+    commit_rule(mut rules, move next, move replace)
+    assert exclusion(rules, line) is .Shown
+    let last = RuleDoc { version: 1, patterns: rules.patterns.clone() }
+    let delete = stage_rule(mut last.patterns, 1, "", true)?
+    commit_rule(mut rules, move last, move delete)
+    assert rules.patterns.len() == 0 && rules.compiled.len() == 0
+    rules.invalid_posters = true
+    assert exclusion(rules, line) is .HiddenPoster
 }
