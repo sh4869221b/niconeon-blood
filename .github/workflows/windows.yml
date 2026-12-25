@@ -171,8 +171,8 @@ jobs:
           }
           Invoke-TestScoop bucket add sh4869221b https://github.com/sh4869221b/scoop-bucket
           $bucket = "$env:SCOOP/buckets/sh4869221b"
-          if ('codex/add-niconeon-blood' -ne 'master') {
-              git -C $bucket checkout --detach 'origin/codex/add-niconeon-blood'
+          if ('master' -ne 'master') {
+              git -C $bucket checkout --detach 'origin/master'
               if ($LASTEXITCODE -ne 0) { throw 'Bucket checkout' }
           }
           $path = "$bucket/bucket/niconeon-blood.json"
@@ -186,7 +186,7 @@ jobs:
           $profileDir = Join-Path $root 'isolated'
           if ((Test-Path $shortcut) -or (Test-Path $shim)) { throw 'Expected an empty test machine' }
           try {
-              Invoke-TestScoop install sh4869221b/niconeon-blood --no-update-scoop --independent
+              Invoke-TestScoop install sh4869221b/niconeon-blood --no-update-scoop
               $record = Get-Content "$app/scoop-install.json" -Raw | ConvertFrom-Json
               if ($record.architecture -ne '64bit' -or $record.bucket -ne 'sh4869221b') { throw 'Installation record' }
               if ((Get-Content "$app/COMMIT.txt" -Raw).Trim() -cne '876e7d91e1ad2eb63bd385d8f4d7b10d658a8dbb') { throw 'Wrong release commit' }
@@ -253,6 +253,28 @@ jobs:
               if (!$seen -or $running.Count -gt 0 -or !$settings.offline -or $settings.speed -ne 125) { throw 'Shortcut launch with default profile failed' }
               if ((Get-Content "$profileDir/NiconeonBlood/settings.json" -Raw | ConvertFrom-Json).speed -ne 100) { throw 'Profiles were not isolated' }
               Write-Host 'verified=start-menu-lnk-default-profile-independent'
+
+              # reset reads the saved JSON without re-running pre_install.
+              # Test its effect separately and verify how to start the demo after it.
+              Invoke-TestScoop reset niconeon-blood
+              $afterReset = ((Get-Content "$env:SCOOP/shims/niconeon-blood.shim" -Raw).Trim() -replace '^path = "','') -replace '"$',''
+              $normal = Join-Path $env:SCOOP 'apps/niconeon-blood/0.1.0/BloodNiconeon.exe'
+              foreach ($entry in @($afterReset, $normal)) {
+                  if ((Get-FileHash $entry).Hash -ne $hash) { throw 'Unexpected binary after reset' }
+                  $start.FileName = $entry
+                  $child = [Diagnostics.Process]::Start($start)
+                  $out = $child.StandardOutput.ReadToEndAsync()
+                  $err = $child.StandardError.ReadToEndAsync()
+                  if (!$child.WaitForExit(45000)) { throw 'Timeout after reset' }
+                  $trace = $out.GetAwaiter().GetResult()
+                  $junction = $entry -like '*\current\*'
+                  $ok = $trace -match '(?m)^event=tick .*length_ms=16000 .*cues=12 .*visible_max=[1-9]'
+                  $denied = $trace -match 'startup=stage route=5 stage=5'
+                  Write-Host "AfterReset junction=$junction demoWith12Cues=$ok inputRejected=$denied"
+                  if (!$ok -and $junction -and $denied) {
+                      Write-Host '::notice::Scoop reset restored a junction. Use the version directory for the bundled demo.'
+                  } elseif (!$ok -or $child.ExitCode -ne 0) { throw 'Demo failed from the installed version directory' }
+              }
           } finally {
               if (Test-Path "$env:SCOOP/apps/niconeon-blood") { Invoke-TestScoop uninstall niconeon-blood }
           }
