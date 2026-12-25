@@ -175,7 +175,7 @@ priv fn draw_drawer_edge(mut s:Screen,panel:Rect,m:Model) needs {Com,std.Unsafe}
         box(s.paint,area,s.palette.bar)
         let msg=if m.pending!="" {"動画を準備しています…"} else {m.notice.clone()}
         fit_label(mut s,inset(area,6.0),msg,12.0,if m.pending!="" {s.palette.muted} else {s.palette.danger},false)
-        hit(mut s,901,area,msg,false)
+        hit(mut s,DISMISS_NOTICE,area,msg,false)
     }
 }
 priv fn draw_library(mut s:Screen,m:Model,r:Rect,images:Images) needs { Win,Com,std.Unsafe } {

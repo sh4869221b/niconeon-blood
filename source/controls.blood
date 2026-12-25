@@ -73,13 +73,13 @@ priv fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source
         draw_text(mut s,rect(x+33.0,5.0,maxf(1.0,r.w-200.0),44.0),"Niconeon",18.0,t.text,0,true)
     } else {
         let name = basename(m.media).to_owned()
-        let text_area=header_title(r,x,m.full,m.dragging==NG_DROP)
+        let text_area=header_title(r,x,m.full,m.drag is .Poster(_))
         // Preserve the title width, source/count and priority of warnings.
         // On narrow screens the full identity is in the link hint and list.
         let account=playback_identity(m,web)
         let need=if account=="" {0.0f32} else {text_glyph(mut s,account,11.5,false).w+25.0}
         let available=text_area
-        let link=need>0.0 && text_area.w>=need+150.0 && !warning && m.dragging!=NG_DROP
+        let link=need>0.0 && text_area.w>=need+150.0 && !warning && !(m.drag is .Poster(_))
         if link {available.w-=need+8.0}
         let basic=source_status(m,link)
         let detailed="$basic${m.hidden_counts}"
@@ -92,12 +92,12 @@ priv fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool,warning:bool,source
             if link {identity_link(mut s,rect(right(source)+8.0,source.y,need,source.h),account)}
         }
         fit_label(mut s,text_area,name,14.0,t.text,true)
-        hit(mut s,902,text_area,name,false)
+        hit(mut s,TITLE_HINT,text_area,name,false)
     }
-    if m.dragging==NG_DROP {
+    if m.drag is .Poster(poster) {
         let target=rect(right(r)-159.0,7.0,147.0,40.0)
-        let hot=s.hot==NG_DROP && token_valid(m.poster)
-        let allow=token_valid(m.poster)
+        let allow = token_valid(poster)
+        let hot = s.hot == NG_DROP && allow
         let message=if allow {"NGにドロップ"} else {"投稿者情報なし"}
         pill(p,target,8.0,if hot {t.danger} else {t.raised})
         outline(p,target,8.0,1.6,t.danger)
@@ -151,7 +151,7 @@ priv fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:b
     let track=rect(r.x+18.0,r.y+1.0,r.w-36.0,34.0)
     let y=bottom(track)-6.0
     let duration_ms=t.length/10000
-    let time=if m.dragging==SEEK {m.scrub/10000} else {t.media/10000}
+    let time = preview_time(m.drag, t.media)/10000
     let progress=if duration_ms>0 {boundf(time.to_f32()/duration_ms.to_f32(),0.0,1.0)} else {0.0f32}
     let pos=track.x+track.w*progress
     if ready && m.config.density && m.heat.max>0 && m.heat.length>0 {
@@ -171,7 +171,7 @@ priv fn seek_bar(mut s:Screen,m:Model,flow:CommentFlow,r:Rect,t:Timeline,ready:b
     circle(p,pos,y,if s.hot==SEEK || s.down==SEEK {7.0f32} else {5.0f32},theme.accent)
     hit(mut s,SEEK,track,"再生位置",true)
     focus_ring(s,SEEK,track)
-    if s.hot==SEEK || m.dragging==SEEK {
+    if s.hot==SEEK || m.drag is .Seek { .. } {
         let preview=slider_value(track,s.x,duration_ms)
         let text=if m.config.density {density_status(m,flow,preview)} else {time_text(preview)}
         let w=minf(track.w,text_glyph(mut s,text,13.0,false).w+24.0)
@@ -213,7 +213,7 @@ priv fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playbac
         play_mark(p,cx(play),cy(play),10.0,t.muted)
         hit(mut s,OPEN,play,"動画を開く",false)
     }
-    let now=if m.dragging==SEEK {m.scrub} else {playback.t.media}
+    let now = preview_time(m.drag, playback.t.media)
     let stamp="${time_text(now/10000)}   /   ${time_text(playback.t.length/10000)}"
     let stamp_r=rect(x+168.0,y,minf(170.0,r.w-190.0),36.0)
     label(mut s,stamp_r,stamp,if f.compact {12.0f32} else {14.0f32},t.text)
@@ -236,7 +236,7 @@ priv fn transport(mut s:Screen,m:Model,flow:CommentFlow,f:Frame,playback:Playbac
 priv fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     let t=s.palette
     // The preview occupies the status strip, including in the compact layout.
-    if s.hot==SEEK || m.dragging==SEEK {return}
+    if s.hot==SEEK || m.drag is .Seek { .. } {return}
     let text=if m.pending!="" {"準備中   ${basename(m.pending)}"} else if m.notice!="" {m.notice.clone()}
         else if area_for(s,COMMENT_LIST).w==0.0 {source_status(m,false)} else {""}
     if text=="" { return }
@@ -248,7 +248,7 @@ priv fn status_bar(mut s:Screen,m:Model,f:Frame) needs { Com,std.Unsafe } {
     let danger=m.problem && m.notice!=""
     circle(s.paint,r.x+11.0,cy(r),3.0,if t.contrast {t.text} else if danger {0xff9393u32} else {0x59e3c0u32})
     fit_label(mut s,rect(r.x+21.0,r.y,w-29.0,28.0),text,12.0,if t.contrast {t.text} else if danger {0xffb7b7u32} else {0xe6f3ffu32},false)
-    hit(mut s,901,r,text,false)
+    hit(mut s,DISMISS_NOTICE,r,text,false)
 }
 
 test "narrow player status keeps the source and actual count above the video" {

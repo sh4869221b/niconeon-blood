@@ -11,7 +11,7 @@ priv fn drag_to(mut app:App,id:u64,dx:f32,dy:f32) -> bool needs {Win,Callbacks,C
     let h=app.s.hwnd
     if Win.post(h,0x200,0,a)==0 || Win.post(h,0x201,1,a)==0 || Win.post(h,0x200,1,b)==0 ||
        Win.post(h,0x202,0,b)==0 {return false}
-    advance_test(mut app,85) && app.m.dragging==0
+    advance_test(mut app,85) && app.m.drag is .Idle
 }
 priv fn click_option(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let .Some(page) = menu_page(kind) else { return false }

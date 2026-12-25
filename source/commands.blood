@@ -171,7 +171,7 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         return
     }
     if id==CANCEL {
-        if app.m.dragging!=0 || app.s.down!=0 {cancel_drag(mut app)}
+        if !(app.m.drag is .Idle) || app.s.down!=0 {cancel_drag(mut app)}
         else if app.m.full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
         else if app.m.pending!="" {cancel_open(mut app)}
         else if app.m.drawer && app.s.width<NARROW_WINDOW {toggle_panel(mut app,false)}
@@ -272,7 +272,7 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         let _=set_rate(mut app,v)
         return
     } else if id==TOGGLE_COMMENTS || id==OFFLINE || id==DENSITY {toggle_comments_setting(mut app,id)}
-    else if id==901 {app.m.notice="";return}
+    else if id==DISMISS_NOTICE {app.m.notice="";return}
     else {app.request = ui_request(id);return}
     mark_dirty(mut app)
 }

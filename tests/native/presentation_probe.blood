@@ -36,9 +36,9 @@ priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsaf
     let from=local_point(app.s,cx(area),cy(area))
     let mid=local_point(app.s,cx(area)+10.0,cy(area)+8.0)
     if Win.post(h,0x200,0,from)==0 || Win.post(h,0x201,1,from)==0 || Win.post(h,0x200,1,mid)==0 {return false}
-    if !advance_test(mut app,80) || app.m.dragging!=NG_DROP || !in_window(app.s,NG_DROP) {return false}
+    if !advance_test(mut app,80) || !(app.m.drag is .Poster(_)) || !in_window(app.s,NG_DROP) {return false}
     key_main(mut app, KeyStroke { key: 121, shift: true })
-    if app.m.popup.kind != .Closed || app.m.dragging!=NG_DROP || Win.get_capture()!=h {return false}
+    if app.m.popup.kind != .Closed || !(app.m.drag is .Poster(_)) || Win.get_capture()!=h {return false}
     log("probe=drag-owns-context-shortcut-ok")
     let target=area_for(app.s,NG_DROP)
     let to=local_point(app.s,cx(target),cy(target))
