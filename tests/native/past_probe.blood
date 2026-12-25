@@ -23,9 +23,9 @@ fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs {Win,
     if app.flow.past.phase!=PAST_PENDING || app.flow.want_online {return false}
     service_past(mut app)
     if !finish_past_worker(mut app,PAST_BASE) {return false}
-    if app.flow.write.thread==0 || Win.wait(app.flow.write.thread,15000)!=0 {return false}
+    if app.saves.active.thread==0 || Win.wait(app.saves.active.thread,15000)!=0 {return false}
     service_comments(mut app)
-    app.flow.job.thread==0 && app.flow.write.thread==0
+    app.flow.job.thread==0 && app.saves.active.thread==0
 }
 fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     if app.flow.past.phase!=PAST_DELAY || app.web.view!=0 || app.flow.past.page>1 {return false}

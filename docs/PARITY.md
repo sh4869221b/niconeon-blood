@@ -41,7 +41,7 @@ Blood 列には `source/` 内のファイル名を拡張子なしで記載して
 | 操作・参照元 | Blood の対応 | 検証・残る確認 |
 | --- | --- | --- |
 | 同名・手動の yt-dlp JSON。`app_local_comments.go`、`local_comments*.go`、共有 bounded | `decode`、`style`、`jobs`、`comment_flow`。UTF-8/BOM、配列、ID 矛盾、破損、サイズと件数。自動でのオンライン代替を抑止 | VM と Windows。破損・空・ID・形式・表示状態を検査 |
-| 公開取得、キャッシュ、オフライン。`comments.go`、`comment_cache.go`、`app_offline_test.go`、共有 comment | `http`、`comments`、`cache`、`identity`、`comment_flow`。WinHTTP で応答の対象・範囲を検査。先に有効な保存分を表示し、失敗時も維持 | VM、Windows の合成コメント、キャッシュ破損・古い更新・競合。Wine で公開 API の取得・解析を 1 回確認 |
+| 公開取得、キャッシュ、オフライン。`comments.go`、`comment_cache.go`、`app_offline_test.go`、共有 comment | `http`、`comments`、`cache`、`snapshot_writes`、`identity`、`comment_flow`。WinHTTP で応答の対象・範囲を検査。先に有効な保存分を表示し、失敗時も維持 | VM、Windows の合成コメント、キャッシュ破損・古い更新・競合。Wine で公開 API の取得・解析を 1 回確認 |
 | 追加・履歴表示・差分更新。`app_comment_history.go`、`comment_history.go` | `cache`、`identity`、`lists`、`comment_flow`。動画・スレッドと投稿の識別情報で重複を防ぎ、成功時に一覧と密度を更新 | VM、Windows の保存・読み戻し・取り消し。模擬応答で ID 入力、履歴追加・再表示・NG 後の密度、表示中の投稿者変更を検査。サービスとの一連の操作は未確認 |
 | 公式ログイン、再確認、ログアウト。`past_login*.go`、MyGo の WebView2 | `web_host`、`web_callbacks`、`web_session`、`account`。公式ページに限定した専用プロファイル。前回の結果と目標に従って再確認。消去未完了時は再開を抑止 | Windows で初期化・配色、ローカルページによる別プロセス間の保持・分離、設定からのログアウト確定直後の終了と消去を検査。実アカウントの認証・再起動後の再確認・ログアウトは未確認 |
 | 目標件数、取得停止と再開制限。`past_comments.go`、`past_page.js`、`past_pages_test.go` | `official_page`、`web_script`、`past_history`、`past_flow`。目標 0～1,200。1 分以上、最大 3 ページ、各 500 件まで。拒否・集中・重複・不正な範囲・取消で停止 | Node と VM の模擬応答、Windows の保存検査。ページごとの要求と応答の一致、未保存と保存済みの別表示、中止、模擬の取得制限を検査。本人のアカウントでの取得は未確認 |

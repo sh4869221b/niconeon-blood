@@ -62,6 +62,7 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,FrameRea
     log("probe=com-handlers-ok")
     if !probe_comment_data(q.profile) {log("probe=history-failed");return 5u8}
     log("probe=cache-and-history-ok")
+    if !probe_saves(q.profile) {log("probe=snapshot-writes-failed");return 14u8}
     if !probe_web(q.profile) {log("probe=webview2-failed");return 6u8}
     if q.media!="" && !probe_player(q) {log("probe=player-failed");return 7u8}
     log("probe=complete")

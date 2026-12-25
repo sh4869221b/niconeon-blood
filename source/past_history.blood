@@ -129,6 +129,9 @@ fn fits_history(video:str,rows:Vec<Comment>) -> bool {
     std.json.encode(sample).len()<=MAX_SIDECAR
 }
 fn past_work(input:PastPayload,stop:u64) -> PastResponse needs {Win} {
+    past_guarded(input,stop,0)
+}
+fn past_guarded(input:PastPayload,stop:u64,gate:u64) -> PastResponse needs {Win} {
     if !valid_id(input.video) || cancelled(stop) {return PastResponse {error:OP_CANCELLED}}
     let s=signer(input.profile)
     defer {close_signer(mut s)}
@@ -154,7 +157,7 @@ fn past_work(input:PastPayload,stop:u64) -> PastResponse needs {Win} {
         return merged
     }
     if input.action!=PAST_PUBLISH || !authenticated(s,domain,base.doc.raw,input.tag) ||
-       !cache_write(mut base,input.video,true,input.rows,s,stop) {return PastResponse {error:HISTORY_FAILED}}
+       !cache_write(mut base,input.video,true,input.rows,s,CommitGuard {stop,gate}) {return PastResponse {error:HISTORY_FAILED}}
     PastResponse {count:input.rows.len()}
 }
 @c_fn("bn_past")
@@ -163,7 +166,7 @@ pub fn past_worker(p:u64) -> u32 {
         let stop=std.ffi.Ptr.from_raw<u64>(p).read()
         let input=std.json.decode_bytes<PastPayload>(input_copy(p)) ?? PastPayload {action:0,profile:"",video:""}
         if cancelled(stop) || input.action==0 {return 1u32}
-        let result=past_work(input,stop)
+        let result=past_guarded(input,stop,p+COMMIT_LOCK)
         if !cancelled(stop) {publish_result(p,std.json.encode(result))}
         0u32
     }}

@@ -84,7 +84,7 @@ fn reading_header(mut d:Dialog,app:App,b:Rect) needs {Com,std.Unsafe} {
     if app.flow.past.phase==PAST_PUBLISH {
         option_hint(mut d.s,y,"保存が終わると一覧と密度を更新します")
     } else if app.flow.past.phase!=0 {button(mut d.s,CANCEL_PAST,rect(20.0,y,164.0,30.0),"更新をキャンセル",true)}
-    else if app.flow.job.thread!=0 {
+    else if lookup_busy(app.flow) {
         button(mut d.s,CANCEL_FETCH,rect(20.0,y,115.0,30.0),"取得を中止",false)
     } else if valid_id(app.m.video_id) && app.m.media!="" && !app.m.demo {
         let x=20.0f32
@@ -113,7 +113,7 @@ fn draw_reading(mut d:Dialog,app:App,body:Rect) needs {Com,std.Unsafe} {
     if d.tab==0 && count!=0 && (fresh || d.first_batch) {center_row(mut d,nearby(app.m.rows,app.p.t.media/10000))}
     d.first_batch=count==0
     if count==0 {
-        let text=if d.tab==1 {"NGユーザーはいません"} else if app.flow.job.thread!=0 {"コメントを確認しています…"} else {"表示できるコメントはありません"}
+        let text=if d.tab==1 {"NGユーザーはいません"} else {empty_reading(app.m,app.flow)}
         draw_text(mut d.s,r,text,14.0,d.s.palette.muted,1,false)
         return
     }
@@ -236,4 +236,31 @@ test "reading window opens near recorded time and handles empty or repeated rows
     assert d.top==9 && d.selected==12
     center_row(mut d,24)
     assert d.top==18 && d.selected==24
+}
+
+fn empty_reading(m:Model,flow:CommentFlow) -> str {
+    if m.media=="" {return "動画を開くと、ここにコメントが表示されます"}
+    if lookup_busy(flow) {return "コメントを確認しています…"}
+    if m.all.len()!=0 {return "すべてのコメントが非表示になっています"}
+    if awaiting_visibility(flow,m.config) {return "弾幕をオンにすると公開コメントを取得します"}
+    if flow.source!=0 {return "読み込んだコメントは 0 件です"}
+    if m.video_id=="" {return "メニューからコメントファイルか動画IDを指定してください"}
+    if m.config.offline {return "オフラインで使えるコメントがありません"}
+    "表示できるコメントはありません"
+}
+test "empty list explains hidden automatic requests, zero, offline and filtering" {
+    let m=Model {media:"file.mp4",video_id:"sm9"}
+    let f=CommentFlow {want_online:true}
+    m.config.comments=false
+    assert empty_reading(m,f).contains("弾幕をオン")
+    f.op=CACHE
+    assert empty_reading(m,f).contains("確認")
+    f.op=0
+    f.want_online=false
+    m.config.offline=true
+    assert empty_reading(m,f).contains("オフライン")
+    f.source=CACHE
+    assert empty_reading(m,f).contains("0 件")
+    m.all=[Comment {ms:0,body:"hidden"}]
+    assert empty_reading(m,f).contains("非表示")
 }

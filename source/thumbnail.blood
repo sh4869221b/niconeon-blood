@@ -108,7 +108,7 @@ fn decode_image(data:[u8]) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     result.push_bytes(pixels)
     move result
 }
-fn get_preview(q:ImageQuery,stop:u64) -> Vec<u8> needs {Win,Com,std.Unsafe} {
+fn get_preview(q:ImageQuery,stop:u64,gate:u64) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     if !valid_id(q.id) || cancelled(stop) {return []}
     let start=Win.ticks()
     let dir=join_path(q.profile,"thumbnails")
@@ -131,7 +131,7 @@ fn get_preview(q:ImageQuery,stop:u64) -> Vec<u8> needs {Win,Com,std.Unsafe} {
     if cancelled(stop) || Win.ticks()-start>=10000 {return []}
     let pixels=decode_image(body)
     if pixels.len()>0 && !cancelled(stop) && normal_dir(dir,true) && (!saved.exists || saved.valid) {
-        let _=atomic_write(path,body,saved.exists)
+        let _=write_guarded(path,body,saved.exists,CommitGuard {stop,gate})
     }
     move pixels
 }
@@ -142,7 +142,7 @@ pub fn image_worker(block:u64) -> u32 {
         let stop=std.ffi.Ptr.from_raw<u64>(block).read()
         if cancelled(stop) || Win.co(0,0)<0 {return 1u32}
         defer {Win.unco()}
-        let pixels=get_preview(q,stop)
+        let pixels=get_preview(q,stop,block+COMMIT_LOCK)
         publish_result(block,pixels)
         0u32
     }}

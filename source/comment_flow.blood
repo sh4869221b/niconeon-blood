@@ -2,7 +2,8 @@ namespace player
 
 struct CommentFlow {
     job:Job=Job {}
-    write:Job=Job {}
+    snapshot:u64=0
+    explicit_fetch:bool=false
     stale:Vec<Job>=[]
     op:u64=0
     source:u64=0
@@ -25,7 +26,7 @@ struct CommentFlow {
 fn stop_lookup(mut flow:CommentFlow) needs {Win} {
     discard_past(mut flow)
     retire(mut flow.stale,mut flow.job)
-    retire(mut flow.stale,mut flow.write)
+    flow.explicit_fetch=false
     flow.op=0
     flow.want_online=false
     flow.probe=false
@@ -81,6 +82,7 @@ fn refresh_badge(mut app:App) {
     if app.m.config.offline {tag="$tag   ·   オフライン"}
     if !app.m.config.comments {tag="$tag   ·   弾幕オフ"}
     else if app.m.config.avoid_overlap {tag="$tag   ·   重なり軽減"}
+    if awaiting_visibility(app.flow,app.m.config) {tag="$tag   ·   弾幕をオンにすると自動取得"}
     if app.flow.detail!="" {tag="$tag   ·   ${app.flow.detail}"}
     if app.flow.warning!="" {tag="$tag   ·   ${app.flow.warning}"}
     if app.flow.saved!="" {tag="$tag   ·   ${app.flow.saved}"}
@@ -93,8 +95,18 @@ fn refresh_badge(mut app:App) {
 fn can_fetch(id:str,hidden:bool,offline:bool,sidecar_failed:bool) -> bool {
     valid_id(id) && !hidden && !offline && !sidecar_failed
 }
+fn lookup_busy(flow:CommentFlow) -> bool {
+    flow.job.thread!=0 || flow.op==CACHE
+}
+fn fetch_ready(flow:CommentFlow,id:str,comments:bool,offline:bool) -> bool {
+    !lookup_busy(flow) && flow.want_online && can_fetch(id,!comments && !flow.explicit_fetch,offline,flow.blocked)
+}
+fn awaiting_visibility(flow:CommentFlow,c:Settings) -> bool {
+    !c.comments && !c.offline && !flow.explicit_fetch && flow.want_online && !flow.blocked && !lookup_busy(flow)
+}
 fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
     retire(mut app.flow.stale,mut app.flow.job)
+    app.flow.op=0
     if app.flow.stale.len()>6 {
         app.flow.want_online=false
         app.flow.detail="処理中の通信が終了してから再試行してください"
@@ -102,6 +114,12 @@ fn start_lookup(mut app:App,op:u64,file:str) needs {Win,Callbacks,std.Unsafe} {
         return
     }
     if (op==PUBLIC || op==HISTORY_REFRESH) && app.m.config.offline {return}
+    if op==CACHE && saving_id(app.saves,app.m.video_id) {
+        app.flow.op=CACHE
+        app.flow.detail="最新のコメントの保存を待っています…"
+        refresh_badge(mut app)
+        return
+    }
     let q=CommentQuery {op,profile:app.m.profile.clone(),video:app.m.video_id.clone(),file:file.clone()}
     if op==HISTORY_ADD {q.rows=app.m.all.clone()}
     app.flow.op=op
@@ -130,10 +148,20 @@ fn begin_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
 }
 fn load_by_id(mut app:App,id:str) needs {Win,Callbacks,std.Unsafe} {
     if app.m.media=="" || app.m.demo || !valid_id(id) {return}
+    let same=id==app.m.video_id
+    let source=app.flow.source
+    let seed=app.flow.seed
     end_lookup(mut app.flow)
-    if id!=app.m.video_id {clear_rows(mut app.m)}
+    if !same {clear_rows(mut app.m)}
+    else {
+        // Keep provenance (including a valid zero) if a same-ID retry
+        // fails before a replacement source can be installed.
+        app.flow.source=source
+        app.flow.seed=seed
+    }
     app.m.video_id=id.clone()
     app.flow.want_online=!app.m.config.offline
+    app.flow.explicit_fetch=app.flow.want_online
     app.m.notice=""
     start_lookup(mut app,CACHE,"")
 }
@@ -146,6 +174,7 @@ fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,
     }
     if op!=CACHE || !app.flow.blocked {app.flow.warning=result.warning.clone()}
     app.flow.source=op
+    app.flow.snapshot=0
     app.flow.seed=op==PUBLIC && result.complete && history_valid(result.rows)
     app.flow.saved=""
     app.flow.past_summary=""
@@ -154,10 +183,7 @@ fn install_rows(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,
     apply_filters(mut app)
     if op==PUBLIC {plan_past(mut app)}
     if op==PUBLIC && result.complete && !app.m.config.offline {
-        let q=CommentQuery {op:STORE,profile:app.m.profile.clone(),video:app.m.video_id.clone(),rows:app.m.all.clone()}
-        retire(mut app.flow.stale,mut app.flow.write)
-        app.flow.write=send_query(q)
-        if app.flow.write.thread==0 {app.flow.saved=CACHE_FAILED}
+        accept_snapshot(mut app)
     }
 }
 fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbacks,std.Unsafe} {
@@ -186,10 +212,9 @@ fn resolved_lookup(mut app:App,op:u64,mut result:CommentData) needs {Win,Callbac
 }
 fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     reap(mut app.flow.stale,false)
-    if ready_job(app.flow.write) {
-        let result=receive_comments(app.flow.write)
-        app.flow.write=Job {}
-        if !result.ok {app.flow.saved=result.error.clone();refresh_badge(mut app)}
+    service_saves(mut app,false)
+    if app.flow.op==CACHE && app.flow.job.thread==0 && !saving_id(app.saves,app.m.video_id) {
+        start_lookup(mut app,CACHE,"")
     }
     if ready_job(app.flow.job) {
         let op=app.flow.op
@@ -198,9 +223,9 @@ fn service_comments(mut app:App) needs {Win,Callbacks,std.Unsafe} {
         app.flow.op=0
         resolved_lookup(mut app,op,mut result)
     }
-    if app.flow.job.thread==0 && app.flow.want_online &&
-        can_fetch(app.m.video_id,!app.m.config.comments,app.m.config.offline,app.flow.blocked) {
+    if fetch_ready(app.flow,app.m.video_id,app.m.config.comments,app.m.config.offline) {
         app.flow.want_online=false
+        app.flow.explicit_fetch=false
         start_lookup(mut app,PUBLIC,"")
     }
 }
@@ -208,15 +233,16 @@ fn online_changed(mut app:App) needs {Win,Callbacks,std.Unsafe} {
     let flow=app.flow
     let local=flow.source==SIDECAR || flow.source==MANUAL_FILE || flow.op==SIDECAR || flow.op==MANUAL_FILE
     let history=flow.source==HISTORY_SHOW || flow.source==HISTORY_ADD || flow.source==HISTORY_REFRESH || flow.source==SAVE_HISTORY
+    app.flow.explicit_fetch=false
     if app.m.config.offline {
-        retire(mut app.flow.stale,mut app.flow.write)
+        cancel_saves(mut app)
         app.flow.want_online=false
         if app.flow.op==PUBLIC || app.flow.op==HISTORY_REFRESH {
             retire(mut app.flow.stale,mut app.flow.job)
             app.flow.op=0
             app.flow.detail=""
         }
-        if !local && !history && app.flow.source==0 && app.flow.job.thread==0 && valid_id(app.m.video_id) {
+        if !local && !history && app.flow.source==0 && !lookup_busy(app.flow) && valid_id(app.m.video_id) {
             start_lookup(mut app,CACHE,"")
         }
     } else if !local && !history && !app.flow.blocked && valid_id(app.m.video_id) {app.flow.want_online=true}
@@ -229,17 +255,30 @@ fn history_command(mut app:App,id:u64) needs {Win,Callbacks,std.Unsafe} {
         refresh_badge(mut app)
         return
     }
-    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || app.flow.job.thread!=0 || app.flow.past.phase!=0 {return}
+    if app.m.demo || !valid_id(app.m.video_id) || app.m.media=="" || lookup_busy(app.flow) || app.flow.past.phase!=0 {return}
     if id==HISTORY_ADD && !app.flow.seed {return}
     if id==HISTORY_REFRESH && app.m.config.offline {return}
     app.flow.auto=false
     app.flow.want_online=false
     start_lookup(mut app,id,"")
 }
-test "invalid local files, offline or hidden overlays never initiate guest fetch" {
+test "invalid local files, offline or hidden overlays never initiate automatic guest fetch" {
     assert !can_fetch("sm9",false,false,true)
     assert !can_fetch("sm9",true,false,false)
     assert !can_fetch("sm9",false,true,false)
     assert !can_fetch("https://example.org",false,false,false)
     assert can_fetch("sm9",false,false,false)
+}
+
+test "explicit ID or refresh works with the overlay hidden, automatic work waits for it" {
+    let f=CommentFlow {want_online:true}
+    assert !fetch_ready(f,"sm9",false,false) && fetch_ready(f,"sm9",true,false)
+    f.explicit_fetch=true
+    assert fetch_ready(f,"sm9",false,false)
+    assert !fetch_ready(f,"sm9",true,true) && !fetch_ready(f,"sm9",false,true)
+    f.op=CACHE
+    assert !fetch_ready(f,"sm9",true,false) && lookup_busy(f)
+    f.op=0
+    f.blocked=true
+    assert !fetch_ready(f,"sm9",true,false)
 }

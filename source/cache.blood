@@ -69,7 +69,8 @@ fn cache_read(profile:str,video:str,history:bool,s:Signing) -> CacheRead needs {
     result
 }
 fn cancelled(stop:u64) -> bool needs {Win} {stop!=0 && Win.wait(stop,0)!=258}
-fn cache_write(mut base:CacheRead,video:str,history:bool,rows:Vec<Comment>,s:Signing,stop:u64) -> bool needs {Win} {
+fn cache_write(mut base:CacheRead,video:str,history:bool,rows:Vec<Comment>,s:Signing,guard:CommitGuard) -> bool needs {Win} {
+    let stop=guard.stop
     if (!base.data.ok && !base.data.missing) || !base.doc.writable || cancelled(stop) {return false}
     let json=std.json.encode(rows)
     if json.len()>MAX_SIDECAR {return false}
@@ -78,13 +79,13 @@ fn cache_write(mut base:CacheRead,video:str,history:bool,rows:Vec<Comment>,s:Sig
     if !valid_cache(value,video,history) {return false}
     let content=std.json.encode(value)
     if cancelled(stop) || content.len()>MAX_SIDECAR {return false}
-    save_doc(mut base.doc,content)
+    save_guarded(mut base.doc,content,guard)
 }
-fn append_history(mut base:CacheRead,video:str,rows:[Comment],s:Signing,stop:u64) -> CommentData needs {Win} {
+fn append_history(mut base:CacheRead,video:str,rows:[Comment],s:Signing,guard:CommitGuard) -> CommentData needs {Win} {
     if !base.data.ok && !base.data.missing {return CommentData {error:HISTORY_BAD}}
     let result=merge_history(base.data.rows,rows)
     if !result.ok {return result}
-    if !cache_write(mut base,video,true,result.rows,s,stop) {return CommentData {error:HISTORY_FAILED}}
+    if !cache_write(mut base,video,true,result.rows,s,guard) {return CommentData {error:HISTORY_FAILED}}
     result.saved=true
     result
 }

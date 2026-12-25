@@ -7,6 +7,10 @@ const CACHE:u64=4
 const STORE:u64=5
 const SAVE_HISTORY:u64=6
 const JOB_LIMIT:u64=67108864
+// Waitable stop event, outgoing length and pointer, and a zeroed SRW
+// lock for the final publish/cancel decision. The input follows the header.
+const COMMIT_LOCK:u64=24
+const JOB_HEADER:u64=32
 const OP_CANCELLED:str="更新をキャンセルしました"
 @derive(std.Json)
 struct CommentQuery {
@@ -17,29 +21,35 @@ struct CommentQuery {
     rows:Vec<Comment>=[]
 }
 @derive(Copy)
-struct Job {thread:u64=0,cancel:u64=0,block:u64=0}
+struct Job {thread:u64=0,cancel:u64=0,block:u64=0,gate:u64=0}
 
 /// Work blocks contain handles plus a bounded, serialized copy. Ownership
 /// of the result passes back exclusively when WaitForSingleObject succeeds.
 fn submit(worker:u64,payload:[u8]) -> Job needs {Win,std.Unsafe} {
     if payload.len()==0 || payload.len()>JOB_LIMIT {return Job {}}
-    let block=Win.alloc(64,24+payload.len())
+    let block=Win.alloc(64,JOB_HEADER+payload.len())
     if block==0 {return Job {}}
     let cancel=Win.create_event(0,1,0,0)
     if cancel==0 {let _=Win.free(block);return Job {}}
     let header=std.ffi.MutPtr.from_raw<u64>(block)
     header.write(cancel)
     header.write_at(1,payload.len())
-    Win.copy_in(block+24,payload,payload.len())
+    Win.copy_in(block+JOB_HEADER,payload,payload.len())
     let thread=Win.thread(0,0,worker,block,0,0)
     if thread==0 {let _=Win.shut(cancel);let _=Win.free(block);return Job {}}
-    Job {thread,cancel,block}
+    Job {thread,cancel,block,gate:block+COMMIT_LOCK}
+}
+fn cancel_worker(job:Job) needs {Win} {
+    if job.thread==0 {return}
+    if job.gate!=0 {Win.srw_lock(job.gate)}
+    let _=Win.signal(job.cancel)
+    if job.gate!=0 {Win.srw_unlock(job.gate)}
 }
 fn input_copy(block:u64) -> Vec<u8> needs {Win,std.Unsafe} {
     let n=std.ffi.Ptr.from_raw<u64>(block).read_at(1)
     if n==0 || n>JOB_LIMIT {return []}
     let bytes=Vec.filled<u8>(n,0)
-    Win.copy_out(mut bytes,block+24,n)
+    Win.copy_out(mut bytes,block+JOB_HEADER,n)
     move bytes
 }
 fn publish_result(block:u64,data:[u8]) needs {Win,std.Unsafe} {
@@ -54,7 +64,7 @@ fn publish_result(block:u64,data:[u8]) needs {Win,std.Unsafe} {
 fn ready_job(job:Job) -> bool needs {Win} {job.thread!=0 && Win.wait(job.thread,0)==0}
 fn collect(job:Job,discard:bool) -> Vec<u8> needs {Win,std.Unsafe} {
     if job.thread==0 {return []}
-    if discard {let _=Win.signal(job.cancel)}
+    if discard {cancel_worker(job)}
     if Win.wait(job.thread,0xffffffff)!=0 {return []}
     let _=Win.shut(job.thread)
     let _=Win.shut(job.cancel)
@@ -71,7 +81,7 @@ fn collect(job:Job,discard:bool) -> Vec<u8> needs {Win,std.Unsafe} {
 }
 fn retire(mut old:Vec<Job>,mut job:Job) needs {Win} {
     if job.thread==0 {return}
-    let _=Win.signal(job.cancel)
+    cancel_worker(job)
     old.push(job)
     job=Job {}
 }
@@ -95,6 +105,9 @@ fn file_comments(q:CommentQuery,s:Signing,stop:u64) -> CommentData needs {Win} {
     bind_batch(mut batch,s,true)
 }
 fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
+    query_comments_guarded(q,stop,0)
+}
+fn query_comments_guarded(q:CommentQuery,stop:u64,gate:u64) -> CommentData needs {Win} {
     if cancelled(stop) {return CommentData {}}
     let s=signer(q.profile)
     defer {close_signer(mut s)}
@@ -109,7 +122,7 @@ fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
     let base=cache_read(q.profile,q.video,history,s)
     if cancelled(stop) {return CommentData {}}
     if q.op==STORE {
-        if !cache_write(mut base,q.video,false,q.rows,s,stop) {
+        if !cache_write(mut base,q.video,false,q.rows,s,CommitGuard {stop,gate}) {
             return CommentData {error:if !base.data.ok && !base.data.missing {CACHE_BAD} else {CACHE_FAILED}}
         }
         return CommentData {ok:true,saved:true}
@@ -121,9 +134,9 @@ fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
         if fresh.error!="" {return CommentData {error:fresh.error.clone()}}
         if !fresh.complete {return CommentData {error:"取得範囲を確認できないため履歴を更新しませんでした"}}
         if fresh.rows.len()==0 {return base.data.clone()}
-        return append_history(mut base,q.video,fresh.rows,s,stop)
+        return append_history(mut base,q.video,fresh.rows,s,CommitGuard {stop,gate})
     }
-    if q.op==HISTORY_ADD || q.op==SAVE_HISTORY {return append_history(mut base,q.video,q.rows,s,stop)}
+    if q.op==HISTORY_ADD || q.op==SAVE_HISTORY {return append_history(mut base,q.video,q.rows,s,CommitGuard {stop,gate})}
     base.data.clone()
 }
 @c_fn("bn_fetch")
@@ -132,7 +145,7 @@ pub fn worker(p:u64) -> u32 {
         let stop=std.ffi.Ptr.from_raw<u64>(p).read()
         let q=std.json.decode_bytes<CommentQuery>(input_copy(p)) ?? CommentQuery {op:0,profile:"",video:""}
         if q.op==0 || cancelled(stop) {return 1u32}
-        let result=query_comments(q,stop)
+        let result=query_comments_guarded(q,stop,p+COMMIT_LOCK)
         if !cancelled(stop) {publish_result(p,std.json.encode(result))}
         0u32
     }}

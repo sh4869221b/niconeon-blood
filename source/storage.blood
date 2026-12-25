@@ -152,6 +152,15 @@ fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { W
     ReadResult { exists:true, valid:true, data:move data }
 }
 
+struct CommitGuard {stop:u64=0,gate:u64=0}
+/// Cancellation can wait only for the final atomic rename. Serialization,
+/// disk writes, flushing and comparison never hold this gate.
+fn commit_file(h:u64,info:[u8],guard:CommitGuard) -> bool needs {Win} {
+    if guard.gate!=0 {Win.srw_lock(guard.gate)}
+    defer {if guard.gate!=0 {Win.srw_unlock(guard.gate)}}
+    !cancelled(guard.stop) && Win.file_disposition(h,3,info,info.len().to_u32())!=0
+}
+
 /// FILE_RENAME_INFO on both 64-bit Windows ABIs. Keep the same handle
 /// exclusively open from CREATE_NEW through flush and final publication.
 /// A failed rename disposes only our temporary file, even in a race.
@@ -168,6 +177,9 @@ fn rename_info(path:str,replace:bool) -> Vec<u8> {
     info
 }
 fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
+    write_guarded(path,data,replace,CommitGuard {})
+}
+fn write_guarded(path:str,data:[u8],replace:bool,guard:CommitGuard) -> bool needs {Win} {
     if data.len()==0 || data.len()>67108864 || !local_absolute(path) || !normal_dir(parent_dir(path),false) { return false }
     let tmp = "$path.${Win.proc_id()}.${Win.ticks()}.tmp"
     let h = Win.create_file(wide(tmp),0x40010000,0,0,1,0x80,0)
@@ -175,7 +187,7 @@ fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
     let wrote: [u32;1] = [0]
     let ready = Win.write(h,data,data.len().to_u32(),mut wrote,0)!=0 && wrote[0].to_u64()==data.len() && Win.flush(h)!=0
     let info=rename_info(path,replace)
-    let ok=ready && Win.file_disposition(h,3,info,info.len().to_u32())!=0
+    let ok=ready && commit_file(h,info,guard)
     if !ok { let _ = Win.file_disposition(h,4,[1],1) }
     let _ = Win.shut(h)
     ok
@@ -202,6 +214,9 @@ fn writer_lock(path:str) -> u64 needs {Win} {
 }
 /// Save only if the document is still the one this process loaded.
 fn save_doc(mut doc: Document, value: str) -> bool needs { Win } {
+    save_guarded(mut doc,value,CommitGuard {})
+}
+fn save_guarded(mut doc:Document,value:str,guard:CommitGuard) -> bool needs {Win} {
     if !doc.writable || value.len()==0 || value.len()>doc.limit { return false }
     if value==doc.raw { return true }
     let lock=writer_lock(doc.path)
@@ -209,7 +224,7 @@ fn save_doc(mut doc: Document, value: str) -> bool needs { Win } {
     defer {let _=Win.shut(lock)}
     let current = open_doc(doc.path,doc.limit)
     if !current.writable || current.raw!=doc.raw { return false }
-    if !atomic_write(doc.path,value,doc.raw!="") { return false }
+    if !write_guarded(doc.path,value,doc.raw!="",guard) { return false }
     doc.raw = value.clone()
     true
 }
