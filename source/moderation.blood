@@ -1,0 +1,194 @@
+namespace player
+
+const MAX_BLOCKED:u64=2048
+const MAX_FILTERS:u64=32
+const BAD_POSTERS:str="NGデータを確認できません。投稿者を識別できるコメントを停止しました"
+const BAD_FILTERS:str="本文フィルターを読み込めません。元の設定を保持しました"
+const BAD_PATTERN:str="正規表現の構文または長さを確認してください"
+const SAVE_POSTERS:str="NGを保存できないため、変更を取り消しました"
+const SAVE_FILTERS:str="本文フィルターを保存できないため、変更を取り消しました"
+@derive(std.Json)
+@std.Json(deny_unknown_fields:true)
+struct PosterDoc {version:u64,entries:Vec<str>,tag:str}
+@derive(std.Json)
+@std.Json(deny_unknown_fields:true)
+struct RuleDoc {version:u64,patterns:Vec<str>}
+struct Moderation {
+    posters:Document=Document {}
+    rules:Document=Document {}
+    entries:Vec<str>=[]
+    blocked:Map<str,bool>=Map.new()
+    patterns:Vec<str>=[]
+    compiled:Vec<regex.Matcher>=[]
+    hidden_text:u64=0
+    hidden_posters:u64=0
+    message:str=""
+    invalid_posters:bool=false
+    invalid_rules:bool=false
+}
+fn pattern_problem(text:str) -> str {
+    if blank_text(text) {return "正規表現を入力してください"}
+    let count=0u64
+    for c in text.chars() {
+        if c<32 || (c>=127 && c<=159) {return "制御文字を含まない 1 行の式にしてください"}
+        count+=1
+        if count>128 {return "正規表現は 128 文字までです"}
+    }
+    ""
+}
+fn compile_one(mut dest:Vec<regex.Matcher>,text:str) -> str fails {regex.Refused} {
+    let valid=pattern_problem(text)
+    if valid!="" {return valid}
+    let ast=regex.parse_runtime(text)?
+    if ast.info().has_lookaround {return "先読み・後読みは使えません"}
+    let re=regex.Matcher.from_parsed(ast,regex.CompileOptions {budget:.Runtime})?
+    dest.push(move re)
+    ""
+}
+fn parse_rule(mut dest:Vec<regex.Matcher>,text:str) -> str {
+    try {compile_one(mut dest,text)?} catch {
+        regex.Refused {from,why,..}=> {
+            if why.contains("class") || why.contains("bracket") {return "角括弧 [ ] と文字の範囲を確認してください"}
+            if why.contains("group") || why.contains("paren") {return "括弧 ( ) の組を確認してください"}
+            if why.contains("escape") {return "エスケープ記号を確認してください"}
+            if why.contains("repeat") {return "繰り返し記号と回数を確認してください"}
+            "式の ${from+1} バイト目付近を確認してください"
+        }
+    }
+}
+fn valid_posters(values:[str]) -> bool {
+    if values.len()>MAX_BLOCKED {return false}
+    let seen:Map<str,bool>=Map.new()
+    for token in values {
+        if !token_valid(token) || seen.contains(token) {return false}
+        seen.insert(token.clone(),true)
+    }
+    true
+}
+fn token_label(token:str) -> str {
+    if !token_valid(token) {return "識別なし"}
+    let kind=if token.starts_with("v") {"動画限定"} else {"全動画"}
+    "$kind  ${token[1..9]}"
+}
+fn reindex(mut m:Moderation) {
+    m.blocked=Map.new()
+    for t in m.entries {m.blocked.insert(t.clone(),true)}
+}
+fn read_posters(mut m:Moderation,profile:str) -> bool needs {Win} {
+    m.posters=open_doc(join_path(profile,"posters.json"),196608)
+    if !m.posters.writable {return false}
+    if m.posters.raw=="" {return true}
+    if !(bounded_array(m.posters.raw,"entries",MAX_BLOCKED) ?? false) {return false}
+    let doc:PosterDoc=std.json.decode(m.posters.raw) ?? PosterDoc {version:0,entries:[],tag:""}
+    if doc.version!=1 || !valid_posters(doc.entries) {return false}
+    let key=signer(profile)
+    defer {close_signer(mut key)}
+    if !authenticated(key,"posters/v1",std.json.encode(doc.entries),doc.tag) {return false}
+    m.entries=doc.entries.clone()
+    reindex(mut m)
+    true
+}
+fn read_rules(mut m:Moderation,profile:str) -> bool needs {Win} {
+    m.rules=open_doc(join_path(profile,"comment-filters.json"),32768)
+    if !m.rules.writable {return false}
+    if m.rules.raw=="" {return true}
+    if !(bounded_array(m.rules.raw,"patterns",MAX_FILTERS) ?? false) {return false}
+    let doc:RuleDoc=std.json.decode(m.rules.raw) ?? RuleDoc {version:0,patterns:[]}
+    if doc.version!=1 {return false}
+    let rules:Vec<regex.Matcher>=[]
+    let seen:Map<str,bool>=Map.new()
+    for text in doc.patterns {
+        if seen.contains(text) || parse_rule(mut rules,text)!="" {return false}
+        seen.insert(text.clone(),true)
+    }
+    m.compiled=move rules
+    m.patterns=doc.patterns.clone()
+    true
+}
+fn load_moderation(mut app:App) needs {Win} {
+    if !read_posters(mut app.rules,app.m.profile) {
+        app.rules.invalid_posters=true
+        app.rules.posters.writable=false
+        tell(mut app.m,BAD_POSTERS,true)
+    }
+    if !read_rules(mut app.rules,app.m.profile) {
+        app.rules.invalid_rules=true
+        app.rules.rules.writable=false
+        tell(mut app.m,BAD_FILTERS,true)
+    }
+}
+fn exclusion(m:Moderation,r:Comment) -> u64 {
+    for re in m.compiled {if regex.is_match(re,r.body) {return 1}}
+    if r.poster!="" && (m.invalid_posters || m.blocked.contains(r.poster)) {return 2}
+    0
+}
+fn change_poster(mut app:App,token:str,block:bool) -> str needs {Win} {
+    if !token_valid(token) {return "投稿者を識別できないコメントです"}
+    if app.rules.invalid_posters {return BAD_POSTERS}
+    if block==app.rules.blocked.contains(token) {return "すでに変更されています"}
+    if block && app.rules.entries.len()>=MAX_BLOCKED {return "NGの上限は 2,048 人です"}
+    let values:Vec<str>=[]
+    for id in app.rules.entries {if id!=token {values.push(id.clone())}}
+    if block {values.push(token.clone())}
+    let key=signer(app.m.profile)
+    defer {close_signer(mut key)}
+    let tag=mac(key,"posters/v1",std.json.encode(values))
+    if !hash_string(tag) {return SAVE_POSTERS}
+    let doc=PosterDoc {version:1,entries:move values,tag}
+    if !save_doc(mut app.rules.posters,std.json.encode(doc)) {return SAVE_POSTERS}
+    app.rules.entries=doc.entries.clone()
+    reindex(mut app.rules)
+    if block {app.m.undo=token.clone()} else if app.m.undo==token {app.m.undo=""}
+    apply_filters(mut app)
+    refresh_badge(mut app)
+    ""
+}
+fn poster_action(mut app:App,token:str,block:bool) needs {Win} {
+    let message=change_poster(mut app,token,block)
+    if message!="" {tell(mut app.m,message,true)}
+    else {tell(mut app.m,if block {"NGに登録しました   Ctrl+Z で取り消す"} else {"NGを解除しました"},false)}
+    app.s.dirty=true
+}
+fn change_rule(mut app:App,number:u64,text:str,remove:bool) -> str needs {Win} {
+    if app.rules.invalid_rules {return BAD_FILTERS}
+    if number>app.rules.patterns.len() || (remove && number==0) {return "式を選択してください"}
+    if number==0 && app.rules.patterns.len()>=MAX_FILTERS {return "正規表現は 32 件までです"}
+    let values=app.rules.patterns.clone()
+    let changed:Vec<regex.Matcher>=[]
+    if remove {let _=values.try_remove(number-1)}
+    else {
+        if values.contains(text) {return "同じ式が登録されています"}
+        let problem=parse_rule(mut changed,text)
+        if problem!="" {return problem}
+        if number==0 {values.push(text.clone())} else {values[number-1]=text.clone()}
+    }
+    let doc=RuleDoc {version:1,patterns:move values}
+    if !save_doc(mut app.rules.rules,std.json.encode(doc)) {return SAVE_FILTERS}
+    if remove {let _=app.rules.compiled.try_remove(number-1)}
+    else if changed.try_remove(0) is .Some(re) {
+        if number==0 {app.rules.compiled.push(move re)}
+        else {app.rules.compiled[number-1]=move re}
+    }
+    app.rules.patterns=doc.patterns.clone()
+    apply_filters(mut app)
+    refresh_badge(mut app)
+    ""
+}
+test "profile-specific NG token validation and Unicode pattern limits" {
+    let token="u${std.text.repeat("a",64)}"
+    assert valid_posters([token.clone()])
+    assert !valid_posters([token.clone(),token.clone()]) && !valid_posters(["1234"])
+    assert pattern_problem("　")!="" && pattern_problem("a\nb")!=""
+    assert pattern_problem(std.text.repeat("字",128))=="" && pattern_problem(std.text.repeat("字",129))!=""
+    assert token_label(token)=="全動画  aaaaaaaa"
+}
+test "regular expressions run on original bodies before NG checks" {
+    let m=Moderation {}
+    assert parse_rule(mut m.compiled,"^予告[0-9]+$")==""
+    assert parse_rule(mut m.compiled,"(?i)spoiler")==""
+    assert exclusion(m,Comment {body:"予告12",ms:4})==1
+    assert exclusion(m,Comment {body:"予告編",ms:4})==0
+    assert exclusion(m,Comment {body:"長い文章 SPOILER",ms:4})==1
+    assert parse_rule(mut m.compiled,"[")!="" && parse_rule(mut m.compiled,"(?!a)b")!=""
+    assert m.compiled.len()==2
+}

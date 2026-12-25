@@ -34,6 +34,8 @@ fn clear_pointer(mut s:Screen) needs {Win} {
 fn cancel_drag(mut app:App) needs {Win} {
     clear_pointer(mut app.s)
     app.m.dragging=0
+    app.m.poster=""
+    app.m.candidate=false
 }
 fn row_target(id:u64) -> bool {id>=ROW_ID && id<LIST_ID}
 fn divider_target(id:u64) -> bool {id>=DIVIDER_ID && id<DIVIDER_ID+5}
@@ -59,7 +61,7 @@ fn start_drag(mut app:App,id:u64) {
 }
 fn track_drag(mut app:App) needs {Win,Com,std.Unsafe} {
     let id=app.m.dragging
-    if id==0 {return}
+    if id==0 || id==NG_DROP {return}
     let r=app.m.divider
     let x=app.s.x
     app.s.dirty=true
@@ -101,6 +103,15 @@ fn pointer_down(mut app:App,double:bool,mods:u64) needs {Win,Callbacks,Com,std.U
         }
         if id==LIBRARY || id==SEARCH {focus_player(mut app,id);return}
         focus_player(mut app,if id==SCROLL || id==FOLDER_ENTER {LIBRARY} else {0u64})
+        if id==VIDEO_FACE && !app.m.demo && app.m.config.comments {
+            let row=comment_at(app.p.overlay,app.s.x,app.s.y)
+            if row<app.m.rows.len() {
+                app.m.candidate=true
+                app.m.poster=app.m.rows[row].poster.clone()
+                app.m.drag0=app.s.x
+                app.m.drag1=app.s.y
+            }
+        }
         start_drag(mut app,id)
     }
     if id==0 {return}
@@ -114,6 +125,13 @@ fn pointer_up(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     let drag=app.m.dragging
     if id==0 {return}
     if Win.get_capture()!=app.s.hwnd {cancel_drag(mut app);return}
+    if drag==NG_DROP {
+        let token=app.m.poster.clone()
+        let accepted=app.s.hot==NG_DROP
+        cancel_drag(mut app)
+        if accepted {poster_action(mut app,token,true)}
+        return
+    }
     track_drag(mut app)
     cancel_drag(mut app)
     if drag==SEEK {user_seek(mut app,app.m.scrub);return}
@@ -153,6 +171,14 @@ fn mouse(mut app:App,msg:u32,w:u64,l:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     let hot=app.s.hot
     if msg==0x200 {
         if hot>=MENU_ID && hot-MENU_ID<app.m.popup.items.len() {app.m.popup.index=hot-MENU_ID}
+        if app.m.candidate && app.s.down==VIDEO_FACE {
+            let dx=app.s.x-app.m.drag0
+            let dy=app.s.y-app.m.drag1
+            if dx*dx+dy*dy>=25.0 {
+                app.m.dragging=NG_DROP
+                app.s.dirty=true
+            }
+        }
         if app.m.dragging!=0 {track_drag(mut app)}
     } else if msg==0x201 || msg==0x203 {pointer_down(mut app,msg==0x203,w)}
     else if msg==0x202 {pointer_up(mut app)}

@@ -135,4 +135,5 @@ Package {
         "bn_window",
         "bn_fetch"
     ] }
+    deps: [Dep { name: "regex", source: .Blood }]
 }

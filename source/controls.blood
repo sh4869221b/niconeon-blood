@@ -20,6 +20,17 @@ fn draw_header(mut s:Screen,m:Model,f:Frame,loaded:bool) needs { Com,std.Unsafe 
         fit_label(mut s,text_area,name,14.0,t.text,true)
         hit(mut s,902,text_area,name,false)
     }
+    if m.dragging==NG_DROP {
+        let target=rect(right(r)-159.0,7.0,147.0,40.0)
+        let hot=s.hot==NG_DROP && token_valid(m.poster)
+        let allow=token_valid(m.poster)
+        let message=if allow {"NGにドロップ"} else {"投稿者情報なし"}
+        pill(p,target,8.0,if hot {t.danger} else {t.raised})
+        outline(p,target,8.0,1.6,t.danger)
+        hit(mut s,NG_DROP,target,message,false)
+        draw_text(mut s,target,message,13.0,if hot {t.bg} else {t.text},1,true)
+        return
+    }
     let last=right(r)-49.0
     icon_button(mut s,OPEN,rect(last-83.0,10.0,36.0,34.0),"動画を開く   Ctrl+O",false)
     icon_button(mut s,TOGGLE_COMMENTS,rect(last-41.0,10.0,36.0,34.0),if m.config.comments {"弾幕を隠す   C"} else {"弾幕を表示   C"},m.config.comments)

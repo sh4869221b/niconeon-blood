@@ -136,6 +136,11 @@ fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         else {app.m.notice="";focus_player(mut app,0)}
         return
     }
+    if id==UNDO_NG {
+        let token=app.m.undo.clone()
+        if token!="" {poster_action(mut app,token,false)}
+        return
+    }
     if id==DEMO && !ready {
         request_media(mut app,join_path(app_dir(),"sync.mp4"))
         app.m.pending_demo=true

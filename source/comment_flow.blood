@@ -41,7 +41,14 @@ fn clear_rows(mut m:Model) {
 }
 fn apply_filters(mut app:App) {
     app.m.rows.clear()
+    app.rules.hidden_posters=0
+    app.rules.hidden_text=0
     for r in app.m.all {
+        if !app.m.demo {
+            let hidden=exclusion(app.rules,r)
+            if hidden==1 {app.rules.hidden_text+=1;continue}
+            if hidden==2 {app.rules.hidden_posters+=1;continue}
+        }
         if r.invisible || formatted(r.body,true)=="" {continue}
         app.m.rows.push(r.clone())
     }
@@ -65,6 +72,8 @@ fn refresh_badge(mut app:App) {
         let amount=if n==count {"$n 件"} else {"$n / $count 件"}
         tag="$tag  $amount"
     }
+    if app.rules.invalid_rules {tag="$tag · フィルター読込失敗"}
+    if app.rules.invalid_posters {tag="$tag · NG読込失敗"}
     if app.m.config.offline {tag="$tag   ·   オフライン"}
     if !app.m.config.comments {tag="$tag   ·   弾幕オフ"}
     if app.flow.detail!="" {tag="$tag   ·   ${app.flow.detail}"}

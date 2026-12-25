@@ -11,6 +11,7 @@ export ZIG
 work="$(mktemp -d "$root/rebuild-XXXXXX")"
 mkdir -p "$work/app" "$work/obj"
 cp "$root"/source/*.blood "$work/app/"
+cp "$root/source/package.lock" "$work/app/"
 export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$work/zig-cache}"
 export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-$work/zig-local}"
 export BLOOD_CC="$work/blood-cc"
@@ -20,6 +21,7 @@ exec "$ZIG" cc "$@"
 WRAPPER
 chmod +x "$BLOOD_CC"
 cd "$work/app"
+"$BLOOD" pkg fetch
 "$BLOOD" check
 "$BLOOD" test --engine vm
 "$BLOOD" build --release --emit ir --target x86_64-pc-windows-msvc -o "$work/ir"

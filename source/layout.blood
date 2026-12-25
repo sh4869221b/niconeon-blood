@@ -55,6 +55,7 @@ const LOGOUT:u64=63
 const CHECK_LOGIN:u64=64
 const CLOSE_DIALOG:u64=65
 const FOLDER_ENTER:u64=66
+const NG_DROP:u64=67
 const COLUMN_ID:u64=70
 const DIVIDER_ID:u64=80
 const SIZE_ID:u64=90
@@ -179,6 +180,8 @@ struct Model {
     overlay_revision:u64=0
     scrub:u64=0
     dragging:u64=0
+    candidate:bool=false
+    poster:str=""
     divider:Rect=Rect {}
     origin:f32=0.0
     drag0:f32=0.0
