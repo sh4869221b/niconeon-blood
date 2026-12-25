@@ -52,7 +52,9 @@ printf '%s\n' ir/*.ll | xargs -P 4 -n 1 bash -c '
   if [[ "$WIN_ABI" == x86_64-windows-gnu ]]; then flags+=(-march=haswell); fi
   "$ZIG" cc -target "$WIN_ABI" "${flags[@]}" -O2 -Wno-override-module -c "$0" -o "obj/${0##*/}.o"
 '
-"$ZIG" cc -target "$WIN_ABI" -O2 obj/*.o -Wl,--subsystem,windows -o "$artifact" \
+# Keep the image independent of the PDB GUID generated from each build
+# directory. The packaged program identifies its sources by commit.
+"$ZIG" cc -target "$WIN_ABI" -O2 -s obj/*.o -Wl,--subsystem,windows -o "$artifact" \
   -ld3d11 -ldxgi -ld2d1 -ldwrite -lmfplat -lmf -lmfreadwrite -lole32 -luser32 -lkernel32 \
   -lws2_32 -lbcrypt -ladvapi32 -lshell32 -luserenv -lpsapi -lcomdlg32 -lgdi32 -lwinhttp \
   -ldwmapi -luxtheme -lshlwapi -lcrypt32 -loleaut32 -lntdll -lwintrust -lwindowscodecs -limm32 -lcomctl32 \

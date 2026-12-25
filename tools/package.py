@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import os
+import posixpath
+import re
 import struct
 import subprocess
 from pathlib import Path
@@ -48,13 +50,35 @@ def check_pe(blob):
     assert struct.unpack_from("<H", blob, pe+4)[0] == 0x8664, "Expected AMD64"
     assert struct.unpack_from("<H", blob, pe+24)[0] == 0x20B, "Expected PE32+"
     assert struct.unpack_from("<H", blob, pe+24+68)[0] == 2, "Expected GUI"
+    assert b"BloodNiconeon.pdb" not in blob, "Build-path-specific debug reference in candidate"
     for name in (b"mfplat.dll", b"mfreadwrite.dll", b"d3d11.dll", b"d2d1.dll",
                  b"dwrite.dll", b"xaudio2_9.dll", b"winhttp.dll", b"bcrypt.dll"):
         assert name in blob.lower(), name
 
 
+def check_documents(files):
+    """Reject stale relative links and UI screenshots left out of the portable kit."""
+    referenced = set()
+    for name, data in files.items():
+        if not name.endswith(".md"):
+            continue
+        for link in re.findall(r"\]\(([^)]+)\)", data.decode("utf-8")):
+            link = link.partition("#")[0]
+            if not link or ":" in link:
+                continue
+            path = posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+            if path not in files:
+                raise ValueError(f"Unpackaged link in {name}: {link}")
+            referenced.add(path)
+    for name, data in files.items():
+        if name.startswith("docs/screenshots/"):
+            if name not in referenced or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError(f"Unused or invalid screenshot: {name}")
+
+
 def package(exe):
     files = {name: (ROOT / name).read_bytes() for name in FILES}
+    check_documents(files)
     files[APP] = exe.read_bytes()
     check_pe(files[APP])
     files["sync.mp4"] = (ROOT / "testdata/sync.mp4").read_bytes()
