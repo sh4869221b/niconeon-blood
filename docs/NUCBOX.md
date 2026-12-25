@@ -20,6 +20,22 @@ $trial = Join-Path $env:LOCALAPPDATA ('Niconeon-Test-' + [guid]::NewGuid().ToStr
 
 最初に端末の音量を下げます。以降の再開試験には同じ PowerShell で `.\BloodNiconeon.exe --profile-dir "$trial"` を使います。通信を望まない場合はデモから **オフラインモード** をオンにします。デモの合成音に加え、利用が許可された話し声のあるローカル素材と無音素材を使用してください。
 
+## 同梱のデモだけで測定する
+
+上で開いたウィンドウを閉じます。手元の動画やアカウントを使わずに音声出力の有無と映像の遅れを確認できます。計測中は操作せず、各回の自動終了を待ちます。スクリプトを実行できる環境で行ってください。
+
+```powershell
+.\Measure.ps1 -Demo -Speed 1 -Seconds 20 -RequireAudio
+.\Measure.ps1 -Demo -Speed 2 -Seconds 11 -CommentFPS 120 -RequireAudio
+```
+
+結果は `measurements` 内に 1 回につき JSON、LOG、CSV が 1 つずつ作られます。**共有するのは 2 個の JSON のみ**で十分です。ファイルのパスやコメント本文を含めず、版と数値と動作状態を記録します。実機での聞こえ方、映像と音のずれがあれば一言添えてください。
+
+- `input_kind` が `demo`、`end_reached` が `true`、`cues` が 12 であることを確認します。
+- `audio_active` は再生中に音声の時計が進んだこと、`underruns` は音声キューの枯渇回数です。`-RequireAudio` は音声の進行を確認できない場合やキューが枯渇した場合に JSON を残してエラーを返します。スピーカーの音量や実際の音程は別に確認します。
+- `observed_speed` は動画の経過時間を実時間で割った値です。終端後に待った時間は含みません。途中の一時停止、シーク、速度変更時は空欄です。短い動画では出力開始の時間差も含むため、長い素材での結果と分けて比較します。
+- `configured_fps` は指定値、`comment_frames` はコメントの描画更新回数です。実際の表示間隔は `p95_ms`、最大の映像遅れは `peak_lag_ms` を参照します。
+
 ## 操作で確認する項目
 
 | 項目 | 手順と合格の目安 | 実機結果 |

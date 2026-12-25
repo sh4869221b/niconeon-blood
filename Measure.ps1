@@ -1,7 +1,8 @@
 # Windows PowerShell 5.1 or PowerShell 7. Process-local environment only.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='File')]
 param(
-    [Parameter(Mandatory=$true)][string]$Video,
+    [Parameter(Mandatory=$true,ParameterSetName='File')][string]$Video,
+    [Parameter(Mandatory=$true,ParameterSetName='Demo')][switch]$Demo,
     [string]$Exe = (Join-Path $PSScriptRoot 'BloodNiconeon.exe'),
     [ValidateRange(0.5,2.0)][decimal]$Speed = 1,
     [ValidateSet(0,30,60,120)][int]$CommentFPS = 0,
@@ -9,12 +10,77 @@ param(
     [switch]$NoComments,
     [switch]$AvoidOverlap,
     [switch]$Software,
+    [switch]$RequireAudio,
     [string]$OutDir = (Join-Path $PSScriptRoot 'measurements')
 )
 $ErrorActionPreference = 'Stop'
+
+# Keep the shareable report independent of paths, titles and raw logs.
+# Take numeric fields from the first natural end, not extra idle seconds.
+function Get-PlaybackSummary([string]$Trace) {
+    $events = @($Trace -split '\r?\n' | Where-Object { $_ -cmatch '^event=' })
+    if (@($events -cmatch '^event=start ').Count -ne 1 -or @($events -cmatch '^event=close ').Count -ne 1 -or
+        $events[0] -cnotmatch '^event=start ' -or $events[-1] -cnotmatch '^event=close ') {
+        throw 'Expected a single complete playback session. Check the local log.'
+    }
+    $ends = @($events -cmatch '^event=end ')
+    $last = if ($ends.Count -gt 0) { $ends[0] } else { $events[-1] }
+    $commit = $null
+    $versionFile = Join-Path $info.WorkingDirectory 'COMMIT.txt'
+    if (Test-Path -LiteralPath $versionFile -PathType Leaf) {
+        $version = [IO.File]::ReadAllText($versionFile).Trim()
+        if ($version -cmatch '^[a-f0-9]{40}$') { $commit = $version }
+    }
+    $result = [ordered]@{
+        schema_version = 1
+        commit = $commit
+        input_kind = $(if ($Demo) { 'demo' } else { 'file' })
+        configured_fps = $CommentFPS
+        avoid_overlap = [bool]$AvoidOverlap
+        end_reached = ($ends.Count -gt 0)
+        audio_active = $false
+        underruns = 0
+        video = $null
+        observed_speed = $null
+    }
+    if ($Trace -cmatch '(?m)^video=(CPU|GPU)\r?$') { $result.video = $Matches[1] }
+    if ($Trace -cmatch '(?m)^picture=staged width=(\d+) height=(\d+) matrix=(\d+) range=(\d+)\r?$') {
+        $result.width = [int]$Matches[1]
+        $result.height = [int]$Matches[2]
+        $result.matrix = [int]$Matches[3]
+        $result.range = [int]$Matches[4]
+    }
+    foreach ($key in 'rate_pct','elapsed_ms','media_ms','length_ms','presents','uploaded','p95_ms',
+                        'peak_lag_ms','comment_frames','visible_max','cues') {
+        if ($last -cnotmatch " $key=(\d+)(?: |$)") { throw "Missing numeric field $key." }
+        $result[$key] = [long]$Matches[1]
+    }
+    foreach ($row in $events) {
+        if ($row -cmatch ' audio_master=true ' -and $row -cmatch ' played=[1-9][0-9]* ') {
+            $result.audio_active = $true
+        }
+        if ($row -cmatch ' underruns=(\d+) ') {
+            $result.underruns = [math]::Max([long]$result.underruns,[long]$Matches[1])
+        }
+    }
+    $edits = @($events -cmatch '^event=(?:speed|speed-refused|pause|seek) ')
+    if ($edits.Count -eq 0 -and $result.elapsed_ms -gt 0 -and $events[0] -cmatch ' media_ms=0 ') {
+        $result.observed_speed = [math]::Round($result.media_ms / $result.elapsed_ms, 4)
+    }
+    return $result
+}
+
 $exePath = (Get-Item -LiteralPath $Exe -ErrorAction Stop).FullName
-$videoPath = (Get-Item -LiteralPath $Video -ErrorAction Stop).FullName
-if ($videoPath.StartsWith('\\') -or $videoPath.Contains('"')) { throw 'Choose a local file.' }
+if ($Demo) {
+    $mediaArgument = '--demo'
+} else {
+    if (-not $Video -or $Video.StartsWith('\\')) { throw 'Choose a local file.' }
+    $item = Get-Item -LiteralPath $Video -ErrorAction Stop
+    if ($item.PSIsContainer -or $item.FullName.StartsWith('\\') -or $item.FullName.Contains('"')) {
+        throw 'Choose a local file.'
+    }
+    $mediaArgument = '"' + $item.FullName + '"'
+}
 [void][IO.Directory]::CreateDirectory($OutDir)
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')
 $value = $Speed.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
@@ -31,7 +97,7 @@ $settings = @{version=1;offline=$true;fps=$CommentFPS;avoid_overlap=[bool]$Avoid
 $info = New-Object System.Diagnostics.ProcessStartInfo
 $info.FileName = $exePath
 $info.WorkingDirectory = [IO.Path]::GetDirectoryName($exePath)
-$info.Arguments = '--profile-dir "' + $profile + '" "' + $videoPath + '"'
+$info.Arguments = '--profile-dir "' + $profile + '" ' + $mediaArgument
 $info.UseShellExecute = $false
 $info.RedirectStandardOutput = $true
 $info.CreateNoWindow = $true
@@ -83,11 +149,15 @@ try {
     if ($player.HasExited -and $text.Wait(10000)) {
         [IO.File]::WriteAllText("$prefix.log", $text.Result)
         Write-Output "PID $($player.Id) exit $($player.ExitCode), log $prefix.log"
-        if ($text.Result -match 'event=close' -and $text.Result -notmatch 'event=start') {
-            Write-Warning 'No successful playback start in trace.'
+        if ($player.ExitCode -ne 0) { throw 'The player did not exit normally. Check the local log.' }
+        $summary = Get-PlaybackSummary $text.Result
+        [IO.File]::WriteAllText("$prefix.json", ($summary | ConvertTo-Json))
+        Write-Output "Summary $prefix.json"
+        if ($RequireAudio -and (-not $summary.audio_active -or $summary.underruns -gt 0)) {
+            throw 'Expected active sound with no queue underruns. Check audio_active and underruns in the JSON report.'
         }
     } else {
-        Write-Warning "Check player PID $($player.Id) and close its window. Trace incomplete."
+        throw "Check player PID $($player.Id) and close its window. Trace incomplete."
     }
     Write-Output "Samples $prefix.csv"
     if ($timedOut) { throw 'Playback did not exit on schedule. Check the player window and trace.' }

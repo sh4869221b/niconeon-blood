@@ -134,6 +134,26 @@ $trace = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $metrics -Fil
 if ($trace -notmatch '(?m)^event=tick .* rate_pct=125 .* cues=0 ' -or $trace -notmatch '(?m)^event=close ') {
     throw 'Bundled measurement script failed'
 }
+$report = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $metrics -Filter '*.json').FullName | ConvertFrom-Json
+if ($report.schema_version -ne 1 -or $report.commit -cne (git rev-parse HEAD) -or $report.input_kind -cne 'file' -or
+    $report.configured_fps -ne 30 -or $report.rate_pct -ne 125 -or $report.audio_active -or $report.end_reached -or
+    $report.video -notin 'CPU','GPU' -or $report.width -ne 480 -or $report.height -ne 270 -or
+    $report.media_ms -le 0 -or $report.observed_speed -ne [math]::Round($report.media_ms / $report.elapsed_ms,4)) {
+    throw 'Incomplete summary of the silent offline file.'
+}
+
+# Test Windows PowerShell 5.1, the default shell on the target device.
+$demoDir = Join-Path $trial 'demo-metrics'
+& powershell.exe -NoProfile -NonInteractive -File (Join-Path $dest 'Measure.ps1') -Demo -Speed 2 -CommentFPS 120 -Seconds 11 -OutDir $demoDir
+if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell bundled demo measurement failed.' }
+$report = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $demoDir -Filter '*.json').FullName | ConvertFrom-Json
+if ($report.input_kind -cne 'demo' -or $report.configured_fps -ne 120 -or $report.rate_pct -ne 200 -or
+    $report.cues -ne 12 -or $report.visible_max -lt 1 -or $report.comment_frames -lt 3 -or
+    -not $report.end_reached -or $report.media_ms -ne 16000 -or $report.elapsed_ms -ge 11000 -or
+    $report.observed_speed -ne [math]::Round(16000 / $report.elapsed_ms,4)) {
+    throw 'Demo report did not use the first end time or the expected synthetic overlay.'
+}
+Write-Output 'probe=packaged-demo-summary-ok'
 
 # Exercise the shipped switch, not only the test build's settings window.
 $wave = 1..96 | ForEach-Object {
@@ -148,3 +168,20 @@ if ($trace -notmatch '(?m)^event=tick .* cues=96 .* visible=[1-9][0-9]* .* avoid
     throw 'The packaged overlap setting lost rows or failed to suppress a collision.'
 }
 Write-Output 'probe=packaged-readability-ok'
+$safe = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $readable -Filter '*-readable.json').FullName
+if ($safe -cmatch '試験|長い名前|混雑|\\|/|: *"[^"]*(?:mp4|json|log)' -or ($safe | ConvertFrom-Json).cues -ne 96) {
+    throw 'The shareable metrics included a path, file name, or local comment text.'
+}
+
+$strict = Join-Path $trial 'require-audio'
+$refused = $false
+try {
+    & (Join-Path $dest 'Measure.ps1') -Video $movie -Seconds 5 -RequireAudio -OutDir $strict
+} catch {
+    if ($_.Exception.Message -notlike 'Expected active sound*') { throw }
+    $refused = $true
+}
+if (-not $refused -or (Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $strict -Filter '*.json').FullName | ConvertFrom-Json).audio_active) {
+    throw 'Required audio did not reject silent playback or no diagnostic report was left.'
+}
+Write-Output 'probe=packaged-silent-audio-rejected-ok'

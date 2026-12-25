@@ -87,7 +87,7 @@
 - `settings.json` と `file-panel.json` に設定、フォルダー・ファイル名、再開情報が残ります。`comments` に取得した本文と履歴、`thumbnails` に画像、`comment-filters.json` に式を保存します。
 - `posters.json` と `poster.key` は NG や保存内容の照合に使います。`WebView2` には認証状態を含むサイトデータが残ります。プロファイル一式は第三者に渡さないでください。
 - **… → バージョン情報** から、ビルドの出典、同梱のライセンス、診断情報を確認できます。診断情報にはファイル名、コメント、動画 ID、認証情報を含めません。コピーする際は画面で確認してください。
-- 同梱の `Measure.ps1` は独立したオフラインの試用先で再生し、測定値を `measurements` に保存します。`.\Measure.ps1 -Video .\sync.mp4 -Speed 2 -Seconds 12` で試せます。同名コメントを使う場合は動画と一緒に置きます。
+- 同梱の `Measure.ps1` は独立したオフラインの試用先で再生し、測定値を `measurements` に保存します。`.\Measure.ps1 -Demo -Speed 2 -Seconds 11 -RequireAudio` で、同期音と 12 件の弾幕を使って試せます。[実機確認票](docs/NUCBOX.md) にある 2 つのコマンドで、パスや本文を含まない JSON を保存できます。同名コメントを使う場合は動画と一緒に置きます。
 
 ## 開発と検証
 
