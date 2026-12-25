@@ -9,7 +9,13 @@ if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
     throw 'Native integration executable does not match the build.'
 }
 $trial = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonProbe-' + [guid]::NewGuid().ToString('N'))
+$isolated = Join-Path $trial 'NiconeonBlood'
+[void][IO.Directory]::CreateDirectory($isolated)
+$shared = Join-Path $trial 'original.json'
+[IO.File]::WriteAllText($shared, 'synthetic')
+$null = New-Item -ItemType HardLink -Path (Join-Path $isolated 'shared.json') -Target $shared
 $start = [Diagnostics.ProcessStartInfo]::new()
+$start.Environment['NICONEON_PROBE_SHARED'] = '1'
 $start.FileName = $path
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
@@ -26,6 +32,9 @@ try {
     $trace -split '\r?\n' | Where-Object { $_ -cmatch '^probe=[a-zA-Z0-9_-]+$' } | Write-Output
     if ($p.ExitCode -ne 0 -or $trace -notmatch 'probe=complete' -or $trace -notmatch 'probe=fullscreen-focus-ok') {
         throw "Native integration failed, exit code $($p.ExitCode)"
+    }
+    if ($trace -notmatch 'probe=profile-hardlink-refused' -or [IO.File]::ReadAllText($shared) -cne 'synthetic') {
+        throw 'A shared profile file was accepted or modified.'
     }
     if ($trace -match 'probe=webview2-skipped') {
         Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'

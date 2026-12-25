@@ -1,0 +1,25 @@
+namespace player
+
+fn probe_storage(dir:str) -> bool needs {Win} {
+    let path=join_path(dir,"設定の競合.json")
+    let a=open_doc(path,8192)
+    let b=open_doc(path,8192)
+    if !a.writable || a.raw!="" || !save_doc(mut a,"old") || save_doc(mut b,"concurrent") {return false}
+    if atomic_write(path,"duplicate",false) || open_doc(path,8192).raw!="old" {return false}
+    let lock=writer_lock(path)
+    if lock==BAD_HANDLE {return false}
+    let saved=save_doc(mut a,"locked")
+    let _=Win.shut(lock)
+    if saved || !save_doc(mut a,"new") || open_doc(path,8192).raw!="new" {return false}
+    let found:[u16;296]=[0;296]
+    let tmp=Win.first_file(wide("$path.*.tmp"),mut found)
+    if tmp!=BAD_HANDLE {let _=Win.end_find(tmp);return false}
+    if env("NICONEON_PROBE_SHARED")=="1" {
+        let alias=join_path(dir,"shared.json")
+        let suspect=open_doc(alias,8192)
+        if !read_bytes(alias,8192,false).valid || suspect.writable || save_doc(mut suspect,"rejected") {return false}
+        log("probe=profile-hardlink-refused")
+    }
+    log("probe=exclusive-atomic-replace-ok")
+    true
+}

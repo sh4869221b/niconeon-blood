@@ -152,6 +152,7 @@ fn rendered(mut p: Playback) needs { Win } {
 
 struct App {
     s:Screen=Screen {}
+    pins:Vec<u64>=[]
     g:Graphics=Graphics {}
     m:Model=Model {}
     p:Playback=Playback {}
@@ -354,9 +355,11 @@ fn cleanup(mut app:App) needs { Win,Com,std.Unsafe } {
     stop_thumbnails(mut app.images)
     release_graphics(mut app.g)
     end_screen(mut app.s)
+    release_pins(app.pins)
 }
 fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
     app.p.stats.trace=env("BLOOD_TRACE")=="1"
+    if !pin_directory(mut app.pins,q.profile,Identity {}) {return false}
     app.m.profile=q.profile.clone()
     app.m.store=open_doc(join_path(q.profile,"settings.json"),65536)
     app.m.panel_store=open_doc(join_path(q.profile,"file-panel.json"),131072)
@@ -382,7 +385,7 @@ fn setup(mut app:App,q:Launch) -> bool needs { Win,Callbacks,Com,std.Unsafe } {
     if q.media!="" {request_media(mut app,q.media,ROUTE_START)}
     else if app.m.config.resume && app.m.lib.prefs.last_path!="" {
         let path=app.m.lib.prefs.last_path.clone()
-        if same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,ROUTE_RESUME); app.restart_at=app.m.lib.prefs.last_time }
+        if normal_dir(parent_dir(path),false) && same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,ROUTE_RESUME); app.restart_at=app.m.lib.prefs.last_time }
     }
     if can_restore(app.m.config) {app.request=RESTORE_LOGIN}
     else if app.m.config.clear_login {app.m.login_status=WEB_PURGE_ERROR}
@@ -404,6 +407,7 @@ fn run() -> u8 needs { Win,Callbacks,Com,std.Unsafe } {
         let _=Win.message(0,wide("保存先または描画環境を確認できません。起動を中止します。"),wide(IDLE),0x10)
         release_graphics(mut app.g)
         end_screen(mut app.s)
+        release_pins(app.pins)
         return 2u8
     }
     defer { cleanup(mut app) }

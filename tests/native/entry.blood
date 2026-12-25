@@ -12,6 +12,10 @@ fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe} {
     defer {Win.unco()}
     if Win.mf_start(0x20070,0)<0 {log("probe=mf-failed");return 3u8}
     defer {let _=Win.mf_stop()}
+    if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated",false) || !probe_storage(q.profile) {
+        log("probe=profile-not-new-or-unwritable")
+        return 8u8
+    }
     if !probe_handlers() {log("probe=com-handler-failed");return 4u8}
     log("probe=com-handlers-ok")
     if !probe_comment_data(q.profile) {log("probe=history-failed");return 5u8}

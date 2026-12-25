@@ -107,7 +107,6 @@ extern service Win {
     fn volume_info(@ptr arg0: [u16], arg1: u64, arg2: u32, arg3: u64, arg4: u64, arg5: u64, @ptr mut arg6: [u16], arg7: u32) -> i32 = "GetVolumeInformationW"
     fn drive(@ptr arg0: [u16]) -> u32 = "GetDriveTypeW"
     fn mkdir(@ptr arg0: [u16], arg1: u64) -> i32 = "CreateDirectoryW"
-    fn rename(@ptr arg0: [u16], @ptr arg1: [u16], arg2: u32) -> i32 = "MoveFileExW"
     fn flush(arg0: u64) -> i32 = "FlushFileBuffers"
     fn file_read(arg0: u64, @ptr mut arg1: [u8], arg2: u32, @ptr mut arg3: [u32], arg4: u64) -> i32 = "ReadFile"
     fn file_info(arg0: u64, @ptr mut arg1: [u32]) -> i32 = "GetFileInformationByHandle"

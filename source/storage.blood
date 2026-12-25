@@ -46,13 +46,28 @@ fn stem(name: str) -> str {
     name.clone()
 }
 
+fn ordinary_part(part:str) -> bool {
+    if part=="" || part.ends_with(".") || part.ends_with(" ") {return false}
+    for i in 0..part.len() {
+        let c=part.byte(i)
+        if c<32 || c==34 || c==42 || c==60 || c==62 || c==63 || c==124 {return false}
+    }
+    let base=std.text.ascii_lower_str(part.split(".")[0].trim())
+    if base=="con" || base=="prn" || base=="aux" || base=="nul" || base=="conin$$" || base=="conout$$" {return false}
+    if base.starts_with("com") || base.starts_with("lpt") {
+        let number=base[3..base.len()]
+        if number=="¹" || number=="²" || number=="³" ||
+            (number.len()==1 && number.byte(0)>=48 && number.byte(0)<=57) {return false}
+    }
+    true
+}
 fn local_absolute(p: str) -> bool {
     if p.len() < 3 || p.byte(1) != 58 || p.byte(2) != 92 || p.contains("\0") || p.contains("/") { return false }
     let letter = p.byte(0) | 32
     if letter < 97 || letter > 122 || p[2..p.len()].contains(":") { return false }
     if p.len() == 3 { return true }
     for part in p[3..p.len()].clone().split("\\") {
-        if part == "" || part.ends_with(".") || part.ends_with(" ") || part.contains("?") || part.contains("*") { return false }
+        if !ordinary_part(part) { return false }
     }
     true
 }
@@ -137,6 +152,21 @@ fn read_bytes(path: str, limit: u64, private_file: bool) -> ReadResult needs { W
     ReadResult { exists:true, valid:true, data:move data }
 }
 
+/// FILE_RENAME_INFO on both 64-bit Windows ABIs. Keep the same handle
+/// exclusively open from CREATE_NEW through flush and final publication.
+/// A failed rename disposes only our temporary file, even in a race.
+fn rename_info(path:str,replace:bool) -> Vec<u8> {
+    let name=wide(path)
+    let bytes=2*(name.len()-1)
+    let info=Vec.filled<u8>(24+bytes,0)
+    if replace {info[0]=1}
+    for i in 0..4u64 {info[16+i]=((bytes>>(8*i))&255).to_u8()}
+    for i in 0..name.len() {
+        info[20+2*i]=(name[i]&255).to_u8()
+        info[21+2*i]=(name[i]>>8).to_u8()
+    }
+    info
+}
 fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
     if data.len()==0 || data.len()>67108864 || !local_absolute(path) || !normal_dir(parent_dir(path),false) { return false }
     let tmp = "$path.${Win.proc_id()}.${Win.ticks()}.tmp"
@@ -144,11 +174,11 @@ fn atomic_write(path: str, data: [u8], replace: bool) -> bool needs { Win } {
     if h == BAD_HANDLE { return false }
     let wrote: [u32;1] = [0]
     let ready = Win.write(h,data,data.len().to_u32(),mut wrote,0)!=0 && wrote[0].to_u64()==data.len() && Win.flush(h)!=0
-    if !ready { let _ = Win.file_disposition(h,4,[1],1) }
+    let info=rename_info(path,replace)
+    let ok=ready && Win.file_disposition(h,3,info,info.len().to_u32())!=0
+    if !ok { let _ = Win.file_disposition(h,4,[1],1) }
     let _ = Win.shut(h)
-    if !ready { return false }
-    let flags = if replace { 9u32 } else { 8u32 }
-    Win.rename(wide(tmp),wide(path),flags)!=0
+    ok
 }
 
 struct Document {
@@ -222,6 +252,7 @@ fn launch() -> Launch needs { Win, std.Unsafe } {
     q.profile = join_path(q.profile,"NiconeonBlood")
     if !normal_dir(q.profile,true) { q.invalid=true; return q }
     if q.explicit {
+        if local_absolute(root) && same_id(get_id(root,true),get_id(parent_dir(q.profile),true)) {q.invalid=true;return q}
         let lock=writer_lock(join_path(q.profile,".probe-${Win.proc_id()}"))
         if lock==BAD_HANDLE {q.invalid=true;return q}
         let _=Win.shut(lock)
@@ -237,8 +268,37 @@ test "keep trial profiles and Windows paths local, unambiguous and separate" {
     assert stem(q.media)==r"C:\日本語 [sm9]"
     assert basename(q.media)=="日本語 [sm9].mp4"
     assert parse_args(["--profile-dir"]).invalid
+    for p in [r"C:\nul.mp4",r"D:\CON.TXT",r"E:\aux",r"C:\A\COM¹.log",r"C:\lpt1",r"C:\d|e"] {assert !local_absolute(p)}
+    assert local_absolute(r"C:\NulLater\COM10｜動画｜1-00.mp4")
+    let ren=rename_info(r"C:\試A",true)
+    assert ren[0]==1 && ren[16]==10 && ren[20]==67 && ren[26]==0x66 && ren[27]==0x8a
     assert parse_args(["--profile-dir",r"D:\"]).invalid
     for p in [r"C:\a\..\b",r"\\server\video",r"\\?\C:\file",r"C:\a:ads","https://example.org",r"C:\a. ",r"bad"] {
         assert !local_absolute(p)
     }
+}
+
+/// Keep all ancestors stable while a profile is in use or a confirmed
+/// item is being removed. Do not deny ordinary reads and writes.
+fn pin_directory(mut pins:Vec<u64>,dir:str,parent:Identity) -> bool needs {Win} {
+    if !drive_local(dir) {return false}
+    let part=dir[0..3].clone()
+    loop {
+        let handle=Win.create_file(wide(part),0x80,3,0,3,0x02200000,0)
+        if handle==BAD_HANDLE { return false }
+        pins.push(handle)
+        let info: [u32;13]=[0;13]
+        if Win.file_info(handle,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=DIRECTORY { return false }
+        if part==dir {
+            if parent.index!=0 && !same_id(parent,identity(info)) { return false }
+            break
+        }
+        let n=part.len()+1
+        while n<dir.len() && dir.byte(n)!=92 { n+=1 }
+        part=dir[0..n].clone()
+    }
+    true
+}
+fn release_pins(pins: [u64]) needs { Win } {
+    for h in pins { let _=Win.shut(h) }
 }

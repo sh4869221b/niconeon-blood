@@ -110,26 +110,7 @@ fn confirmed_remove(dir: str, parent: Identity, e: Entry, permanent: bool) -> st
     // Prevent renaming any ancestor while validating and acting on the item.
     let pins: Vec<u64>=[]
     defer { release_pins(pins) }
-    let part=dir[0..3].clone()
-    loop {
-        let handle=Win.create_file(wide(part),0x81,3,0,3,0x02200000,0)
-        if handle==BAD_HANDLE { return REMOVE_CHANGED }
-        pins.push(handle)
-        let info: [u32;13]=[0;13]
-        if Win.file_info(handle,mut info)==0 || (info[0] & (DIRECTORY|REPARSE))!=DIRECTORY { return REMOVE_CHANGED }
-        if part==dir {
-            if !same_id(parent,identity(info)) { return REMOVE_CHANGED }
-            break
-        }
-        let n=part.len()+1
-        while n<dir.len() && dir.byte(n)!=92 { n+=1 }
-        part=dir[0..n].clone()
-    }
+    if !pin_directory(mut pins,dir,parent) {return REMOVE_CHANGED}
     if permanent { return permanent_file(path,e) }
     recycle_file(path,e)
-}
-
-
-fn release_pins(pins: [u64]) needs { Win } {
-    for h in pins { let _=Win.shut(h) }
 }

@@ -87,7 +87,6 @@ Package {
         "GetVolumeInformationW",
         "GetDriveTypeW",
         "CreateDirectoryW",
-        "MoveFileExW",
         "FlushFileBuffers",
         "ReadFile",
         "GetFileInformationByHandle",
