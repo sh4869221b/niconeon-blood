@@ -389,7 +389,7 @@ priv fn draw_main(mut app:App,now:u64) -> bool needs { Win,Com,std.Unsafe } {
     draw_library(mut app.s,app.m,f.library,app.images)
     if f.floating {draw_drawer_edge(mut app.s,f.library,app.m)}
     if app.m.removal.method is .Some(_) {draw_confirmation(mut app.s,app.m);tooltip(mut app.s,now)}
-    else if app.m.popup.kind!=0 {
+    else if app.m.popup.kind != .Closed {
         draw_popup(mut app.s,app.m.popup)
         if app.s.hot==FILE_HINT {tooltip(mut app.s,now)}
     }
@@ -553,7 +553,7 @@ priv fn player_step(mut app: App, began: u64) -> Step
         if text!=app.m.date { app.m.date=text;app.s.dirty=true }
         app.next_clock=now+500
     }
-    let hidden=app.m.full && app.m.media!="" && app.m.popup.kind==0 && !app.p.t.paused && !app.p.t.ended &&
+    let hidden=app.m.full && app.m.media!="" && app.m.popup.kind == .Closed && !app.p.t.paused && !app.p.t.ended &&
         app.s.down==0 && app.s.focus==0 && now>app.m.last_move+2600
     if hidden!=app.m.hide { app.m.hide=hidden; app.s.dirty=true }
     if app.m.dirty_since>0 && now>app.m.dirty_since+480 {save_state(mut app)}

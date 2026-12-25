@@ -9,7 +9,7 @@ priv fn right_click_row(mut app:App,pos:u64) -> bool needs {Win,Callbacks,Com,st
     if r.h<=0.0 {return false}
     let pt=local_point(app.s,cx(r),cy(r))
     if Win.post(app.s.hwnd,0x204,2,pt)==0 || Win.post(app.s.hwnd,0x205,0,pt)==0 {return false}
-    advance_test(mut app,90) && app.m.popup.kind==LIBRARY && app.m.popup.row==pos
+    advance_test(mut app,90) && app.m.popup.kind is .Files { row, .. } && row == pos
 }
 priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
@@ -27,12 +27,12 @@ priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Uns
     if !advance_test(mut app,65) || app.m.lib.count!=2 || !right_click_row(mut app,3) ||
         !app.m.popup.items[2].disabled || !app.m.popup.items[3].disabled || !test_key(mut app,h,27) {return false}
     key_main(mut app, KeyStroke { key: 121, shift: true })
-    if !advance_test(mut app,75) || app.m.popup.kind!=LIBRARY || app.m.popup.row!=2 || !app.m.popup.detail.contains("2 件") ||
+    if !advance_test(mut app,75) || !(app.m.popup.kind is .Files { row: 2, .. }) || !app.m.popup.detail.contains("2 件") ||
         !test_click(mut app,MENU_ID+2) || app.m.removal.items.len()!=2 || !test_key(mut app,h,27) {return false}
     if !right_click_row(mut app,1) {return false}
     // The same names in a freshly rebuilt list must not inherit a click.
     rebuild_library(mut app.m.lib,"b.txt","")
-    if !test_click(mut app,MENU_ID+3) || app.m.removal.method is .Some(_) || app.m.popup.kind!=0 || !app.m.problem ||
+    if !test_click(mut app,MENU_ID+3) || app.m.removal.method is .Some(_) || app.m.popup.kind != .Closed || !app.m.problem ||
         app.m.lib.count!=2 || movie!=app.m.media {return false}
     tell(mut app.m,"",false)
     log("probe=context-row-preserved-selection-and-generation-ok")

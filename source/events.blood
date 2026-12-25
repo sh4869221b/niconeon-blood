@@ -36,7 +36,7 @@ priv fn key_main(mut app: App, stroke: KeyStroke) needs { Win, Callbacks, Com, s
         }
         return
     }
-    if app.m.popup.kind!=0 {
+    if app.m.popup.kind != .Closed {
         if key==27 || key==9 || key==93 {run_command(mut app,CANCEL)}
         else if (key==13 || key==32) && !repeat {click_menu(mut app,app.m.popup.index)}
         else if key==35 || key==36 || key==38 || key==40 {popup_move(mut app.m.popup,key,popup_capacity(app.s))}

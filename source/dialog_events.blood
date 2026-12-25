@@ -190,7 +190,7 @@ priv fn route_dialog(mut app:App,h:u64,msg:u32,key:u64,l:u64) -> bool needs {Win
         if input && edit && ime_owns_key(h,key) {return false}
         if !input && (!is_mouse(msg) || (edit && msg!=0x20a)) {return false}
         // Input may already be queued ahead of the posted deactivation.
-        if (input || msg==0x201 || msg==0x203) && app.m.popup.kind!=0 {dismiss_transient_input(mut app)}
+        if (input || msg==0x201 || msg==0x203) && app.m.popup.kind != .Closed {dismiss_transient_input(mut app)}
         let d=std.mem.replace(mut app.windows[i],Dialog {})
         let consumed=true
         if input {consumed=dialog_key(mut app, mut d, read_stroke(key, l), edit)}

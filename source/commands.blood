@@ -105,23 +105,23 @@ priv fn play_entry(mut app:App,pos:u64) needs {Win} {
     else {tell(mut app.m,"再生できる動画ファイルを選んでください",true)}
     app.s.dirty=true
 }
-priv fn menu_at(mut app:App,id:u64,x:f32,y:f32) {
-    open_popup(mut app.m,app.s,id,x,y)
+priv fn menu_at(mut app:App,page:MenuPage,x:f32,y:f32) {
+    open_popup(mut app.m,app.s,page,x,y)
     app.s.dirty=true
 }
 priv fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
     if index>=app.m.popup.items.len() || app.m.popup.items[index].disabled {return}
     let command=app.m.popup.items[index].id
-    let file=app.m.popup.kind==LIBRARY
-    let pos=app.m.popup.row
-    let changed=file && (app.m.popup.revision!=app.m.lib.revision || app.m.popup.selected!=app.m.lib.count)
-    let trigger=if app.m.popup.kind==RATE {RATE} else {MENU}
+    let kind = app.m.popup.kind
+    let trigger = if kind is .Page(.Rate) { RATE } else { MENU }
     let x=app.m.popup.x
     let y=app.m.popup.y
     app.m.popup=Popup {}
     app.s.hot=0
     app.s.dirty=true
-    if file && command!=REFRESH {
+    if kind is .Files { row, selected, revision } && command != REFRESH {
+        let pos = row
+        let changed = revision != app.m.lib.revision || selected != app.m.lib.count
         if changed || !panel_open(app.m,app.s.width) || pos>=app.m.lib.visible.len() {
             tell(mut app.m,"一覧が変わりました。対象を選び直してください",true)
             return
@@ -135,7 +135,8 @@ priv fn click_menu(mut app:App,index:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         }
         return
     }
-    if command==COMMENT_MENU || command==MENU {menu_at(mut app,command,x,y);return}
+    if command == COMMENT_MENU { menu_at(mut app, .Comments, x, y); return }
+    if command == MENU { menu_at(mut app, .Main, x, y); return }
     run_command(mut app,command)
     if app.request is .Window(_) {focus_player(mut app,trigger)}
 }
@@ -164,7 +165,7 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         confirm_remove(mut app,id)
         return
     }
-    if app.m.popup.kind!=0 {
+    if app.m.popup.kind != .Closed {
         if id>=MENU_ID {click_menu(mut app,id-MENU_ID)}
         else {app.m.popup=Popup {};app.s.hot=0}
         return
@@ -201,9 +202,9 @@ priv fn run_command(mut app:App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
         begin_picker(mut app, mode)
         return
     }
-    if id==MENU || id==SORT || id==RATE || id==COLUMNS || id==COMMENT_MENU {
+    if menu_page(id) is .Some(page) {
         let area=area_for(app.s,id)
-        menu_at(mut app,id,if id==MENU {right(area)-288.0} else {area.x},bottom(area)+3.0)
+        menu_at(mut app,page,if page is .Main {right(area)-288.0} else {area.x},bottom(area)+3.0)
         return
     }
     if id==STOP {close_media(mut app);return}

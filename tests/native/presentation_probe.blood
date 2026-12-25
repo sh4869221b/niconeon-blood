@@ -3,7 +3,7 @@ namespace player
 // All network bytes used here are synthetic. Only the HTTP result is
 // replaced. The player receives the normal validated, scoped rows.
 priv fn probe_select_source(mut app:App,command:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !click_option(mut app,MENU,COMMENT_MENU) || app.m.popup.kind!=COMMENT_MENU {return false}
+    if !click_option(mut app,MENU,COMMENT_MENU) || app.m.popup.kind != .Page(.Comments) {return false}
     for i in 0..app.m.popup.items.len() {
         let item=app.m.popup.items[i]
         if item.id==command && !item.disabled {return test_click(mut app,MENU_ID+i)}
@@ -38,7 +38,7 @@ priv fn probe_block_drag(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsaf
     if Win.post(h,0x200,0,from)==0 || Win.post(h,0x201,1,from)==0 || Win.post(h,0x200,1,mid)==0 {return false}
     if !advance_test(mut app,80) || app.m.dragging!=NG_DROP || !in_window(app.s,NG_DROP) {return false}
     key_main(mut app, KeyStroke { key: 121, shift: true })
-    if app.m.popup.kind!=0 || app.m.dragging!=NG_DROP || Win.get_capture()!=h {return false}
+    if app.m.popup.kind != .Closed || app.m.dragging!=NG_DROP || Win.get_capture()!=h {return false}
     log("probe=drag-owns-context-shortcut-ok")
     let target=area_for(app.s,NG_DROP)
     let to=local_point(app.s,cx(target),cy(target))

@@ -3,52 +3,69 @@ namespace player
 priv fn item(mut list:Vec<Choice>,id:u64,title:str,hint:str,checked:bool,enabled:bool) {
     list.push(Choice {id,title:title.clone(),suffix:hint.clone(),checked,disabled:!enabled,danger:id==PERMANENT || id==RECYCLE})
 }
-priv fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
-    let menu:Vec<Choice>=[]
-    let c=m.config
-    let ready=m.media!=""
-    if kind==MENU {
-        item(mut menu,OPEN,"動画を開く","Ctrl+O",false,true)
-        if !ready { item(mut menu,DEMO,"同期デモ","",false,true) }
-        if ready { item(mut menu,STOP,"再生終了","Shift+S",false,true) }
-        item(mut menu,PANEL,"ライブラリ","Ctrl+B",m.lib.prefs.show,!m.full)
-        item(mut menu,FULLSCREEN,"全画面","F11",m.full,true)
-        item(mut menu,COMMENT_MENU,"コメントの取得・表示","›",false,true)
-        item(mut menu,COMMENT_LIST,"コメント一覧・NG","Ctrl+L",false,true)
-        item(mut menu,FILTERS,"本文フィルター","",false,true)
-        if m.undo!="" { item(mut menu,UNDO_NG,"NG登録を取り消す","Ctrl+Z",false,true) }
-        item(mut menu,OFFLINE,"オフラインモード","",c.offline,true)
-        if ready {item(mut menu,RATE_EDIT,"速度を編集","${speed_text(c.speed)}×",false,true)}
-        item(mut menu,SETTINGS,"設定","Ctrl+,",false,true)
-        item(mut menu,SHORTCUTS,"ショートカットキー","F1",false,true)
-        item(mut menu,ABOUT,"バージョン情報","",false,true)
-        item(mut menu,QUIT,"アプリを終了","Alt+F4",false,true)
-    } else if kind==COMMENT_MENU {
-        item(mut menu,MENU,"‹  メニューに戻る","",false,true)
-        item(mut menu,TOGGLE_COMMENTS,"弾幕を表示","C",c.comments,true)
-        item(mut menu,DENSITY,"コメント密度を表示","",c.density,true)
-        item(mut menu,FONT_EDIT,"文字サイズ","${c.font}",false,true)
-        item(mut menu,OPEN_COMMENTS,"コメントを開く","JSON",false,ready && !m.demo)
-        item(mut menu,CHANGE_ID,"動画IDを指定",m.video_id,false,ready && !m.demo)
-        item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
-        item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
-        item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
-        item(mut menu,LOGIN_PREFS,"過去・ログイン設定","",false,true)
-        item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline && !c.clear_login)
-    } else if kind==COLUMNS {
-        item(mut menu,VIDEOS_ONLY,"動画とフォルダーだけ表示","",m.lib.prefs.videos_only,true)
-        for i in 0..5u64 { item(mut menu,COLUMN_ID+i,col_name(i),"",column_on(m.lib.prefs.columns,i),true) }
-        item(mut menu,DEFAULT_WIDTHS,"列幅を初期値に戻す","",false,true)
-        item(mut menu,THUMB,"サムネイル","",m.lib.prefs.thumbs,true)
-        for j in 0..3u64 {
-            let title=match j {0=>"サイズ   小",1=>"サイズ   中",_=>"サイズ   大"}
-            item(mut menu,SIZE_ID+j,title,"",m.lib.prefs.size==j,true)
+priv fn menu_page(id: u64) -> Option<MenuPage> {
+    match id {
+        MENU => .Some(.Main)
+        COMMENT_MENU => .Some(.Comments)
+        COLUMNS => .Some(.Columns)
+        SORT => .Some(.Sort)
+        RATE => .Some(.Rate)
+        _ => .None
+    }
+}
+
+priv fn menu_choices(m: Model, page: MenuPage) -> Vec<Choice> {
+    let menu: Vec<Choice> = []
+    let c = m.config
+    let ready = m.media != ""
+    match page {
+        .Main => {
+            item(mut menu,OPEN,"動画を開く","Ctrl+O",false,true)
+            if !ready { item(mut menu,DEMO,"同期デモ","",false,true) }
+            if ready { item(mut menu,STOP,"再生終了","Shift+S",false,true) }
+            item(mut menu,PANEL,"ライブラリ","Ctrl+B",m.lib.prefs.show,!m.full)
+            item(mut menu,FULLSCREEN,"全画面","F11",m.full,true)
+            item(mut menu,COMMENT_MENU,"コメントの取得・表示","›",false,true)
+            item(mut menu,COMMENT_LIST,"コメント一覧・NG","Ctrl+L",false,true)
+            item(mut menu,FILTERS,"本文フィルター","",false,true)
+            if m.undo!="" { item(mut menu,UNDO_NG,"NG登録を取り消す","Ctrl+Z",false,true) }
+            item(mut menu,OFFLINE,"オフラインモード","",c.offline,true)
+            if ready {item(mut menu,RATE_EDIT,"速度を編集","${speed_text(c.speed)}×",false,true)}
+            item(mut menu,SETTINGS,"設定","Ctrl+,",false,true)
+            item(mut menu,SHORTCUTS,"ショートカットキー","F1",false,true)
+            item(mut menu,ABOUT,"バージョン情報","",false,true)
+            item(mut menu,QUIT,"アプリを終了","Alt+F4",false,true)
         }
-    } else if kind==SORT {
-        for i in 0..3u64 { item(mut menu,SORT_ID+i,sort_text(i),"",m.lib.prefs.sort==i,true) }
-    } else if kind==RATE {
-        for i in c.rates { item(mut menu,RATE_ID+i,"${speed_text(i)}×","",i==c.speed,true) }
-        item(mut menu,RATE_EDIT,"速度を編集","",false,true)
+        .Comments => {
+            item(mut menu,MENU,"‹  メニューに戻る","",false,true)
+            item(mut menu,TOGGLE_COMMENTS,"弾幕を表示","C",c.comments,true)
+            item(mut menu,DENSITY,"コメント密度を表示","",c.density,true)
+            item(mut menu,FONT_EDIT,"文字サイズ","${c.font}",false,true)
+            item(mut menu,OPEN_COMMENTS,"コメントを開く","JSON",false,ready && !m.demo)
+            item(mut menu,CHANGE_ID,"動画IDを指定",m.video_id,false,ready && !m.demo)
+            item(mut menu,FETCH,if c.offline {"保存分を表示"} else {"公開コメントを再取得"},"",false,ready && m.video_id!="")
+            item(mut menu,HISTORY_SHOW,"履歴を表示","",false,ready && m.video_id!="")
+            item(mut menu,COMMENT_LIST,"履歴・NGユーザー","",false,true)
+            item(mut menu,LOGIN_PREFS,"過去・ログイン設定","",false,true)
+            item(mut menu,LOGIN,"ニコニコ公式ログイン","",false,!c.offline && !c.clear_login)
+        }
+        .Columns => {
+            item(mut menu,VIDEOS_ONLY,"動画とフォルダーだけ表示","",m.lib.prefs.videos_only,true)
+            for i in 0..5u64 { item(mut menu,COLUMN_ID+i,col_name(i),"",column_on(m.lib.prefs.columns,i),true) }
+            item(mut menu,DEFAULT_WIDTHS,"列幅を初期値に戻す","",false,true)
+            item(mut menu,THUMB,"サムネイル","",m.lib.prefs.thumbs,true)
+            for j in 0..3u64 {
+                let title=match j {0=>"サイズ   小",1=>"サイズ   中",_=>"サイズ   大"}
+                item(mut menu,SIZE_ID+j,title,"",m.lib.prefs.size==j,true)
+            }
+        }
+        .Sort => {
+            for i in 0..3u64 { item(mut menu,SORT_ID+i,sort_text(i),"",m.lib.prefs.sort==i,true) }
+        }
+        .Rate => {
+            for i in c.rates { item(mut menu,RATE_ID+i,"${speed_text(i)}×","",i==c.speed,true) }
+            item(mut menu,RATE_EDIT,"速度を編集","",false,true)
+        }
     }
     move menu
 }
@@ -56,7 +73,8 @@ priv fn menu_choices(m:Model,kind:u64) -> Vec<Choice> {
 // of an explicit command is the row under the pointer, or the existing
 // multi-selection when that row belongs to it.
 priv fn file_popup(m:Model,pos:u64,x:f32,y:f32) -> Popup {
-    let p=Popup {kind:LIBRARY,row:pos,selected:m.lib.count,revision:m.lib.revision,x,y}
+    let kind = PopupKind.Files { row: pos, selected: m.lib.count, revision: m.lib.revision }
+    let p = Popup { kind, x, y }
     let here=pos<m.lib.visible.len()
     let many=m.lib.count>1
     let folder=here && at(m.lib,pos).dir
@@ -99,11 +117,11 @@ priv fn popup_move(mut p:Popup,key:u64,cap:u64) {
     }
     popup_scroll(mut p,cap)
 }
-priv fn open_popup(mut m:Model,s:Screen,kind:u64,x:f32,y:f32) {
+priv fn open_popup(mut m:Model,s:Screen,kind:MenuPage,x:f32,y:f32) {
     let choices=menu_choices(m,kind)
-    if kind==MENU {for c in mut choices {if c.id==PANEL {c.checked=panel_open(m,s.width)}}}
-    let p=Popup {kind,x,y,items:move choices,owner:s.hwnd,prior:s.focus}
-    if kind==RATE || kind==SORT {
+    if kind is .Main {for c in mut choices {if c.id==PANEL {c.checked=panel_open(m,s.width)}}}
+    let p = Popup { kind: .Page(kind), x, y, items: move choices }
+    if kind is .Rate | .Sort {
         for j in 0..p.items.len() { if p.items[j].checked { p.index=j; break } }
     }
     popup_scroll(mut p,popup_capacity(s))
@@ -114,7 +132,7 @@ priv fn draw_popup(mut s:Screen,menu:Popup) needs { Com,std.Unsafe } {
     let t=s.palette
     let max_rows=popup_capacity(s)
     let count=std.num.min(menu.items.len(),max_rows)
-    let w=minf(s.width-16.0,if menu.kind==RATE {168.0f32} else {288.0f32})
+    let w=minf(s.width-16.0,if menu.kind is .Page(.Rate) {168.0f32} else {288.0f32})
     let header=if menu.detail=="" {0.0f32} else {36.0f32}
     let h=12.0+count.to_f32()*33.0+header
     let x=boundf(menu.x,8.0,s.width-w-8.0)
@@ -264,7 +282,9 @@ test "a row context is independent of the selection until the user acts" {
     select_row(mut m.lib, 1, .Only)
     let p=file_popup(m,2,0.0,0.0)
     assert p.detail.contains("b.mp4") && !p.items[0].disabled && !p.items[2].disabled
-    let target=context_remove(m.lib,p.row,.Recycle,Identity {})
+    let .Files { row, selected, revision } = p.kind else { assert false; return }
+    assert row == 2 && selected == 1 && revision == m.lib.revision
+    let target=context_remove(m.lib,row,.Recycle,Identity {})
     assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
     assert selected_pos(m.lib)==1 && m.lib.cursor==1
     assert !file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[2].disabled

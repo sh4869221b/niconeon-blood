@@ -14,7 +14,8 @@ priv fn drag_to(mut app:App,id:u64,dx:f32,dy:f32) -> bool needs {Win,Callbacks,C
     advance_test(mut app,85) && app.m.dragging==0
 }
 priv fn click_option(mut app:App,kind:u64,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !test_click(mut app,kind) || app.m.popup.kind!=kind {log("probe=missing-popup-$kind");return false}
+    let .Some(page) = menu_page(kind) else { return false }
+    if !test_click(mut app,kind) || app.m.popup.kind != .Page(page) {log("probe=missing-popup-$kind");return false}
     for i in 0..app.m.popup.items.len() {
         if app.m.popup.items[i].id==id && !app.m.popup.items[i].disabled {return test_click(mut app,MENU_ID+i)}
     }
