@@ -1,0 +1,59 @@
+name: Publish the Windows-tested Local v0.2.0
+on:
+  push:
+    branches: [codex/promote-local-v0.2.0]
+permissions:
+  contents: read
+jobs:
+  promote:
+    if: github.repository == 'sh4869221b/bloodcue-local' && github.ref == 'refs/heads/codex/promote-local-v0.2.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: sh4869221b/bloodcue-local
+      HEAD_SHA: 'bcfb879e9eb98bf237cb4582e52dd7c0729b06a6'
+      VERSION_TAG: v0.2.0
+      RUN_ID: '51924692445'
+      FILE: BloodCue-Local-win-x64.zip
+      SHA256: '77630769eb009b20b82d0d193f9d3c6b443597c84573ce6a5c1be87d125bc4c7'
+    steps:
+      - name: Verify the stable tag and completed main workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for ref in heads/main "tags/$VERSION_TAG"; do
+            test "$(gh api "repos/$GH_REPO/git/ref/$ref" --jq '.object.sha')" = "$HEAD_SHA"
+          done
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" |
+            jq -e '.conclusion == "success" and .head_sha == env.HEAD_SHA and
+                   .head_repository.full_name == env.GH_REPO and .event == "push" and
+                   .path == ".github/workflows/windows.yml" and .head_branch == "main"'
+          gh api "repos/$GH_REPO/contents/docs/releases/$VERSION_TAG.md?ref=$HEAD_SHA" --jq '.content' |
+            base64 --decode > notes.md
+          printf '\nSHA-256 of `%s`\n\n`%s`\n\n[Windows CI](https://github.com/%s/actions/runs/%s) · [Source](https://github.com/%s/commit/%s)\n' \
+            "$FILE" "$SHA256" "$GH_REPO" "$RUN_ID" "$GH_REPO" "$HEAD_SHA" >> notes.md
+          echo 'dd3aef3aab8d54f4c19f3cc01bb67e0834309e328f98786ab3022cbdb846adee  notes.md' | sha256sum --check
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.RUN_ID }}
+          artifact-ids: '17903177726'
+          digest-mismatch: error
+          merge-multiple: true
+          path: distribution
+      - name: Publish exactly the inspected files without rebuilding
+        working-directory: distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$SHA256  $FILE" | sha256sum --check
+          echo 'a2849f14017103ec726af989570ce7ff0dd6dfff1b2e4a46cb54d0946b49137b  SHA256SUMS.txt' | sha256sum --check
+          test "$(unzip -p "$FILE" COMMIT.txt)" = "$HEAD_SHA"
+          test "$(unzip -p "$FILE" CORE_COMMIT.txt)" = '344cef58bac0c82dd4eaae15f57783f8858b3c2d'
+          gh release create "$VERSION_TAG" "$FILE" SHA256SUMS.txt --verify-tag --target "$HEAD_SHA" \
+            --title "BloodCue Local $VERSION_TAG" --notes-file ../notes.md
