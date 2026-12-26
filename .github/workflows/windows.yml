@@ -36,7 +36,7 @@ jobs:
           python3 bloodcue-core/tools/pin.py
       - name: Install verified build tools
         run: bloodcue-core/tools/ci-toolchain.sh
-      - name: Test, cross-build and inspect the development ZIP
+      - name: Test, cross-build and inspect the Windows ZIP
         id: player
         run: bloodcue-core/tools/ci-player.sh
       - name: Pass the exact synthetic test inputs to Windows
@@ -77,7 +77,7 @@ jobs:
               $env:CORE_COMMIT -cne (git -C bloodcue-core rev-parse HEAD)) {
             throw 'Pinned Core checkout does not match the build'
           }
-      - name: Start the extracted development ZIP with synthetic media
+      - name: Start the extracted Windows ZIP with synthetic media
         shell: pwsh
         env:
           SHA256: ${{ needs.build.outputs.archive }}
@@ -100,5 +100,26 @@ jobs:
           path: |
             dist/frames/windows-100.png
             dist/frames/windows-150.png
+          retention-days: 1
+          if-no-files-found: error
+      - name: Retain only the Windows-tested distribution for the main commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          SHA256: ${{ needs.build.outputs.archive }}
+        run: |
+          $file = 'BloodCue-Local-win-x64.zip'
+          if ($env:SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+              (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$file").Hash -ne $env:SHA256) {
+            throw 'The Windows-tested archive differs from the Linux build.'
+          }
+          [IO.File]::WriteAllText((Join-Path $PWD 'dist/SHA256SUMS.txt'), "$env:SHA256  $file`n", [Text.Encoding]::ASCII)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: local-windows-${{ github.sha }}
+          path: |
+            dist/BloodCue-Local-win-x64.zip
+            dist/SHA256SUMS.txt
           retention-days: 1
           if-no-files-found: error
