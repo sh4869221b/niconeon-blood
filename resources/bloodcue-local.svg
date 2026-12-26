@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>BloodCue Local</title>
+  <defs>
+    <linearGradient id="ink" x2="0" y2="1">
+      <stop stop-color="#1b1b21"/><stop offset="1" stop-color="#101014"/>
+    </linearGradient>
+    <linearGradient id="ruby" x2="0.35" y2="1">
+      <stop stop-color="#f30831"/><stop offset="1" stop-color="#c20226"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="url(#ink)"/>
+  <path d="M30 123 H62 M30 156 H53" fill="none" stroke="#ff1638" stroke-width="15" stroke-linecap="round"/>
+  <path fill="url(#ruby)" d="M144 32 C124 66 72 117 72 161 A72 72 0 1 0 216 161 C216 117 164 66 144 32Z"/>
+  <path fill="#fff" d="M116 116 Q116 107 124 112 L179 146 Q187 151 179 156 L124 190 Q116 195 116 186Z"/>
+</svg>

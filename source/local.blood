@@ -1,0 +1,133 @@
+namespace player
+
+// Only Local links directory enumeration and Shell deletion.
+priv struct SourceJobs {directory: DirectoryJob = DirectoryJob {}}
+priv struct Collection {removal: Removal = Removal {}}
+priv const ACCEPT_FILES: bool = true
+priv const SOURCE_OPTION_HEIGHT:f32=0.0
+priv fn draw_source_options(mut _s:Screen,_m:Model,_y:f32) needs {Com,std.Unsafe} {}
+priv fn choose_source_option(mut _app:App,_id:u64) -> Option<str> needs {Win} {.None}
+priv const OPEN_LABEL: str = "動画を開く"
+priv const LIBRARY_STORE: str = "file-panel.json"
+priv fn modal(m: Model) -> bool {m.collection.removal.method is .Some(_)}
+priv fn new_source(mut m: Model) {m.collection.removal.method = .None}
+
+priv fn start_source(mut app:App,q:Launch) needs {Win} {
+    if app.m.lib.prefs.show { read_saved_library(mut app.m.lib,absolute(q.media)) }
+    if q.media!="" {
+        request_media(mut app,q.media,if q.demo {.Demo} else {.Startup})
+        app.m.pending_demo=q.demo
+    }
+    else if app.m.config.resume && app.m.lib.prefs.last_path!="" {
+        let path=app.m.lib.prefs.last_path.clone()
+        if normal_dir(parent_dir(path),false) && same_id(app.m.lib.prefs.last_id,get_id(path,false)) { request_media(mut app,path,.Resume); app.restart_at=app.m.lib.prefs.last_time }
+    }
+}
+priv fn shutdown_source(mut app:App) needs {Win,std.Unsafe} {
+    if app.sources.directory.task.thread!=0 {let _=collect(mut app.sources.directory.task, .Discard)}
+    if app.m.collection.removal.job.thread!=0 {
+        if app.m.collection.removal.gate.abort!=0 {let _=Win.signal(app.m.collection.removal.gate.abort)}
+        let _=collect(mut app.m.collection.removal.job, .Receive)
+    }
+    close_gate(mut app.m.collection.removal.gate)
+}
+// Folder enumeration and file selection never depend on the account.
+priv fn forget_source_session(mut _app:App) needs {Win} {}
+priv fn service_source(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
+    service_remove(mut app)
+    service_directory(mut app)
+}
+
+priv fn save_source(mut app:App) needs {Win} {
+    snapshot_library(mut app.m.lib)
+    if app.m.media!="" && !app.m.demo {
+        app.m.lib.prefs.last_path=app.m.media.clone()
+        app.m.lib.prefs.last_id=app.m.active_id
+        app.m.lib.prefs.last_time=if app.p.t.state == .Ended {0u64} else {app.p.t.media}
+    }
+}
+
+priv fn show_collection(mut app:App) needs {Win} {
+    read_saved_library(mut app.m.lib,app.m.media)
+}
+
+priv fn submit_search(mut app: App) needs {Win} {
+    app.m.lib.enter_when_ready=app.m.lib.loading
+    if app.m.lib.visible.len()>0 {select_at(mut app, 0, .Only)}
+}
+
+priv fn modal_key(mut app: App,stroke:KeyStroke) needs {Win,Callbacks,Com,std.Unsafe} {
+    let KeyStroke {key,repeat,..}=stroke
+    if key==27 {run_command(mut app,CANCEL)}
+    else if (key==9 || key==37 || key==39) && app.m.collection.removal.phase is .Review {focus_player(mut app,if app.s.focus==CANCEL {ACCEPT} else {CANCEL})}
+    else if (key==13 || key==32) && !repeat {run_command(mut app,app.s.focus)}
+    else if key==38 || key==40 || (key>=33 && key<=36) {
+        app.m.collection.removal.top=review_scroll(app.m.collection.removal.top,app.m.collection.removal.items.len(),confirmation_rows(app.s.height),key)
+        app.s.dirty=true
+    }
+}
+
+priv fn modal_wheel(mut app: App,up: bool) {
+    app.m.collection.removal.top=move_by(app.m.collection.removal.top,3,last_top(app.m.collection.removal.items.len(),confirmation_rows(app.s.height)),!up)
+}
+
+priv fn modal_action(mut app: App,id:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    confirm_remove(mut app,id)
+}
+
+priv fn collection_action(mut app:App,pos:u64,command:u64) needs {Win,Callbacks,Com,std.Unsafe} {
+    if command==SAVE_ROW && app.m.lib.count<=1 && pos<app.m.lib.visible.len() {
+        let row=at(app.m.lib,pos)
+        let path=row_path(app.m.lib,pos)
+        if !same_id(row.id,get_id(path,row.dir)) {tell(mut app.m,"対象が変わりました。一覧を更新してください",true);return}
+        let pin=make_pin(.File {path,id:row.id,folder:row.dir},row.name)
+        save_favorite(mut app,pin)
+    } else if command==PLAY_ROW && app.m.lib.count<=1 {
+        select_at(mut app, pos, .Only)
+        play_entry(mut app,pos)
+    } else if removal_method(command) is .Some(method) {
+        let batch = context_remove(app.m.lib, pos, method, app.m.active_id)
+        review_removal(mut app, method, move batch)
+    }
+}
+
+priv fn source_command(mut app: App,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if id==CLEAR_SEARCH {
+        app.m.lib.enter_when_ready=false
+        app.m.lib.filter=""
+        if app.s.edit!=0 {let _=Win.title(app.s.edit,wide(""))}
+        rebuild_library(mut app.m.lib,"","")
+        focus_player(mut app,SEARCH)
+        return true
+    }
+    if id==REFRESH || id==PARENT {
+        let path=if id==PARENT {parent_dir(app.m.lib.prefs.folder)} else {app.m.lib.prefs.folder.clone()}
+        navigate(mut app,path)
+        return true
+    }
+    if removal_method(id) is .Some(method) {
+        begin_remove(mut app, method)
+        return true
+    }
+    if id==DIRECTION || (id>=SORT_ID && id<SORT_ID+3) {
+        let order = sort_order(app.m.lib.prefs)
+        if id == DIRECTION { order.descending = !order.descending }
+        else {
+            let .Some(column) = sort_column(id - SORT_ID) else { return true }
+            order.column = column
+        }
+        sort_library(mut app.m.lib, order)
+        mark_dirty(mut app)
+        return true
+    }
+    if id==VIDEOS_ONLY {toggle_movies(mut app.m.lib);mark_dirty(mut app);return true}
+    false
+}
+
+priv fn open_service_item(mut app:App,route:browse.Route,_title:str,_offset:u64) needs {Win} {
+    // Local never plays a stream. A stored web bookmark can be copied.
+    let ok=copy_visible_info(app.s.hwnd,browse.link(route))
+    tell(mut app.m,if ok {"動画URLをコピーしました"} else {"コピーできません"},!ok)
+}
+priv fn source_overview(_m:Model,_id:str) -> Option<browse.Page> {.None}
+priv fn open_overview_link(mut _app:App,_r:browse.Route) {}

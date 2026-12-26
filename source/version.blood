@@ -1,6 +1,11 @@
 namespace player
 
-priv const PROJECT_VERSION:str="0.1.1"
+priv const PRODUCT_NAME:str="BloodCue Local"
+priv const CLASS_NAME:str="BloodCueLocalWindow"
+// A storage identity, independent of branding. WebView2, cache signatures,
+// NG tokens and the pre-rename settings all belong to this directory.
+priv const PROFILE_NAME:str="NiconeonBlood"
+priv const PROJECT_VERSION:str="0.2.0"
 priv const ARCH_LABEL:str="x64"
 priv const TARGET_ARM64:bool=false
 priv const COMMIT_ID:str="development"

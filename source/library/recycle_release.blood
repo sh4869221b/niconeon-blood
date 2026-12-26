@@ -61,9 +61,9 @@ priv fn prepare_gate(app: App, item: RemovalTarget, mut gate: ReleaseGate) needs
     if gate.request==0 || gate.released==0 {fail .Release}
 }
 priv fn service_release(mut app:App) needs {Win,Com,std.Unsafe} {
-    let gate=app.m.removal.gate
+    let gate=app.m.collection.removal.gate
     if gate.request==0 || Win.wait(gate.request,0)!=0 || Win.wait(gate.released,0)!=258 || cancelled(gate.abort) {return}
-    if app.m.removal.phase is .Stopping || app.m.pending!="" || !same_id(app.m.active_id,gate.id) || playback_path(app)!=gate.path {
+    if app.m.collection.removal.phase is .Stopping || app.m.pending!="" || !same_id(app.m.active_id,gate.id) || playback_path(app)!=gate.path {
         let _=Win.signal(gate.abort)
         return
     }

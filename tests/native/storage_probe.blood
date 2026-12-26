@@ -23,7 +23,7 @@ priv fn probe_storage(dir:str) -> bool needs {Win} {
     let found:[u16;296]=[0;296]
     let tmp=Win.first_file(wide("$path.*.tmp"),mut found)
     if tmp!=BAD_HANDLE {let _=Win.end_find(tmp);return false}
-    if env("NICONEON_PROBE_SHARED")=="1" {
+    if env("BLOODCUE_PROBE_SHARED")=="1" {
         let alias=join_path(dir,"shared.json")
         let suspect=open_doc(alias,8192)
         if !((try read_bytes(alias, 8192, .Profile)) is .Err(.UnsafePath)) ||

@@ -15,7 +15,7 @@ priv fn public_comment_trial(profile:str) -> bool needs {Win,Callbacks,std.Unsaf
     let count=0u64
     let eligible=0u64
     for row in reply.rows {
-        if !row.invisible && formatted(row.body, .Overlay)!="" {count+=1}
+        if !row.invisible && bloodcue.formatted(row.body, .Overlay)!="" {count+=1}
         if hash_string(row.origin) && row.posted>0 {eligible+=1}
     }
     log("probe=public-comments-$count-eligible-$eligible-complete-${reply.complete}")
@@ -47,9 +47,9 @@ priv fn probe_pause_exit(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} 
 }
 
 /// Test executable only. The packaged player has its own unchanged entry.
-priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,FrameRead} {
+priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,FrameRead} {
     let q = launch() ?? { log("probe=isolated-profile-required"); return 1u8 }
-    if !q.explicit || !basename(parent_dir(q.profile)).starts_with("NiconeonProbe-") {
+    if !q.explicit || !basename(parent_dir(q.profile)).starts_with("BloodCueLocalProbe-") {
         log("probe=isolated-profile-required")
         return 1u8
     }
@@ -58,30 +58,26 @@ priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,Fra
     defer {Win.unco()}
     if Win.mf_start(0x20070,0)<0 {log("probe=mf-failed");return 3u8}
     defer {let _=Win.mf_stop()}
-    let stage=env("NICONEON_PROFILE_STEP")
-    if q.media=="" && stage!="" {
-        if !profile_stage(q,stage) {log("probe=profile-stage-failed");return 12u8}
-        log("probe=profile-${stage}-ok")
-        return 0u8
-    }
+    if env("BLOODCUE_CONTRACT")=="1" {return probe_contract(q)}
+    if env("BLOODCUE_PROFILE_STEP")!="" {return session_probe(q)}
     if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated", .Create) || !probe_storage(q.profile) {
         log("probe=profile-not-new-or-unwritable")
         return 8u8
     }
-    if env("NICONEON_CHECK_CLOSE")=="1" {
+    if env("BLOODCUE_CHECK_CLOSE")=="1" {
         if !probe_pause_exit(q) {log("probe=paused-exit-failed");return 15u8}
         log("probe=paused-exit-ok")
         return 0u8
     }
-    if q.media!="" && env("NICONEON_CHECK_SPEECH")=="1" {
+    if q.media!="" && env("BLOODCUE_CHECK_SPEECH")=="1" {
         if !probe_pcm(q) {log("probe=pcm-check-failed");return 11u8}
         return 0u8
     }
-    if q.media=="" && env("NICONEON_CHECK_PUBLIC")=="1" {
+    if q.media=="" && env("BLOODCUE_CHECK_PUBLIC")=="1" {
         if !public_comment_trial(q.profile) {log("probe=public-unavailable");return 9u8}
         return 0u8
     }
-    if q.media!="" && env("NICONEON_TEST_VOICE")=="1" {
+    if q.media!="" && env("BLOODCUE_TEST_VOICE")=="1" {
         let clip=join_path(parent_dir(absolute(q.media)),"sync.mp4")
         if basename(q.media)!="silent.mp4" || !normal_dir(parent_dir(clip),false) ||
             !probe_sync_pcm(clip) || !probe_voice(clip) {log("probe=voice-check-failed");return 13u8}
@@ -95,11 +91,10 @@ priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,MappedProbe,Fra
     if !probe_comment_data(q.profile) {log("probe=history-failed");return 5u8}
     log("probe=cache-and-history-ok")
     if !probe_saves(q.profile) {log("probe=snapshot-writes-failed");return 14u8}
-    if !probe_web(q.profile) {log("probe=webview2-failed");return 6u8}
     if q.media!="" && !probe_player(q) {log("probe=player-failed");return 7u8}
     log("probe=complete")
     0u8
 }
 pub fn main() -> u8 {
-    provide {std.Unsafe} {provide {Win,Callbacks,Com,MappedProbe,FrameRead} {native_probe()}}
+    provide {std.Unsafe} {provide {Win,Callbacks,Com,FrameRead} {native_probe()}}
 }

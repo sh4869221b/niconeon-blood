@@ -8,21 +8,30 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$path = (Resolve-Path (Join-Path $PSScriptRoot '../dist/NiconeonProbe.exe')).Path
+$path = (Resolve-Path (Join-Path $PSScriptRoot '../dist/BloodCueLocalProbe.exe')).Path
 if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
     throw 'Native integration executable does not match the build.'
 }
-$trial = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonProbe-' + [guid]::NewGuid().ToString('N'))
-$zip = Join-Path $PSScriptRoot '../dist/Niconeon-Blood-win-x64.zip'
+$trial = Join-Path ([IO.Path]::GetTempPath()) ('BloodCueLocalProbe-' + [guid]::NewGuid().ToString('N'))
+$zip = Join-Path $PSScriptRoot '../dist/BloodCue-Local-win-x64.zip'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $ZipSha256) { throw 'Portable hash mismatch' }
 $portable = Join-Path $trial 'reopen'
 Expand-Archive -LiteralPath $zip -DestinationPath $portable
+# The Local color bars and the clip packaged from Core must be siblings.
+# Stage only known synthetic files in this run's private directory.
+$clips = Join-Path $trial 'testdata'
+[void][IO.Directory]::CreateDirectory($clips)
+foreach ($name in 'silent.mp4','bars-480x270-smpte170m-tv.mp4','bars-640x360-smpte170m-pc.mp4',
+                  'bars-1920x1080-bt709-tv.mp4','bars-1080x1920-bt709-pc.mp4') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../testdata/$name") -Destination $clips
+}
+Copy-Item -LiteralPath (Join-Path $portable 'sync.mp4') -Destination $clips
 $integration = Join-Path $trial 'integration'
 [void][IO.Directory]::CreateDirectory($integration)
 Copy-Item -LiteralPath (Join-Path $portable 'NOTICES.md') -Destination $integration
 Copy-Item -LiteralPath (Join-Path $portable 'notices') -Recurse -Destination $integration
 Copy-Item -LiteralPath $path -Destination $integration
-$path = Join-Path $integration 'NiconeonProbe.exe'
+$path = Join-Path $integration 'BloodCueLocalProbe.exe'
 $isolated = Join-Path $trial 'NiconeonBlood'
 [void][IO.Directory]::CreateDirectory($isolated)
 $shared = Join-Path $trial 'original.json'
@@ -35,16 +44,16 @@ $destination = [IO.Directory]::CreateDirectory((Join-Path $trial 'synthetic-link
 $link = New-Item -ItemType Junction -Path (Join-Path $inner.FullName 'hidden') -Target $destination.FullName
 $inner.Attributes = $inner.Attributes -bor [IO.FileAttributes]::Hidden
 $start = [Diagnostics.ProcessStartInfo]::new()
-$start.Environment['NICONEON_PROBE_SHARED'] = '1'
-$start.Environment['NICONEON_TEST_VOICE'] = '1'
-if ($SaveFrames) { $start.Environment['NICONEON_SAVE_FRAMES'] = '1' }
+$start.Environment['BLOODCUE_PROBE_SHARED'] = '1'
+$start.Environment['BLOODCUE_TEST_VOICE'] = '1'
+if ($SaveFrames) { $start.Environment['BLOODCUE_SAVE_FRAMES'] = '1' }
 $start.FileName = $path
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 $start.ArgumentList.Add('--profile-dir')
 $start.ArgumentList.Add($trial)
-$start.ArgumentList.Add((Resolve-Path (Join-Path $PSScriptRoot '../testdata/silent.mp4')).Path)
+$start.ArgumentList.Add((Resolve-Path (Join-Path $clips 'silent.mp4')).Path)
 $p = [Diagnostics.Process]::Start($start)
 $out = $p.StandardOutput.ReadToEndAsync()
 $err = $p.StandardError.ReadToEndAsync()
@@ -110,16 +119,8 @@ try {
             throw "Missing Direct2D pixel comparison at $scale percent"
         }
     }
-    $checkProfile = $trace -match 'probe=webview2-blank-page-ok'
-    if ($checkProfile -and ($trace -notmatch 'probe=webview2-origin-rejected' -or
-                           $trace -notmatch 'probe=webview2-synthetic-page-decoded')) {
-        throw 'The script origin or synthetic response check was skipped.'
-    }
-    if ($checkProfile -and $trace -notmatch 'probe=webview2-folder-verified') {
-        throw 'The actual user data folder and profile were not verified.'
-    }
-    if ($trace -match 'probe=webview2-skipped') {
-        Write-Warning 'The runner cannot exercise the installed Evergreen client. Manual verification remains necessary.'
+    if (Test-Path -LiteralPath (Join-Path $isolated 'WebView2')) {
+        throw 'Ordinary Local UI operations created a browser profile.'
     }
 } finally {
     if (-not $p.HasExited) { $p.Kill($true) }
@@ -133,10 +134,10 @@ foreach ($iteration in 1..3) {
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.Environment['NICONEON_CHECK_CLOSE'] = '1'
+    $start.Environment['BLOODCUE_CHECK_CLOSE'] = '1'
     $start.ArgumentList.Add('--profile-dir')
-    $start.ArgumentList.Add((Join-Path $trial "NiconeonProbe-Exit-$iteration"))
-    $start.ArgumentList.Add((Resolve-Path (Join-Path $PSScriptRoot '../testdata/bars-1920x1080-bt709-tv.mp4')).Path)
+    $start.ArgumentList.Add((Join-Path $trial "BloodCueLocalProbe-Exit-$iteration"))
+    $start.ArgumentList.Add((Resolve-Path (Join-Path $clips 'bars-1920x1080-bt709-tv.mp4')).Path)
     $p = [Diagnostics.Process]::Start($start)
     $out = $p.StandardOutput.ReadToEndAsync()
     $err = $p.StandardError.ReadToEndAsync()
@@ -194,7 +195,7 @@ if ($old.last_time -ne 50000000 -or -not $old.top -or -not $old.selected -or $ol
     throw 'Invalid initial panel fixture'
 }
 $start = [Diagnostics.ProcessStartInfo]::new()
-$start.FileName = Join-Path $portable 'BloodNiconeon.exe'
+$start.FileName = Join-Path $portable 'BloodCueLocal.exe'
 $start.WorkingDirectory = $portable
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
@@ -228,39 +229,4 @@ try {
 } finally {
     if (-not $p.HasExited) { $p.Kill($true) }
     $p.Dispose()
-}
-
-# Only the test executable maps this inert .example origin. Do not supply
-# credentials, access an account site, or reuse any real browser profile.
-if ($checkProfile) {
-    $session = Join-Path $trial ('NiconeonProbe-Site-' + [guid]::NewGuid().ToString('N'))
-    $separate = Join-Path $trial ('NiconeonProbe-Site-' + [guid]::NewGuid().ToString('N'))
-    foreach ($step in 'seed', 'verify', 'isolated', 'logout', 'cleared') {
-        $start = [Diagnostics.ProcessStartInfo]::new()
-        $start.FileName = $path
-        $start.UseShellExecute = $false
-        $start.RedirectStandardOutput = $true
-        $start.RedirectStandardError = $true
-        $start.Environment['NICONEON_PROFILE_STEP'] = $step
-        $start.ArgumentList.Add('--profile-dir')
-        if ($step -eq 'isolated') {
-            $start.ArgumentList.Add($separate)
-        } else {
-            $start.ArgumentList.Add($session)
-        }
-        $p = [Diagnostics.Process]::Start($start)
-        $out = $p.StandardOutput.ReadToEndAsync()
-        $err = $p.StandardError.ReadToEndAsync()
-        try {
-            if (-not $p.WaitForExit(95000)) { throw "Profile check timed out at $step" }
-            $trace = $out.GetAwaiter().GetResult()
-            $trace -split '\r?\n' | Where-Object { $_ -cmatch '^probe=[a-zA-Z0-9_-]+$' } | Write-Output
-            if ($p.ExitCode -ne 0 -or $trace -notmatch "(?m)^probe=profile-$step-ok\r?$") {
-                throw "Profile check failed at $step, exit code $($p.ExitCode)"
-            }
-        } finally {
-            if (-not $p.HasExited) { $p.Kill($true) }
-            $p.Dispose()
-        }
-    }
 }

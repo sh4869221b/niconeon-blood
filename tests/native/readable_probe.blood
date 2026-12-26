@@ -13,11 +13,11 @@ priv fn readable_rows(o:Overlay) -> bool {
 priv fn probe_readability(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let original=std.mem.replace(mut app.m.all,[])
     let at=app.p.t.media
-    if app.m.config.avoid_overlap || app.p.t.state != .Paused || at<SECOND {return false}
+    if app.m.config.avoid_overlap || app.p.t.state != .Paused || at<bloodcue.SECOND {return false}
     for i in 0..96u64 {
         let mode=if i%10==0 {1u64} else if i%13==0 {2u64} else {0u64}
         let rgb=if mode==0 {0xffffffu32} else if mode==1 {0x00ffffu32} else {0xffff00u32}
-        app.m.all.push(Comment {ms:at/10000-350,body:"試験のコメント ${i+1}",mode,rgb})
+        app.m.all.push(bloodcue.Comment {ms:at/10000-350,body:"試験のコメント ${i+1}",mode,rgb})
     }
     apply_filters(mut app)
     refresh_badge(mut app)

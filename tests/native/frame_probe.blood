@@ -109,7 +109,7 @@ priv fn probe_pixels(mut app:App,factor:u64,move theme:Theme) -> bool needs {Win
     if shown.len()==0 || !test_controls(app.s) || app.p.overlay.active.len()!=2 || app.m.heat.counts.len()!=16 {return false}
     if !probe_header_count(mut app.s) {log("probe=header-count-failed-$factor");return false}
     log("probe=header-count-$factor-ok")
-    if env("NICONEON_SAVE_FRAMES")=="1" {
+    if env("BLOODCUE_SAVE_FRAMES")=="1" {
         let path=join_path(app.m.profile,"frame-$factor-${app.g.px}x${app.g.py}.bgra")
         if !atomic_write(path,shown, .Create) {return false}
     }
@@ -149,8 +149,8 @@ priv fn probe_pixels(mut app:App,factor:u64,move theme:Theme) -> bool needs {Win
 priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std.Unsafe} {
     if app.p.t.state != .Paused || !app.m.config.offline || !app.m.config.comments || !app.m.config.density {return false}
     let time=app.p.t.media
-    user_seek(mut app,5*SECOND)
-    if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*SECOND {return false}
+    user_seek(mut app,5*bloodcue.SECOND)
+    if !size_player(mut app,1280,790) || app.m.lib.loading || app.p.t.media!=5*bloodcue.SECOND {return false}
     let a=app.p.v.view
     let w=if app.p.v.path is .Software {app.p.v.cpu.width} else {app.g.surface.width.to_u64()}
     let h=if app.p.v.path is .Software {app.p.v.cpu.height} else {app.g.surface.height.to_u64()}

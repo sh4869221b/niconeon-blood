@@ -1,0 +1,55 @@
+namespace player
+
+priv const EMPTY_PROMPT:str="動画をここにドロップ"
+priv const EMPTY_HELP:str="ライブラリからダブルクリックでも再生できます"
+
+priv fn collection_toolbar(mut s:Screen,m:Model,r:Rect) needs {Win,Com,std.Unsafe} {
+    let lib=m.lib
+    let p=s.paint
+    let t=s.palette
+    draw_text(mut s,rect(16.0,6.0,r.w-122.0,42.0),"ライブラリ",16.0,t.text,0,true)
+    icon_button(mut s,PARENT,rect(r.w-108.0,11.0,30.0,31.0),"親フォルダーへ",false)
+    icon_button(mut s,REFRESH,rect(r.w-75.0,11.0,30.0,31.0),"更新   F5",false)
+    icon_button(mut s,FOLDER,rect(r.w-42.0,11.0,30.0,31.0),"フォルダーを選択",false)
+    let path=rect(15.0,48.0,r.w-29.0,24.0)
+    fit_label(mut s,path,lib.prefs.folder,12.0,t.muted,false)
+    hit(mut s,903,path,lib.prefs.folder,false)
+    let search=rect(12.0,78.0,r.w-24.0,32.0)
+    pill(p,search,7.0,t.raised)
+    icon(p,rect(14.0,78.0,30.0,32.0),SEARCH,false,t.muted)
+    edit_box(mut s,SEARCH,rect(39.0,78.0,r.w-80.0,32.0),lib.filter,"名前で検索   Ctrl+F")
+    if lib.filter!="" { icon_button(mut s,CLEAR_SEARCH,rect(r.w-40.0,79.0,27.0,30.0),"検索をクリア",false) }
+    dropdown(mut s,SORT,rect(9.0,112.0,99.0,26.0),sort_text(sort_order(lib.prefs).column))
+    icon_button(mut s,DIRECTION,rect(111.0,112.0,29.0,26.0),if lib.prefs.descending {"降順"} else {"昇順"},lib.prefs.descending)
+    icon_button(mut s,COLUMNS,rect(r.w-42.0,112.0,30.0,26.0),"列・サムネイルの設定",false)
+}
+
+priv fn empty_collection(m:Model) -> str {
+    let lib=m.lib
+    if lib.loading {"フォルダーを読み込んでいます…"}
+    else if lib.error!="" {lib.error.clone()}
+    else if lib.filter!="" {"一致する項目がありません"}
+    else if lib.prefs.videos_only && lib.rows.len()>0 {"動画がありません。「動画のみ」で解除"}
+    else {"このフォルダーは空です"}
+}
+
+priv fn collection_footer(mut s:Screen,m:Model,r:Rect) needs {Com,std.Unsafe} {
+    let lib=m.lib
+    let n=lib.visible.len()
+    let p=s.paint
+    let t=s.palette
+    let tally=if lib.loading {"読み込み中…"} else {"$n 件     ·     ${lib.count} 件選択"}
+    let only=lib.prefs.videos_only
+    let toggle=rect(r.w-92.0,r.h-30.0,80.0,25.0)
+    let help=if only {"動画以外のファイルも表示する"} else {"動画とフォルダーだけ表示する"}
+    let ink=control(mut s,VIDEOS_ONLY,toggle,help,only)
+    let mark=if only {ink} else if t.contrast {ink} else {t.muted}
+    if only {
+        line(p,toggle.x+8.0,cy(toggle),toggle.x+11.0,cy(toggle)+3.0,1.6,mark)
+        line(p,toggle.x+11.0,cy(toggle)+3.0,toggle.x+17.0,cy(toggle)-4.0,1.6,mark)
+    } else {outline(p,rect(toggle.x+7.0,cy(toggle)-5.0,10.0,10.0),2.0,1.2,mark)}
+    draw_text(mut s,rect(toggle.x+22.0,toggle.y,56.0,toggle.h),"動画のみ",12.0,ink,1,only)
+    let count=rect(12.0,r.h-32.0,toggle.x-18.0,29.0)
+    fit_label(mut s,count,tally,12.0,t.muted,false)
+    hit(mut s,908,count,tally,false)
+}

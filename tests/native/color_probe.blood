@@ -34,7 +34,7 @@ priv fn check_color_clip(device:Graphics,path:str,w:u32,h:u32,matrix:u32,range:u
         let at=(height/4*width+x)*4
         for channel in 0..3u64 {
             let expected=if (bands[i]&(1u64<<channel))!=0 {190u64} else {0u64}
-            worst=std.num.max(worst,distance(pixels[at+channel].to_u64(),expected))
+            worst=std.num.max(worst,bloodcue.distance(pixels[at+channel].to_u64(),expected))
         }
     }
     log("probe=color-${w}x$h-matrix-${v.color.matrix}-range-${v.color.range}-error-$worst")

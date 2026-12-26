@@ -1,0 +1,3 @@
+[submodule "bloodcue-core"]
+	path = bloodcue-core
+	url = https://github.com/sh4869221b/bloodcue-core.git

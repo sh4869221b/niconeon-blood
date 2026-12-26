@@ -11,7 +11,7 @@ priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe}
     let signing=signer(profile)
     defer {close_signer(mut signing)}
     if signing.provider==0 {return false}
-    let rows:Vec<Comment>=[Comment {body:"現行コメント",ms:1200,origin:mac(signing,"history/identity","seed"),posted:1640995200,main:true}]
+    let rows:Vec<bloodcue.Comment>=[bloodcue.Comment {body:"現行コメント",ms:1200,origin:mac(signing,"history/identity","seed"),posted:1640995200,main:true}]
     let store=CommentQuery {profile:profile.clone(),video:"sm9",op: .Store,rows:rows.clone()}
     let job=send_query(store)
     if job.thread==0 || Win.wait(job.thread,10000)!=0 || !receive_comments(mut job).saved {return false}

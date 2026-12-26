@@ -18,70 +18,6 @@ priv fn probe_drop(h:u64,path:str,multiple:bool) -> bool needs {Win,std.Unsafe} 
     let _=Win.send_msg(h,0x233,drop,0)
     (Win.user_get(h,-21)==0)==multiple
 }
-priv fn advance_test(mut app:App,minimum:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    let now=Win.ticks()
-    loop {
-        if (player_step(mut app, now) ?? return false) is .Exit { return false }
-        if Win.ticks()-now>=minimum {return true}
-    }
-    false
-}
-priv fn test_showpoint(mut app:App,name:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    log("probe=$name")
-    let hold=std.text.parse_u64(env("PROBE_HOLD_MS")) ?? 0u64
-    if hold==0 {return true}
-    advance_test(mut app,std.num.min(hold,10000u64))
-}
-priv fn settled(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    settled_with_retiring(mut app,true)
-}
-priv fn settled_with_retiring(mut app:App,wait_old:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    let now=Win.ticks()
-    while Win.ticks()-now<20000 {
-        if (player_step(mut app, now) ?? return false) is .Exit { return false }
-        if !app.m.lib.loading && app.m.pending=="" && app.opening.task.thread==0 && !app.start_pending &&
-           (!wait_old || app.retiring.task.thread==0) && !lookup_busy(app.flow) {return true}
-    }
-    false
-}
-priv fn in_window(s:Screen,id:u64) -> bool {
-    let r=area_for(s,id)
-    r.w>=8.0 && r.h>=8.0 && r.x>=0.0 && r.y>=0.0 && right(r)<=s.width+0.25 && bottom(r)<=s.height+0.25 &&
-        locate(s,cx(r),cy(r))==id
-}
-priv fn test_controls(s:Screen) -> bool needs {Win} {
-    for id in [START,BACK,PAUSE,FORWARD,SEEK,RATE,MUTE,VOLUME,FULLSCREEN,TOGGLE_COMMENTS,MENU,OPEN] {
-        if !in_window(s,id) {log("probe=misplaced-$id");return false}
-    }
-    true
-}
-priv fn test_key(mut app:App,h:u64,key:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if Win.post(h,0x100,key,1)==0 || Win.post(h,0x101,key,0xc0000001)==0 {return false}
-    advance_test(mut app,70)
-}
-priv fn post_click(s:Screen,id:u64,double:bool) -> bool needs {Win} {
-    if !in_window(s,id) {return false}
-    let r=area_for(s,id)
-    let x=((cx(r)*s.scale)+0.5).to_u64()
-    let y=((cy(r)*s.scale)+0.5).to_u64()
-    let lp=x+(y<<16)
-    let h=s.hwnd
-    if Win.post(h,0x200,0,lp)==0 || Win.post(h,0x201,1,lp)==0 || Win.post(h,0x202,0,lp)==0 {return false}
-    if double {return Win.post(h,0x203,1,lp)!=0 && Win.post(h,0x202,0,lp)!=0}
-    true
-}
-priv fn test_click(mut app:App,id:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !post_click(app.s,id,false) {log("probe=missing-control-$id");return false}
-    advance_test(mut app,95)
-}
-priv fn size_player(mut app:App,w:i32,h:i32) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    let dpi=Win.dpi_for(app.s.hwnd).to_i32()
-    if Win.place(app.s.hwnd,0,24,24,w*dpi/96,h*dpi/96,0x04)==0 {return false}
-    app.s.dirty=true
-    if !advance_test(mut app,200) {return false}
-    log("probe=dpi-$dpi-${app.s.width.to_u64()}x${app.s.height.to_u64()}")
-    true
-}
 priv fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let initial=app.m.lib.prefs.width
     let h=app.s.hwnd
@@ -109,7 +45,7 @@ priv fn test_small(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     }
     set_gain(mut app,saved,muted)
     focus_player(mut app,SEEK)
-    if !test_key(mut app,h,36) || !test_key(mut app,h,38) || app.p.t.media!=5*SECOND ||
+    if !test_key(mut app,h,36) || !test_key(mut app,h,38) || app.p.t.media!=5*bloodcue.SECOND ||
        !test_key(mut app,h,40) || app.p.t.media!=0 || app.p.t.state != .Paused || app.m.config.volume!=saved {return false}
     user_seek(mut app,position)
     if !advance_test(mut app,80) || position!=app.p.t.media || app.p.t.state != .Paused {return false}
@@ -143,7 +79,7 @@ priv fn probe_refused_seek(mut app:App) -> bool needs {Win,Com,std.Unsafe} {
     // Simulate a reader which cannot accept the command. Restore the
     // real reader immediately. The next real seek still has to work.
     app.p.v.reader=0
-    user_seek(mut app,SECOND*8)
+    user_seek(mut app,bloodcue.SECOND*8)
     app.p.v.reader=reader
     if !app.m.problem || app.p.v.pending!=next || picture_handle(app.g)!=picture || app.m.overlay_revision!=overlay ||
        app.p.t.media!=media || app.p.t.state != state || app.p.v.ready!=ready || app.p.v.eof!=eof {return false}
@@ -157,8 +93,8 @@ priv fn test_switches(mut app:App,first:str,second:str,broken:str) -> bool needs
     if app.m.media!=first || app.m.rows.len()!=2 || app.m.heat.max==0 {log("probe=missing-sidecar");return false}
     if !test_click(mut app,PAUSE) || app.p.t.state != .Paused {log("probe=pause");return false}
     if !probe_refused_seek(mut app) {return false}
-    if !test_click(mut app,START) || !test_click(mut app,FORWARD) || app.p.t.media!=5*SECOND {log("probe=seek");return false}
-    if !test_click(mut app,BACK) || app.p.t.media!=0 || !test_key(mut app,h,39) || app.p.t.media!=5*SECOND {return false}
+    if !test_click(mut app,START) || !test_click(mut app,FORWARD) || app.p.t.media!=5*bloodcue.SECOND {log("probe=seek");return false}
+    if !test_click(mut app,BACK) || app.p.t.media!=0 || !test_key(mut app,h,39) || app.p.t.media!=5*bloodcue.SECOND {return false}
     if !probe_tiles(mut app) {log("probe=caption-images-failed");return false}
     let frame=picture_handle(app.g)
     let pos=app.p.t.media

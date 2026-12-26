@@ -10,7 +10,7 @@ priv layer GuestApi.Fixture(metadata: str, response: str): GuestApi {
         std.bytes.of_str(metadata)
     }
 
-    fn threads(host: ThreadHost, body: str) -> Vec<u8> fails { GuestFailure } {
+    fn threads(host: bloodcue.ThreadHost, body: str) -> Vec<u8> fails { GuestFailure } {
         if !(host is .Public) || response == "" { fail .Transport(.Empty) }
         let root = std.json.Cursor.new(body)
         let params = root.field("params") ?? fail .Transport(.Empty)
@@ -47,7 +47,7 @@ priv fn probe_guest_responses() -> bool {
         if !batch.complete || batch.rows.len() != 3 { return false }
         if !batch.rows[2].row.invisible { return false }
         let rows = [item.row.clone() for item in batch.rows if !item.row.invisible]
-        sort_rows(mut rows)
+        bloodcue.sort_rows(mut rows)
         if rows.len() != 2 { return false }
         if rows[0].body != " 最初\nだ " { return false }
         if rows[1].ms != 1000 || rows[1].mode != 1 || rows[1].rgb != 0xff0000 { return false }
@@ -57,7 +57,7 @@ priv fn probe_guest_responses() -> bool {
     for reply in [duplicate, wrong] {
         provide { GuestApi.Fixture(FIXTURE_WATCH, reply) } {
             let batch = fetch_guest("sm9") ?? return false
-            if batch.error != BAD_REMOTE { return false }
+            if batch.error != bloodcue.BAD_REMOTE { return false }
         }
     }
     true
