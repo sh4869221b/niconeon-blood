@@ -17,7 +17,6 @@ priv fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs 
     app.flow.auto=true
     app.m.config.goal=goal
     app.account.phase=.Active
-    app.account.current=.Some(ProtectedLogin {cipher:"simulated",binding:"test"})
     let seed=bloodcue.Comment {body:"新着の試験コメント",ms:3600,origin:mac(s,"history/identity","seed-$video"),posted:1640995200,main:true}
     let reply=CommentData {ok:true,complete:true,matched:true,rows:[seed]}
     resolved_lookup(mut app, .Public, move reply)
@@ -69,35 +68,38 @@ priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,st
     // This permits exercising the signed-in state machine only. No live
     // view exists. The fixture supplies the input before its next pump.
     app.m.config.offline=false
+    let .Some(proof)=protect_login(SessionValue {value:PROBE_LOGIN,expires:0},app.account.binding) else {return false}
+    app.account.current=.Some(proof.clone())
     let cancel_id="sm900900901"
     if !seed_past_trial(mut app,s,cancel_id,7) || !supply_past_page(mut app,fake_page()) {return false}
     if !(app.flow.past.phase is .Delay) || app.flow.past.staged!=2 || !app.flow.past_summary.contains("未保存 2") ||
        app.flow.past.before!=1577836801 || !child_shortcut(mut app,76,COMMENT_LIST) || !test_list_snapshot(app,1,1,.Loaded(.Public)) {return false}
     if !child_click(mut app,COMMENT_LIST,CANCEL_PAST) || past_busy(app.flow) || !app.flow.past_summary.contains("中止") ||
-       !test_list_snapshot(app,1,1,.Loaded(.Public)) || !cache_read(app.m.profile,cancel_id,true,s).data.missing {return false}
+       !test_list_snapshot(app,1,1,.Loaded(.Public)) || !read_archive(app.m.profile,cancel_id,proof,s).data.missing {return false}
     log("probe=staged-past-ui-cancel-ok")
 
     let ok_id="sm900900902"
     let older=fake_page().replace("2021-01","2019-01").replace("2020-01","2018-01").replace("new_","old_")
     if !seed_past_trial(mut app,s,ok_id,3) || !supply_past_page(mut app,fake_page()) ||
-       !cache_read(app.m.profile,ok_id,true,s).data.missing || !supply_past_page(mut app,older) ||
+       !read_archive(app.m.profile,ok_id,proof,s).data.missing || !supply_past_page(mut app,older) ||
        !publishing_past(app.flow) || !finish_past_worker(mut app,.Publish) || !advance_test(mut app,90) {return false}
     let i=child_index(app,COMMENT_LIST)
     if past_busy(app.flow) || !app.flow.past_summary.contains("今回保存 3") || !test_list_snapshot(app,4,3,.Past) ||
        !in_window(app.windows[i].s,HISTORY_REFRESH) || in_window(app.windows[i].s,CANCEL_PAST) ||
        app.m.heat.counts[0]!=3 || app.m.heat.counts[3]!=1 || app.p.t.media!=time || app.p.t.state != .Paused {return false}
-    let published=cache_read(app.m.profile,ok_id,true,s)
-    if !published.data.ok || published.data.rows.len()!=4 || published.doc.raw.contains("11899172") {return false}
+    let published=read_archive(app.m.profile,ok_id,proof,s)
+    if !published.data.ok || published.data.rows.len()!=4 || !std.enc.is_lower_hex(published.doc.raw) ||
+        !cache_read(app.m.profile,ok_id,true,s).data.missing {return false}
     if !seed_past_trial(mut app,s,ok_id,3) || past_busy(app.flow) || !app.flow.past_summary.contains("保存済み 3") ||
        !advance_test(mut app,90) || !test_list_snapshot(app,4,3,.Past) ||
-       cache_read(app.m.profile,ok_id,true,s).doc.raw!=published.doc.raw {return false}
+       read_archive(app.m.profile,ok_id,proof,s).doc.raw!=published.doc.raw {return false}
     log("probe=past-publish-cache-heatmap-ok")
 
     let stop_id="sm900900903"
     if !seed_past_trial(mut app,s,stop_id,5) || !supply_past_page(mut app,fake_page()) ||
        !supply_past_page(mut app,r#""limit""#) || !advance_test(mut app,95) {return false}
     if past_busy(app.flow) || !app.past_guard.stopped || app.flow.past_summary!=PAST_LIMIT || app.web.phase != WebPhase.Idle ||
-       !test_list_snapshot(app,1,1,.Loaded(.Public)) || !cache_read(app.m.profile,stop_id,true,s).data.missing {return false}
+       !test_list_snapshot(app,1,1,.Loaded(.Public)) || !read_archive(app.m.profile,stop_id,proof,s).data.missing {return false}
     log("probe=past-limit-intact-ok")
     close_child(mut app,COMMENT_LIST)
 }

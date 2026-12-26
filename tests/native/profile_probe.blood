@@ -3,3 +3,27 @@ namespace player
 priv fn session_source_probe(mut app:App) -> bool {
     signed_in(app.account) && app.web.hwnd==0
 }
+
+priv fn automatic_transport_probe(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.m.watch_id!="" || app.flow.playback is .Some(_) || basename(app.m.media)!="sm9.mp4" ||
+        !basename(parent_dir(app.m.media)).starts_with("BloodCue-Auto-") {return false}
+    let file=join_path(parent_dir(app.m.media),"sm9.comments.json")
+    let data=r#"[{"videoId":"sm9","vposMs":100,"body":"local-file"}]"#
+    if !atomic_write(file,data,.Create) {return false}
+    app.m.video_id="sm9"
+    begin_comments(mut app)
+    if !wait_ordinary(mut app) || !ordinary_row(app,.Sidecar,"local-file") {return false}
+    app.m.video_id="sm10"
+    begin_comments(mut app)
+    if !wait_ordinary(mut app) || !app.flow.blocked || app.m.all.len()!=0 || !signed_in(app.account) {return false}
+    log("probe=local-sidecar-and-mismatch-before-watch")
+    true
+}
+
+priv fn automatic_source_probe(mut app:App,q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
+    if app.m.media=="" {
+        request_media(mut app,join_path(parent_dir(q.media),"sm9.mp4"),.Startup)
+        if !wait_playing(mut app) || !test_click(mut app,PAUSE) {return false}
+    } else {begin_comments(mut app)}
+    app.m.watch_id=="" && app.m.video_id=="sm9" && app.flow.playback is .None && !app.m.demo
+}
