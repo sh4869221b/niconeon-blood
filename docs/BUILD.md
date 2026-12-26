@@ -1,6 +1,6 @@
 # BloodCue Local をビルドする
 
-Windows x64 用の開発版です。Linux x86-64 から Blood 0.0.23 と Zig 0.14.1 でクロスビルドします。Docker や Go は不要です。必要なツールと照合値は [対応する Core のビルドガイド](https://github.com/sh4869221b/bloodcue-core/blob/083fa510211e4a11a58bb8d6ce61c7103bbcbcf9/docs/BUILD.md) にあります。
+Windows x64 用の開発版です。Linux x86-64 から Blood 0.0.23 と Zig 0.14.1 でクロスビルドします。Docker や Go は不要です。必要なツールと照合値は [対応する Core のビルドガイド](https://github.com/sh4869221b/bloodcue-core/blob/d247fe69a5b8acda67758f35feed79e39eceaeb5/docs/BUILD.md) にあります。
 
 ~~~bash
 set -euo pipefail
@@ -18,7 +18,7 @@ bloodcue-core/tools/ci-player.sh
 sha256sum dist/BloodCueLocalProbe.exe
 ~~~
 
-`dist/BloodCue-Local-win-x64.zip` が通常の入口を持つ未署名の開発版です。`dist/BloodCueLocalProbe.exe` は検査専用です。既存クローンでサブモジュールがない場合は `git submodule update --init` を実行します。Core の固定コミットは `083fa510211e4a11a58bb8d6ce61c7103bbcbcf9` です。`--remote` を使うと別のコミットになり、照合が失敗する場合があります。
+`dist/BloodCue-Local-win-x64.zip` が通常の入口を持つ未署名の開発版です。`dist/BloodCueLocalProbe.exe` は検査専用です。既存クローンでサブモジュールがない場合は `git submodule update --init` を実行します。Core の固定コミットは `d247fe69a5b8acda67758f35feed79e39eceaeb5` です。`--remote` を使うと別のコミットになり、照合が失敗する場合があります。
 
 ## Windows 検査
 
@@ -33,4 +33,4 @@ $ErrorActionPreference = 'Stop'
 
 Local のファイル操作はテストが生成した一時ディレクトリ内の使い捨てファイルだけで検査します。実アカウントを使う必要はありません。音声出力のある実機では 2 行目のプローブに `-RequireVoice` を指定できます。
 
-Windows の目視確認には [確認票](https://github.com/sh4869221b/bloodcue-core/blob/083fa510211e4a11a58bb8d6ce61c7103bbcbcf9/docs/NUCBOX.md) を使います。既存タグへの差し替え、GitHub Release や Scoop の更新は CI の処理に含めていません。
+Windows の目視確認には [確認票](https://github.com/sh4869221b/bloodcue-core/blob/d247fe69a5b8acda67758f35feed79e39eceaeb5/docs/NUCBOX.md) を使います。既存タグへの差し替え、GitHub Release や Scoop の更新は CI の処理に含めていません。
