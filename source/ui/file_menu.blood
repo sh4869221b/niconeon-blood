@@ -1,0 +1,178 @@
+namespace player
+
+// Opening a context menu must not select a different row. The target
+// of an explicit command is the row under the pointer, or the existing
+// multi-selection when that row belongs to it.
+priv fn file_popup(m:Model,pos:u64,x:f32,y:f32) -> Popup {
+    let kind = PopupKind.Files { row: pos, selected: m.lib.count, revision: m.lib.revision }
+    let p = Popup { kind, x, y }
+    let here=pos<m.lib.visible.len()
+    let many=m.lib.count>1
+    let folder=here && at(m.lib,pos).dir
+    let outside=many && here && !at(m.lib,pos).selected
+    let open=here && !many && (folder || video_name(at(m.lib,pos).name))
+    let remove=here && !outside && m.pending==""
+    let files=here && !folder && (!many || files_only(m.lib))
+    let key=files && !outside && at(m.lib,pos).selected
+    let n=m.lib.count
+    p.detail=if !here {"操作する行を右クリックしてください"}
+        else if outside {"選択した $n 件の上で右クリックしてください"}
+        else if many && !files {"選択した $n 件（フォルダーを含む）"}
+        else if many {"選択した $n 件"}
+        else if folder {"フォルダー 1 件   ·   ${at(m.lib,pos).name}"}
+        else {"ファイル 1 件   ·   ${at(m.lib,pos).name}"}
+    item(mut p.items,PLAY_ROW,if folder {"フォルダーを開く"} else {"再生"},"Enter",false,open)
+    item(mut p.items,REFRESH,"更新","F5",false,true)
+    item(mut p.items,RECYCLE,"ごみ箱に移す",if key {"Delete"} else {""},false,remove)
+    if files {item(mut p.items,PERMANENT,"完全に削除",if key {"Shift+Delete"} else {""},false,remove)}
+    if open {item(mut p.items,SAVE_ROW,"登録済みに追加","",false,true)}
+    if !open {p.index=1}
+    move p
+}
+
+priv fn confirmation_rows(height:f32) -> u64 {maxf(1.0,(minf(380.0,height-22.0)-180.0)/24.0).to_u64()}
+priv fn review_scroll(top:u64,count:u64,page:u64,key:u64) -> u64 {
+    let last=last_top(count,page)
+    if key==36 {return 0}
+    if key==35 {return last}
+    let step=if key==33 || key==34 {page} else {1u64}
+    move_by(std.num.min(top,last),step,last,key==34 || key==40)
+}
+test "the full target and results lists are reachable without arming a confirmation" {
+    assert review_scroll(0,1000,8,35)==992
+    assert review_scroll(992,1000,8,33)==984
+    assert review_scroll(984,1000,8,36)==0
+    assert review_scroll(0,1000,8,34)==8
+    assert review_scroll(8,10,5,38)==4
+    assert review_scroll(0,1,3,40)==0
+}
+priv fn draw_confirmation(mut s:Screen,m:Model) needs { Com,std.Unsafe } {
+    let p=s.paint
+    let t=s.palette
+    let permanent=m.collection.removal.method is .Some(.DeleteFiles)
+    let b=m.collection.removal
+    let running = b.phase is .Working | .Stopping
+    let done = b.phase is .Finished
+    let n=b.items.len()
+    let action=if permanent {"完全に削除"} else {"ごみ箱に移す"}
+    let title=if permanent {"完全に削除しますか？"} else {"ごみ箱に移しますか？"}
+    if running {title=if b.phase is .Stopping {"停止中…"} else {"処理中   ${b.index} / $n 件"}}
+    if done {title=if permanent {"完全削除の結果"} else {"ごみ箱への移動結果"}}
+    let w=minf(570.0,s.width-24.0)
+    let h=minf(minf(380.0,s.height-22.0),191.0+24.0*n.to_f32())
+    let r=rect((s.width-w)/2.0,(s.height-h)/2.0,w,h)
+    let x=r.x+18.0
+    let y=r.y+11.0
+    let avail=w-36.0
+    let stage=rect(0.0,0.0,s.width,s.height)
+    if t.opaque {box(p,stage,t.bg)} else {shade(p,stage,0.0,0x030509,0.7)}
+    hit(mut s,DIMMER,rect(0.0,0.0,s.width,s.height),"",false)
+    pill(p,r,12.0,t.bar)
+    outline(p,r,12.0,1.0,t.line)
+    draw_text(mut s,rect(x,y,avail,35.0),title,18.0,if permanent || b.failed>0 {t.danger} else {t.text},0,true)
+    let warning=if permanent {"元に戻せません。ごみ箱を経由しません。"} else {"移動できない場合も完全削除しません。"}
+    if b.folders>0 {warning="フォルダー ${b.folders} 件は中身ごと移動します。"}
+    if b.player {warning="対象の再生を終了します。$warning"}
+    if running {warning="停止すると、まだ処理を開始していない項目を残します。"}
+    if done {warning="成功  ${b.success} 件   失敗  ${b.failed} 件   キャンセル  ${b.cancelled} 件"}
+    let warning_box=rect(x,y+35.0,avail,22.0)
+    fit_label(mut s,warning_box,warning,13.0,t.text,false)
+    hit(mut s,RESULT_ITEM-1,warning_box,warning,false)
+    let folder=rect(x,y+57.0,avail,23.0)
+    fit_label(mut s,folder,m.lib.prefs.folder,12.0,t.muted,false)
+    hit(mut s,RESULT_ITEM-2,folder,m.lib.prefs.folder,false)
+    let rows=confirmation_rows(s.height)
+    let start=std.num.min(last_top(n,rows),m.collection.removal.top)
+    let last=std.num.min(n,start+rows)
+    for j in start..last {
+        let item=b.items[j]
+        let line_r=rect(x,y+83.0+(j-start).to_f32()*24.0,avail,24.0)
+        let part=if done || running {avail*0.50} else {avail}
+        let label=if item.target.action is .RecycleFolder {"フォルダー   ·   ${item.target.name}"} else {item.target.name.clone()}
+        fit_label(mut s,rect(x,line_r.y,part,line_r.h),label,13.0,t.text,false)
+        if done || running {
+            let msg = match item.reply {
+                .Some(reply) => removal_message(reply)
+                .None => if j == b.index { "処理中…" } else { "待機中" }
+            }
+            let c = match item.reply {
+                .Some(.Completed(_)) => if t.contrast { t.text } else { t.accent }
+                .Some(.Failed(.Cancelled)) | .None => t.muted
+                .Some(.Failed(_)) => t.danger
+            }
+            fit_label(mut s,rect(x+part+10.0,line_r.y,avail-part-10.0,24.0),msg,12.0,c,false)
+            label="$label    $msg"
+        }
+        hit(mut s,RESULT_ITEM+j,line_r,label,false)
+    }
+    let by=bottom(r)-53.0
+    if n>rows {label(mut s,rect(x,by-22.0,avail,19.0),"${start+1}–$last / $n     ↑↓ ・ PageUp / PageDown で確認",11.0,t.muted)}
+    if done || running {
+        button(mut s,CANCEL,rect(right(r)-160.0,by,142.0,36.0),if done {"閉じる"} else if b.phase is .Stopping {"停止中…"} else {"残りを中止"},false)
+        return
+    }
+    let ok=minf(184.0,avail*0.56)
+    button(mut s,CANCEL,rect(x,by,minf(108.0,avail-ok-6.0),36.0),"キャンセル",false)
+    let accept=rect(right(r)-ok-18.0,by,ok,36.0)
+    hit(mut s,ACCEPT,accept,action,true)
+    outline(p,accept,7.0,1.5,t.danger)
+    draw_text(mut s,accept,"$n 件を$action",13.0,t.danger,1,true)
+    focus_ring(s,ACCEPT,accept)
+}
+
+test "file deletion confirmations and menu are separately gated" {
+    let m=Model {}
+    let choices=file_popup(m,0,0.0,0.0).items
+    assert choices[2].disabled && choices.len()==3
+    m.lib.rows.push(Entry {name:"movie.mp4",selected:true})
+    rebuild_library(mut m.lib,"","")
+    let list=file_popup(m,0,0.0,0.0).items
+    assert list[2].id==RECYCLE && !list[2].disabled
+    assert list[3].id==PERMANENT && !list[3].disabled
+    m.lib.rows.push(Entry {name:"folder",dir:true,selected:true})
+    rebuild_library(mut m.lib,"","")
+    let mixed=file_popup(m,0,0.0,0.0)
+    assert !mixed.items[2].disabled && mixed.items.len()==3 && mixed.items[2].suffix==""
+}
+
+test "a row context is independent of the selection until the user acts" {
+    let m=Model {}
+    for name in ["a.mp4","b.mp4","c.mp4"] {m.lib.rows.push(Entry {name:name.clone()})}
+    m.lib.rows.push(Entry {name:"sub",dir:true})
+    rebuild_library(mut m.lib,"","")
+    select_row(mut m.lib, 1, .Only)
+    let p=file_popup(m,2,0.0,0.0)
+    assert p.detail.contains("b.mp4") && !p.items[0].disabled && !p.items[2].disabled
+    let .Files { row, selected, revision } = p.kind else { assert false; return }
+    assert row == 2 && selected == 1 && revision == m.lib.revision
+    let target=context_remove(m.lib,row,.Recycle,Identity {})
+    assert target.items.len()==1 && target.items[0].target.name=="b.mp4"
+    assert selected_pos(m.lib)==1 && m.lib.cursor==1
+    assert !file_popup(m,0,0.0,0.0).items[2].disabled && file_popup(m,4,0.0,0.0).items[2].disabled
+    select_row(mut m.lib, 2, .Range)
+    let outside=file_popup(m,3,0.0,0.0)
+    assert outside.items[0].disabled && outside.items[2].disabled && outside.items[3].disabled
+    assert context_remove(m.lib,3,.DeleteFiles,Identity {}).items.len()==0
+    assert context_remove(m.lib,1,.DeleteFiles,Identity {}).items.len()==2
+    select_all(mut m.lib)
+    let mixed=context_remove(m.lib,1,.Recycle,Identity {})
+    assert mixed.items.len()==4 && mixed.folders==1 && mixed.items[0].target.action is .RecycleFolder
+    assert context_remove(m.lib,1,.DeleteFiles,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,.Recycle,Identity {}).items.len()==0
+    assert materialize_remove(m.lib,.DeleteFiles,Identity {}).items.len()==0
+}
+
+priv fn sort_choices(m:Model,mut menu:Vec<Choice>) {
+            let current = sort_order(m.lib.prefs)
+            let columns: [SortColumn;3] = [.Name, .Modified, .Size]
+            for column in columns {
+                item(mut menu, SORT_ID + column_number(column), sort_text(column), "", current.column == column, true)
+            }
+}
+
+test "the pending file confirmation keeps safe focus" {
+    let m=Model {}
+    let s=Screen {width:1100.0}
+    m.collection.removal.method = .Some(.DeleteFiles)
+    assert returning_focus(s,m,ACCEPT)==CANCEL && returning_focus(s,m,0)==CANCEL
+}

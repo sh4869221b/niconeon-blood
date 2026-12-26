@@ -4,7 +4,7 @@ priv fn query_comments(q:CommentQuery,stop:u64) -> CommentData needs {Win} {
     query_comments_guarded(q,stop,0)
 }
 
-priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
+priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let app=App {}
     app.m.profile=profile.clone()
     app.m.media="試験.mp4"
@@ -18,7 +18,7 @@ priv fn probe_saves(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     let key=signer(profile)
     defer {close_signer(mut key)}
     if key.provider==0 {return false}
-    let data=CommentQuery {op: .Store,profile:profile.clone(),video:"sm1337",rows:[Comment {ms:10,body:"更新前"}]}
+    let data=CommentQuery {op: .Store,profile:profile.clone(),video:"sm1337",rows:[bloodcue.Comment {ms:10,body:"更新前"}]}
     if !query_comments(data,0).saved {return false}
     let empty=CommentData {ok:true,complete:true,matched:true}
     resolved_lookup(mut app, .Public, move empty)

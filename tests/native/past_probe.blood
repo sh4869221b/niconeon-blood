@@ -2,7 +2,7 @@ namespace player
 
 /// An isolated, signed synthetic seed, no browser or network transport.
 /// Drive the production worker and UI, injecting a fixture only at the
-/// boundary where WebView2 would hand off its final page result.
+/// boundary where the native history worker returns its result.
 priv fn finish_past_worker(mut app:App,action:PastAction) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let thread = app.flow.past.job.thread
     if !(app.flow.past.phase is .Working(step)) || step != action || thread==0 || Win.wait(thread,15000)!=0 {return false}
@@ -16,8 +16,9 @@ priv fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs 
     app.flow.id_from_file=true
     app.flow.auto=true
     app.m.config.goal=goal
-    app.web=Browser {phase:WebPhase.Active,hidden:true}
-    let seed=Comment {body:"新着の試験コメント",ms:3600,origin:mac(s,"history/identity","seed-$video"),posted:1640995200,main:true}
+    app.account.phase=.Active
+    app.account.current=.Some(ProtectedLogin {cipher:"simulated",binding:"test"})
+    let seed=bloodcue.Comment {body:"新着の試験コメント",ms:3600,origin:mac(s,"history/identity","seed-$video"),posted:1640995200,main:true}
     let reply=CommentData {ok:true,complete:true,matched:true,rows:[seed]}
     resolved_lookup(mut app, .Public, move reply)
     if !(app.flow.past.phase is .Pending) || !(app.flow.intent is .None) {return false}
@@ -62,7 +63,7 @@ priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,st
         app.past_guard=move guard
         app.m.notice=""
         app.m.problem=false
-        release_browser(mut app.web)
+        revoke(mut app.account)
         mark_dirty(mut app)
     }
     // This permits exercising the signed-in state machine only. No live

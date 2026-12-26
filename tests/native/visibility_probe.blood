@@ -4,12 +4,12 @@ priv fn play_in_test(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std.
     probe_drop(app.s.hwnd,path,false) && settled(mut app) && app.m.media==path && app.p.t.state == .Playing && app.m.rows.len()==2 && app.m.pending==""
 }
 priv fn finish_in_test(mut app:App,at_end:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.p.t.state == .Paused || app.p.t.length<SECOND {return false}
+    if app.p.t.state == .Paused || app.p.t.length<bloodcue.SECOND {return false}
     let h=app.s.hwnd
     focus_player(mut app,SEEK)
     if at_end {
         if !test_key(mut app,h,35) {return false}
-    } else {user_seek(mut app,app.p.t.length-SECOND/2)}
+    } else {user_seek(mut app,app.p.t.length-bloodcue.SECOND/2)}
     let start=Win.ticks()
     while Win.ticks()-start<5000 {
         if !advance_test(mut app,75) {return false}

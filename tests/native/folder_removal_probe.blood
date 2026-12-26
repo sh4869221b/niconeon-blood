@@ -11,18 +11,19 @@ priv fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std
     test_key(mut app,h,32) && app.p.t.state == .Paused
 }
 priv fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !test_key(mut app,app.s.hwnd,46) || app.m.removal.method is .Some(_) {return false}
+    if !test_key(mut app,app.s.hwnd,46) || app.m.collection.removal.method is .Some(_) {return false}
     key_main(mut app, KeyStroke { key: 46, shift: true })
-    if app.m.removal.method is .Some(_) || !right_click_row(mut app,pos) {return false}
+    if app.m.collection.removal.method is .Some(_) || !right_click_row(mut app,pos) {return false}
     let menu=app.m.popup
-    if menu.items.len()!=3 || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
+    if menu.items.len()!=(if count==1 {4u64} else {3u64}) ||
+        (count==1 && menu.items[3].id!=SAVE_ROW) || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
         menu.items[2].suffix!="" || !test_click(mut app,MENU_ID+2) {return false}
-    let batch=app.m.removal
-    app.m.removal.method is .Some(.Recycle) && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
+    let batch=app.m.collection.removal
+    app.m.collection.removal.method is .Some(.Recycle) && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
         batch.items.len()==count && batch.items[0].target.action is .RecycleFolder && in_window(app.s,ACCEPT)
 }
 priv fn allow_recycle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.m.removal.method != .Some(.Recycle) || !(app.m.removal.phase is .Review) || !test_click(mut app,ACCEPT) {return false}
+    if app.m.collection.removal.method != .Some(.Recycle) || !(app.m.collection.removal.phase is .Review) || !test_click(mut app,ACCEPT) {return false}
     removal_idle(mut app)
 }
 priv fn no_file(path:str) -> bool needs {Win} {
@@ -38,12 +39,12 @@ priv fn probe_abort_before_release(mut app:App,movie:str,pos:u64) -> bool needs 
     if !review_directory(mut app,pos,1,1,true) {return false}
     confirm_remove(mut app,ACCEPT)
     service_remove(mut app)
-    let signal=app.m.removal.gate.request
+    let signal=app.m.collection.removal.gate.request
     if signal==0 || Win.wait(signal,7000)!=0 {return false}
-    if !test_key(mut app,h,27) || !removal_idle(mut app) || app.m.removal.cancelled!=1 ||
-        app.m.removal.failed!=0 || app.m.removal.success!=0 || app.m.media!=movie || app.p.pin!=pin ||
+    if !test_key(mut app,h,27) || !removal_idle(mut app) || app.m.collection.removal.cancelled!=1 ||
+        app.m.collection.removal.failed!=0 || app.m.collection.removal.success!=0 || app.m.media!=movie || app.p.pin!=pin ||
         app.p.t.state != .Paused || !same_id(get_id(movie,false),app.m.active_id) || selected_pos(app.m.lib)!=pos ||
-        !test_key(mut app,h,27) || app.m.removal.method is .Some(_) {return false}
+        !test_key(mut app,h,27) || app.m.collection.removal.method is .Some(_) {return false}
     log("probe=escape-before-video-release-ok")
     true
 }
@@ -53,8 +54,8 @@ priv fn probe_locked_parent(mut app:App,movie:str,dir:str) -> bool needs {Win,Ca
     if hold==BAD_HANDLE {return false}
     defer {let _=Win.shut(hold)}
     if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) || !allow_recycle(mut app) {return false}
-    if app.m.media!="" || app.p.pin!=0 || app.m.removal.failed!=1 ||
-        !(app.m.removal.items[0].reply is .Some(.Failed(.Release))) || get_id(movie,false).index==0 ||
+    if app.m.media!="" || app.p.pin!=0 || app.m.collection.removal.failed!=1 ||
+        !(app.m.collection.removal.items[0].reply is .Some(.Failed(.Release))) || get_id(movie,false).index==0 ||
         selected_pos(app.m.lib)!=pos || !test_key(mut app,app.s.hwnd,27) {return false}
     log("probe=locked-nested-video-stopped-folder-intact")
     true
@@ -75,7 +76,7 @@ priv fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool ne
         !test_showpoint(mut app,"mixed-review") {return false}
     confirm_remove(mut app,ACCEPT)
     confirm_remove(mut app,CANCEL)
-    if !removal_idle(mut app) || app.m.removal.cancelled!=3 || app.m.lib.count!=3 ||
+    if !removal_idle(mut app) || app.m.collection.removal.cancelled!=3 || app.m.lib.count!=3 ||
         get_id(other,true).index==0 || !test_key(mut app,h,27) {return false}
     log("probe=mixed-confirm-cancel-and-selection-ok")
     // Keep one selected file open without FILE_SHARE_DELETE.
@@ -84,13 +85,13 @@ priv fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool ne
     defer {let _=Win.shut(hold)}
     if !review_directory(mut app,pos,3,1,false) || !allow_recycle(mut app) || app.m.media!=current ||
         app.p.t.state != .Paused || app.p.pin!=pin || get_id(keep,false).index==0 {return false}
-    if app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
-        if app.m.removal.failed!=3 || get_id(other,true).index==0 || get_id(loose,false).index==0 ||
+    if app.m.collection.removal.success==0 && env("BLOODCUE_PROBE_SHARED")!="1" {
+        if app.m.collection.removal.failed!=3 || get_id(other,true).index==0 || get_id(loose,false).index==0 ||
             app.m.lib.count!=3 || !test_key(mut app,h,27) {return false}
         log("probe=folder-bin-unavailable-originals-intact")
         return true
     }
-    if app.m.removal.success!=2 || app.m.removal.failed!=1 || !no_file(other) || !no_file(loose) ||
+    if app.m.collection.removal.success!=2 || app.m.collection.removal.failed!=1 || !no_file(other) || !no_file(loose) ||
         app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!=basename(keep) ||
         !test_showpoint(mut app,"mixed-results") || !test_key(mut app,h,27) {return false}
     log("probe=folder-mixed-partial-and-unrelated-video-ok")
@@ -112,7 +113,7 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
         if !atomic_write(file,"synthetic", .Create) {return false}
     }
     if !atomic_write(movie,bytes, .Create) {return false}
-    if env("NICONEON_PROBE_SHARED")=="1" {
+    if env("BLOODCUE_PROBE_SHARED")=="1" {
         let unsafe_folder=join_path(app.m.profile,"guard")
         if (try inspect_tree(own, get_id(own, true), 0)).is_err() {log("probe=ordinary-tree-declined");return false}
         if !((try inspect_tree(unsafe_folder, get_id(unsafe_folder, true), 0)) is .Err(.UnsafeTree)) {log("probe=junction-not-rejected");return false}
@@ -127,22 +128,22 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
     let pos=pos_of(app.m.lib,basename(own))
     if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) ||
         !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
-        app.m.removal.method is .Some(_) || app.m.media!=movie || app.p.pin==0 || app.p.t.state != .Paused {log("probe=folder-review-failed");return false}
+        app.m.collection.removal.method is .Some(_) || app.m.media!=movie || app.p.pin==0 || app.p.t.state != .Paused {log("probe=folder-review-failed");return false}
     log("probe=folder-menu-only-and-cancel-ok")
-    if env("NICONEON_PROBE_SHARED")=="1" && !probe_abort_before_release(mut app,movie,pos) {
+    if env("BLOODCUE_PROBE_SHARED")=="1" && !probe_abort_before_release(mut app,movie,pos) {
         log("probe=cancel-during-preflight-failed")
         return false
     }
     if !probe_mixed_recycle(mut app,other,keep,loose) {log("probe=mixed-failed");return false}
     if !no_file(other) {
-        if env("NICONEON_PROBE_SHARED")=="1" || open_doc(inside,64).raw!="synthetic" {return false}
+        if env("BLOODCUE_PROBE_SHARED")=="1" || open_doc(inside,64).raw!="synthetic" {return false}
         return true
     }
     if !probe_locked_parent(mut app,movie,own) {log("probe=folder-release-failed");return false}
     if !fixture_video(mut app,movie) {return false}
     let again=pos_of(app.m.lib,basename(own))
     if !test_click(mut app,ROW_ID+again) || !review_directory(mut app,again,1,1,true) ||
-        !allow_recycle(mut app) || app.m.removal.success!=1 || !no_file(own) || !no_file(movie) ||
+        !allow_recycle(mut app) || app.m.collection.removal.success!=1 || !no_file(own) || !no_file(movie) ||
         app.m.media!="" || app.p.pin!=0 || !test_key(mut app,h,27) || app.m.lib.count!=1 ||
         at(app.m.lib,app.m.lib.cursor).name!=basename(keep) {log("probe=folder-positive-failed");return false}
     log("probe=folder-playing-released-recycled-neighbor-ok")
@@ -158,14 +159,14 @@ priv fn probe_playing_file_keys(mut app:App,bytes:[u8]) -> bool needs {Win,Callb
     for method in [PERMANENT,RECYCLE] {
         if !atomic_write(path,bytes, .Create) || !fixture_video(mut app,path) ||
             !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=1 ||
-            !review_probe(mut app,basename(path),method) || !app.m.removal.player {log("probe=playing-file-review-failed");return false}
+            !review_probe(mut app,basename(path),method) || !app.m.collection.removal.player {log("probe=playing-file-review-failed");return false}
         if !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
-        if method==RECYCLE && app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
+        if method==RECYCLE && app.m.collection.removal.success==0 && env("BLOODCUE_PROBE_SHARED")!="1" {
             if get_id(path,false).index==0 || !test_key(mut app,h,27) {return false}
             log("probe=playing-file-bin-unavailable-intact")
             return true
         }
-        if app.m.media!="" || app.p.pin!=0 || app.m.removal.success!=1 ||
+        if app.m.media!="" || app.p.pin!=0 || app.m.collection.removal.success!=1 ||
             !no_file(path) || app.m.lib.visible.len()!=0 || !test_key(mut app,h,27) {return false}
         if method==PERMANENT {log("probe=playing-file-confirmed-permanent-ok")}
         else {log("probe=playing-file-confirmed-recycle-ok")}
@@ -191,7 +192,7 @@ priv fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,s
         !atomic_write(join_path(b,"data.txt"),"only B", .Create) || !probe_drop(h,root,false) ||
         !settled(mut app) || app.m.lib.visible.len()!=3 || !test_click(mut app,ROW_ID) ||
         !review_directory(mut app,0,1,1,false) {return false}
-    let original=app.m.removal.items[0].target.id
+    let original=app.m.collection.removal.items[0].target.id
     let held=Win.create_file(wide(first),0x10080,3,0,3,REMOVE_FLAGS,0)
     if held==BAD_HANDLE {return false}
     let moved = (try commit_file(held, rename_info(renamed, .Create), CommitGuard {})) is .Ok(_)
@@ -199,20 +200,20 @@ priv fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,s
         !atomic_write(join_path(first,"new.txt"),"replacement", .Create) {log("probe=fixture-rename-failed");return false}
     let replacement=get_id(first,true)
     if replacement.index==0 || same_id(replacement,original) || !allow_recycle(mut app) ||
-        app.m.removal.failed!=1 || app.m.removal.success!=0 || app.m.lib.count!=1 ||
+        app.m.collection.removal.failed!=1 || app.m.collection.removal.success!=0 || app.m.lib.count!=1 ||
         at(app.m.lib,app.m.lib.cursor).name!="B" || !test_key(mut app,h,27) {return false}
     log("probe=replaced-folder-rejected-neighbor-ok")
     let pos=pos_of(app.m.lib,"B")
     if !test_click(mut app,ROW_ID+pos) {return false}
     key_main(mut app, KeyStroke { key: 40, shift: true })
     if !advance_test(mut app,85) || app.m.lib.count!=2 || !review_directory(mut app,pos,2,2,false) ||
-        app.m.removal.items[0].target.name!="B" || app.m.removal.items[1].target.name!="C" ||
+        app.m.collection.removal.items[0].target.name!="B" || app.m.collection.removal.items[1].target.name!="C" ||
         !allow_recycle(mut app) {return false}
-    if app.m.removal.success==0 && env("NICONEON_PROBE_SHARED")!="1" {
-        if app.m.removal.failed!=2 || get_id(b,true).index==0 || get_id(c,true).index==0 || app.m.lib.count!=2 {return false}
+    if app.m.collection.removal.success==0 && env("BLOODCUE_PROBE_SHARED")!="1" {
+        if app.m.collection.removal.failed!=2 || get_id(b,true).index==0 || get_id(c,true).index==0 || app.m.lib.count!=2 {return false}
         log("probe=two-folders-bin-unavailable-intact")
     } else {
-        if app.m.removal.success!=2 || app.m.removal.failed!=0 || !no_file(b) || !no_file(c) ||
+        if app.m.collection.removal.success!=2 || app.m.collection.removal.failed!=0 || !no_file(b) || !no_file(c) ||
             app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!="A-old" {return false}
         log("probe=two-folders-recycled-ok")
     }

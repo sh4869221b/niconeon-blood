@@ -1,15 +1,5 @@
 namespace player
 
-// All network bytes used here are synthetic. Only the HTTP result is
-// replaced. The player receives the normal validated, scoped rows.
-priv fn probe_select_source(mut app:App,command:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !click_option(mut app,MENU,COMMENT_MENU) || app.m.popup.kind != .Page(.Comments) {return false}
-    for i in 0..app.m.popup.items.len() {
-        let item=app.m.popup.items[i]
-        if item.id==command && !item.disabled {return test_click(mut app,MENU_ID+i)}
-    }
-    false
-}
 priv fn test_list_snapshot(app:App,count:u64,peak:u64,op: CommentSource) -> bool {
     let i=child_index(app,COMMENT_LIST)
     if i>=app.windows.len() || app.flow.source!=op || app.windows[i].count!=count ||
@@ -55,7 +45,7 @@ priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,C
     let signing=signer(app.m.profile)
     defer {close_signer(mut signing)}
     if signing.provider==0 {return false}
-    let earlier=Comment {body:"保存分の行",ms:3400,origin:mac(signing,"history/identity","older"),poster:"u${mac(signing,"poster/u","earlier")}",posted:1550000000,main:true}
+    let earlier=bloodcue.Comment {body:"保存分の行",ms:3400,origin:mac(signing,"history/identity","older"),poster:"u${mac(signing,"poster/u","earlier")}",posted:1550000000,main:true}
     let q=CommentQuery {op: .Store,profile:app.m.profile.clone(),video:movie.clone(),rows:[earlier]}
     if !query_comments(q,0).saved {return false}
     q.op = .Load(.AddHistory)
@@ -73,7 +63,7 @@ priv fn probe_presentation(mut app:App,first:str) -> bool needs {Win,Callbacks,C
     // Hold down NG for the cached poster, publish another poster and only
     // then release the button. A different user must never inherit this press.
     if !probe_press_row(mut app,true) {return false}
-    let batch=page_batch(fake_page(),movie) ?? Batch {error:PAST_BAD}
+    let batch=page_batch(fake_page(),movie) ?? bloodcue.Batch {error:PAST_BAD}
     let reply=bind_batch(mut batch,signing,false)
     if !reply.complete || !reply.ok || reply.rows.len()!=2 {return false}
     resolved_lookup(mut app, .Public, move reply)

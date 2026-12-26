@@ -1,128 +1,104 @@
-name: Blood native player
+name: BloodCue Local Windows
 
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: niconeon-${{ github.event.pull_request.head.sha || github.sha }}
+  group: bloodcue-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
   build:
+    name: Build Local and verify the pinned Core
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
       artifact: ${{ steps.store.outputs.artifact-id }}
-      sha256: ${{ steps.package.outputs.sha256 }}
-      probe: ${{ steps.package.outputs.probe }}
+      archive: ${{ steps.player.outputs.sha256 }}
+      probe: ${{ steps.player.outputs.probe }}
+      core: ${{ steps.player.outputs.core }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Check portable documentation and image links
+          submodules: true
+      - name: Review Core pin
         run: |
-          python3 tools/package.py --check-docs
-          version=$(sed -n 's/^priv const PROJECT_VERSION:str="\([^"]*\)"$/\1/p' source/version.blood)
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            test -s "docs/releases/v$version.md"
-          fi
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" == "v$version" && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          fi
-      - name: Verify Blood and Zig archives
-        run: tools/ci-toolchain.sh
-      - name: Check, run VM tests, cross-build x64 and inspect the portable archive
-        id: package
-        run: |
-          node --test tests/official-page.test.mjs
-          ./build.sh
-          python3 tools/package.py rebuild-*/BloodNiconeon.exe
-          ./build.sh --probe
-          cp rebuild-*/NiconeonProbe.exe dist/
-          echo "probe=$(sha256sum dist/NiconeonProbe.exe | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
-          git diff --exit-code
-      - name: Pass the candidate and the separate test executable to Windows
+          git rev-parse HEAD
+          git ls-tree HEAD bloodcue-core
+          python3 bloodcue-core/tools/pin.py
+      - name: Install verified build tools
+        run: bloodcue-core/tools/ci-toolchain.sh
+      - name: Test, cross-build and inspect the development ZIP
+        id: player
+        run: bloodcue-core/tools/ci-player.sh
+      - name: Pass the exact synthetic test inputs to Windows
         id: store
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: win64-test-${{ github.run_id }}-${{ github.run_attempt }}
+          name: local-x64-test-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            dist/Niconeon-Blood-win-x64.zip
-            dist/NiconeonProbe.exe
-          retention-days: 1
+            dist/BloodCue-Local-win-x64.zip
+            dist/BloodCueLocalProbe.exe
           if-no-files-found: error
+          retention-days: 1
+
   native:
-    needs: build
+    name: Local Windows entry, shared controls and session tests
     runs-on: windows-latest
-    timeout-minutes: 10
+    needs: build
+    timeout-minutes: 23
     steps:
-      - *checkout
-      - &download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
-          merge-multiple: true
           digest-mismatch: error
+          merge-multiple: true
           path: dist
-      - name: Start the extracted app with synthetic offline media
+      - name: Verify application and Core identities
         shell: pwsh
         env:
-          SHA256: ${{ needs.build.outputs.sha256 }}
-        run: ./tests/windows-smoke.ps1 -Sha256 $env:SHA256
-      - name: Test Win32 input, file safety, history, offline WebView2 and a cold restart
+          CORE_COMMIT: ${{ needs.build.outputs.core }}
+        run: |
+          if ($env:CORE_COMMIT -cnotmatch '^[a-f0-9]{40}$' -or
+              $env:CORE_COMMIT -cne (git rev-parse HEAD:bloodcue-core) -or
+              $env:CORE_COMMIT -cne (git -C bloodcue-core rev-parse HEAD)) {
+            throw 'Pinned Core checkout does not match the build'
+          }
+      - name: Start the extracted development ZIP with synthetic media
         shell: pwsh
         env:
-          SHA256: ${{ needs.build.outputs.sha256 }}
-          PROBE_SHA256: ${{ needs.build.outputs.probe }}
-        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE_SHA256 -ZipSha256 $env:SHA256 -SaveFrames
-      - name: Save only the two synthetic Direct2D frames
+          SHA256: ${{ needs.build.outputs.archive }}
+        run: ./bloodcue-core/tests/windows-smoke.ps1 -Sha256 $env:SHA256
+      - name: Run the common UI, authentication and source contracts
+        shell: pwsh
+        env:
+          PROBE: ${{ needs.build.outputs.probe }}
+        run: ./bloodcue-core/tests/family-probe.ps1 -Product Local -Sha256 $env:PROBE
+      - name: Test file selection, transfers, cancellation and restarts on temporary fixtures
+        shell: pwsh
+        env:
+          SHA256: ${{ needs.build.outputs.archive }}
+          PROBE: ${{ needs.build.outputs.probe }}
+        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE -ZipSha256 $env:SHA256 -SaveFrames
+      - name: Store only synthetic frames
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-frames-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             dist/frames/windows-100.png
             dist/frames/windows-150.png
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
-
-  release:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && github.repository == 'sh4869221b/niconeon-blood'
-    needs: [build, native]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - *download
-      - name: Publish the exact Windows-tested x64 ZIP and its checksum
-        working-directory: dist
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA256: ${{ needs.build.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA256" =~ ^[0-9a-f]{64}$ ]]
-          repo="repos/$GITHUB_REPOSITORY"
-          for ref in heads/main "tags/$GITHUB_REF_NAME"; do
-            test "$(gh api "$repo/git/ref/$ref" --jq .object.sha)" = "$GITHUB_SHA"
-          done
-          archive=Niconeon-Blood-win-x64.zip
-          printf '%s  %s\n' "$SHA256" "$archive" > SHA256SUMS.txt
-          sha256sum --check SHA256SUMS.txt
-          test "$(unzip -p "$archive" COMMIT.txt)" = "$GITHUB_SHA"
-          gh api "$repo/contents/docs/releases/$GITHUB_REF_NAME.md?ref=$GITHUB_SHA" \
-            -H 'Accept: application/vnd.github.raw+json' > notes.md
-          test -s notes.md
-          printf '\n\nSHA-256 (`%s`)\n\n`%s`\n\n[GitHub Actions](%s/%s/actions/runs/%s) · `%s`\n' \
-            "$archive" "$SHA256" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" >> notes.md
-          gh release create "$GITHUB_REF_NAME" "$archive" SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" \
-            --title "Niconeon Blood $GITHUB_REF_NAME" --notes-file notes.md

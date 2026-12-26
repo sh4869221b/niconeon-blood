@@ -1,0 +1,160 @@
+namespace player
+
+priv fn read_folder(mut lib: Library, path: str, restore: bool) {
+    lib.generation+=1
+    lib.loading=true
+    lib.enter_when_ready=false
+    lib.loaded=false
+    lib.restore=restore
+    lib.fast=false
+    lib.retained=Map.new()
+    lib.after_remove=false
+    lib.prefs.folder=path.clone()
+    if !restore {
+        lib.prefs.selected=""
+        lib.prefs.id=Identity {}
+        lib.prefs.top=""
+        lib.prefs.top_id=Identity {}
+    }
+    lib.dir_id=Identity {}
+    lib.ordered = .None
+    lib.rows.clear()
+    lib.visible.clear()
+    lib.filter=""
+    lib.error=""
+    lib.cursor=0
+    lib.anchor=0
+    lib.top=0
+    lib.count=0
+    lib.revision+=1
+}
+
+// Reconnect by both name and identity. A replacement at the old array
+// index must never become a selected deletion target. Prefer surviving
+// selections, then the nearest former neighbor (the next row wins a tie).
+priv fn remember_rows(lib:Library) -> Map<str,PriorRow> {
+    let previous:Map<str,PriorRow>=Map.new()
+    for i in 0..lib.visible.len() {
+        let row=at(lib,i)
+        previous.insert(row.name.clone(),PriorRow {id:row.id,pos:i,dir:row.dir,selected:row.selected})
+    }
+    move previous
+}
+priv fn restore_after_removal(mut lib:Library) {
+    lib.after_remove=false
+    // This is a display decision after the operation. Some providers
+    // change the parent's creation stamp on a child rename. Require the
+    // same volume and directory index here, plus a full identity match
+    // (including creation time) on each child. Removal still rechecks both.
+    if lib.visible.len()>0 && lib.retained_dir.index!=0 && lib.retained_dir.index==lib.dir_id.index &&
+        lib.retained_dir.volume==lib.dir_id.volume {
+        let anchor=lib.retained_cursor
+        let distance=ROW_ID+1
+        let best=lib.visible.len()
+        lib.top=lib.retained_top
+        for i in 0..lib.visible.len() {
+            let index=lib.visible[i]
+            if lib.retained.get_view(lib.rows[index].name) is .Some(old) {
+                if old.dir!=lib.rows[index].dir || !same_id(old.id,lib.rows[index].id) {continue}
+                if old.pos==lib.retained_top {lib.top=i}
+                let d=if old.pos>=anchor {old.pos-anchor} else {anchor-old.pos}
+                if old.selected {
+                    if lib.count==0 {distance=ROW_ID+1}
+                    lib.rows[index].selected=true
+                    lib.count+=1
+                } else if lib.count>0 {continue}
+                if d<distance || (d==distance && old.pos>=anchor) {best=i;distance=d}
+            }
+        }
+        if best<lib.visible.len() && lib.count==0 {
+            lib.rows[lib.visible[best]].selected=true
+            lib.count=1
+        }
+        lib.cursor=if best<lib.visible.len() {best} else {std.num.min(anchor,lib.visible.len()-1)}
+        lib.anchor=lib.cursor
+        reveal(mut lib)
+    }
+    lib.retained=Map.new()
+    lib.retained_dir=Identity {}
+}
+priv fn publish_directory(mut lib: Library, mut result: DirectoryData, order: SortOrder) {
+    lib.loaded=true
+    lib.loading=false
+    lib.error=result.error.clone()
+    if lib.error!="" {lib.retained=Map.new();return}
+    lib.dir_id=result.dir
+    lib.fast=result.fast
+    lib.rows=move result.rows
+    result.rows=[]
+    // The user may have changed the order while the worker was reading.
+    lib.ordered = .Some(SortedRows { order, count: lib.rows.len() })
+    let focus=""
+    let first=""
+    if lib.restore {
+        for row in mut lib.rows {
+            if row.name==lib.prefs.selected && !row.dir && same_id(row.id,lib.prefs.id) {
+                row.selected=true
+                focus=row.name.clone()
+            }
+            if row.name==lib.prefs.top && same_id(row.id,lib.prefs.top_id) {first=row.name.clone()}
+        }
+    }
+    rebuild_library(mut lib,focus,first)
+    // Actual client height may still be unknown. Clamp on the next draw.
+    if first!="" {
+        for i in 0..lib.visible.len() {
+            if at(lib,i).name==first {lib.top=i;break}
+        }
+    }
+    if lib.after_remove {restore_after_removal(mut lib)}
+}
+
+priv fn read_saved_library(mut lib: Library, media: str) needs { Win } {
+    if lib.loaded { return }
+    let folder=lib.prefs.folder.clone()
+    if folder=="" { folder=if media!="" {parent_dir(media)} else {app_dir()} }
+    read_folder(mut lib,folder,true)
+}
+
+priv fn navigate(mut app:App,path:str) needs {Win} {
+    if path=="" {return}
+    cancel_drag(mut app)
+    app.s.hot=0
+    read_folder(mut app.m.lib,path,false)
+    focus_player(mut app,LIBRARY)
+    mark_dirty(mut app)
+}
+priv fn play_entry(mut app:App,pos:u64) needs {Win} {
+    if pos>=app.m.lib.visible.len() {return}
+    let path=row_path(app.m.lib,pos)
+    let row=at(app.m.lib,pos)
+    if !same_id(get_id(path,row.dir),row.id) {
+        tell(mut app.m,"項目が変わりました。一覧を更新してください",true)
+    } else if row.dir {navigate(mut app,path)}
+    else if video_name(row.name) {
+        let expected=row.id
+        if !app.m.demo && app.m.media==path && same_id(expected,app.m.active_id) && refocus_playing(mut app) {return}
+        request_media(mut app,path,OpenRoute.Library)
+        if app.m.pending!="" {app.expected=expected}
+    }
+    else {tell(mut app.m,"再生できる動画ファイルを選んでください",true)}
+    app.s.dirty=true
+}
+
+priv fn open_input(mut app:App,path:str,origin:InputOrigin) needs {Win} {
+    if origin==.Folder {navigate(mut app,path);return}
+    let real=absolute(path)
+    if real!="" && normal_dir(real,false) {
+        if app.m.full {full_mode(app.s.hwnd,mut app.m,mut app.s,false,false)}
+        toggle_panel(mut app,true)
+        navigate(mut app,real)
+        return
+    }
+    request_media(mut app,path,.Drop)
+}
+
+priv fn changed_search(mut app:App) needs {Win} {
+    if app.m.lib.loading {app.m.lib.restore=false}
+    rebuild_library(mut app.m.lib,"","")
+    mark_dirty(mut app)
+}

@@ -4,13 +4,13 @@ namespace player
 /// lifetime. Compare an incremental advance and a cold jump at the same
 /// instant, including a future fixed caption reserved by an earlier cue.
 priv fn checkpoint_tiles(p:Paint,scale:f32) -> bool needs {Com,std.Unsafe} {
-    let rows:Vec<Comment>=[
-        Comment {ms:200,body:"　　光の道　　",size:26,rgb:0xffffff},
-        Comment {ms:510,body:"上段",mode:1,size:26,rgb:0x00ffff},
-        Comment {ms:1010,body:"é  画像と字幕",size:15,rgb:0xffff00},
-        Comment {ms:1900,body:"下段",mode:2,size:26,rgb:0xff0000},
-        Comment {ms:7100,body:"次の区間",size:26,rgb:0xffffff}]
-    let a=Overlay {width:800.0,height:360.0,picture_height:360.0,font:26,track:make_track(rows),
+    let rows:Vec<bloodcue.Comment>=[
+        bloodcue.Comment {ms:200,body:"　　光の道　　",size:26,rgb:0xffffff},
+        bloodcue.Comment {ms:510,body:"上段",mode:1,size:26,rgb:0x00ffff},
+        bloodcue.Comment {ms:1010,body:"é  画像と字幕",size:15,rgb:0xffff00},
+        bloodcue.Comment {ms:1900,body:"下段",mode:2,size:26,rgb:0xff0000},
+        bloodcue.Comment {ms:7100,body:"次の区間",size:26,rgb:0xffffff}]
+    let a=Overlay {width:800.0,height:360.0,picture_height:360.0,font:26,track:bloodcue.make_track(rows),
         plan:Vec.filled<Placement>(rows.len(),Placement {})}
     defer {clear_overlay(mut a)}
     a.track.cuts=[2400,6850]
@@ -27,7 +27,7 @@ priv fn checkpoint_tiles(p:Paint,scale:f32) -> bool needs {Com,std.Unsafe} {
         if old.glyph.layout==0 || old.glyph.layout!=now.glyph.layout || old.caption.page!=now.caption.page ||
            old.caption.x!=now.caption.x || old.caption.y!=now.caption.y || !(now.decision is .At(_)) {return false}
     }
-    let b=Overlay {width:a.width,height:a.height,picture_height:a.picture_height,font:a.font,track:make_track(rows),
+    let b=Overlay {width:a.width,height:a.height,picture_height:a.picture_height,font:a.font,track:bloodcue.make_track(rows),
         plan:Vec.filled<Placement>(rows.len(),Placement {})}
     defer {clear_overlay(mut b)}
     b.track.cuts=a.track.cuts.clone()

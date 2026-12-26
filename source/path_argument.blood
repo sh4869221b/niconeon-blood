@@ -1,0 +1,29 @@
+namespace player
+
+priv fn valid_argument(raw: str, explicit: bool, demo: bool) -> bool {
+    let value=std.text.ascii_lower_str(raw)
+    !(explicit || demo || value.starts_with("--")) || video_name(value)
+}
+
+test "keep trial profiles and Windows paths local, unambiguous and separate" {
+    let q = parse_args(["--profile-dir",r"D:\試用 A",r"C:\日本語 [sm9].mp4"])?
+    let tour=parse_args(["--profile-dir=C:/試用 設定/A=1/","--demo","動画 A.mp4"])?
+    assert tour.profile==r"C:\試用 設定\A=1" && tour.demo && tour.media=="動画 A.mp4"
+    assert parse_args(["--demo"])?.demo && parse_args(["--profile-dir.mp4"])?.media == "--profile-dir.mp4"
+    assert (try parse_args(["--demo","--profile-dir=C:/trial"])) is .Err(.Arguments)
+    assert (try parse_args(["--profile-dir",r"C:\trial","--profile-dir=C:/other"])) is .Err(.Arguments)
+    assert (try parse_args(["--profile-dir",r"C:\trial","unquoted"])) is .Err(.Arguments)
+    assert q.explicit && q.profile == r"D:\試用 A"
+    assert parent_dir(q.media)==r"C:\"
+    assert stem(q.media)==r"C:\日本語 [sm9]"
+    assert basename(q.media)=="日本語 [sm9].mp4"
+    assert (try parse_args(["--profile-dir"])) is .Err(.Arguments)
+    for p in [r"C:\nul.mp4",r"D:\CON.TXT",r"E:\aux",r"C:\A\COM¹.log",r"C:\lpt1",r"C:\d|e"] {assert !local_absolute(p)}
+    assert local_absolute(r"C:\NulLater\COM10｜動画｜1-00.mp4")
+    let ren=rename_info(r"C:\試A", .Replace)
+    assert ren[0]==1 && ren[16]==10 && ren[20]==67 && ren[26]==0x66 && ren[27]==0x8a
+    assert (try parse_args(["--profile-dir",r"D:\"])) is .Err(.Path)
+    for p in [r"C:\a\..\b",r"\\server\video",r"\\?\C:\file",r"C:\a:ads","https://example.org",r"C:\a. ",r"bad"] {
+        assert !local_absolute(p)
+    }
+}

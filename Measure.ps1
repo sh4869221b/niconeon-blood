@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 can bind defaults before populating PSScriptRoot
 # when launched with -File. Resolve both paths inside the script body.
-if (-not $Exe) { $Exe = Join-Path $PSScriptRoot 'BloodNiconeon.exe' }
+if (-not $Exe) { $Exe = Join-Path $PSScriptRoot 'BloodCueLocal.exe' }
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'measurements' }
 
 # Keep the shareable report independent of paths, titles and raw logs.
@@ -92,7 +92,7 @@ if ([decimal]::Round($Speed, 2) -ne $Speed) { throw 'Speed must use at most two 
 $prefix = Join-Path $OutDir "$stamp-${value}x-${CommentFPS}fps"
 if ($AvoidOverlap) { $prefix += "-readable" }
 # Never reuse the normal profile, fetch comments or share a login.
-$profile = Join-Path ([IO.Path]::GetTempPath()) ('NiconeonMeasure-' + [guid]::NewGuid().ToString('N'))
+$profile = Join-Path ([IO.Path]::GetTempPath()) ('BloodCueMeasure-' + [guid]::NewGuid().ToString('N'))
 $root = Join-Path $profile 'NiconeonBlood'
 [void][IO.Directory]::CreateDirectory($root)
 $settings = @{version=1;offline=$true;fps=$CommentFPS;avoid_overlap=[bool]$AvoidOverlap} | ConvertTo-Json -Compress
